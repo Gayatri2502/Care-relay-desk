@@ -1,0 +1,59 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { checkSlot, explain, rankOffers } from "../web/care/js/reachability.js";
+
+const at = (time) => Date.parse(`2027-01-05T${time}:00+05:30`);
+const base = { now: at("10:10"), deadline: at("11:00") };
+const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
+const data = read("../web/care/data/clinics.json");
+const files = read("../web/clinic/data/availability.json");
+
+function resultsFor(areaId, now = "10:10") {
+  const area = data.areas.find((item) => item.id === areaId);
+  const offers = files.map((file) => {
+    const clinic = data.clinics.find((item) => item.id === file.clinic_id);
+    return {
+      slotStart: Date.parse(file.slots[0].start),
+      clinic: {
+        id: clinic.id,
+        distanceM: Math.round(Math.hypot(clinic.x - area.x, clinic.y - area.y)),
+        travelMin: clinic.travel_min[area.id],
+      },
+    };
+  });
+  return rankOffers({ now: at(now), deadline: at("11:00"), offers });
+}
+const summary = (results) => results.map((r) => `${r.clinic.id}:${r.ok ? "ok" : r.reason}`);
+
+test("the plan's worked example", () => {
+  const results = resultsFor("nadipur");
+  assert.deepEqual(summary(results), ["B:ok", "C:ok", "A:too_late", "D:outside_area"]);
+  assert.deepEqual(results.map((r) => r.clinic.distanceM), [6400, 9000, 2100, 20100]);
+  assert.equal(results[0].readyBy, at("10:27"));
+  assert.equal(results[2].readyBy, at("10:31"));
+  assert.match(explain(results[2]), /10:31, 6 minutes after/);
+});
+
+test("the farthest clinic can be the right one", () => {
+  assert.equal(summary(resultsFor("mogra"))[0], "D:ok");
+});
+
+test("no clinic is reachable from the hill village", () => {
+  assert.ok(resultsFor("tekdi").every((r) => !r.ok));
+});
+
+test("leaving later changes the answer", () => {
+  assert.equal(summary(resultsFor("nadipur", "10:20"))[0], "C:ok");
+  assert.ok(resultsFor("nadipur", "10:30").every((r) => !r.ok));
+});
+
+test("distance, deadline and unknown travel limits", () => {
+  const clinic = { distanceM: 20_000, travelMin: 5 };
+  const slotStart = at("10:40");
+  assert.equal(checkSlot({ ...base, clinic, slotStart }).ok, true);
+  assert.equal(checkSlot({ ...base, clinic: { ...clinic, distanceM: 20_001 }, slotStart }).reason, "outside_area");
+  assert.equal(checkSlot({ ...base, clinic, slotStart: at("11:00") }).ok, true);
+  assert.equal(checkSlot({ ...base, clinic, slotStart: at("11:01") }).reason, "after_deadline");
+  assert.equal(checkSlot({ ...base, clinic: { ...clinic, travelMin: null }, slotStart }).reason, "travel_unknown");
+});

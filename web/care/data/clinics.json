@@ -1,0 +1,25 @@
+{
+  "note": "Every clinic, area, person and travel time here is fictional.",
+  "radius_m": 20000,
+  "check_in_min": 5,
+  "areas": [
+    { "id": "nadipur", "name": "Nadipur", "hint": "Town centre", "x": 0, "y": 0 },
+    { "id": "mogra", "name": "Mogra Nagar", "hint": "South side", "x": 3000, "y": -4500 },
+    { "id": "tekdi", "name": "Tekdi Wadi", "hint": "Hill village", "x": -17500, "y": -9500 }
+  ],
+  "clinics": [
+    { "id": "A", "name": "Clinic A", "place": "Station Road", "x": 1500, "y": 1470, "services": ["urgent_exam"], "travel_min": { "nadipur": 16, "mogra": 22, "tekdi": null } },
+    { "id": "B", "name": "Clinic B", "place": "Highway Junction", "x": -5202, "y": 3728, "services": ["urgent_exam"], "travel_min": { "nadipur": 12, "mogra": 24, "tekdi": 34 } },
+    { "id": "C", "name": "Clinic C", "place": "Lake View", "x": 4806, "y": -7609, "services": ["urgent_exam"], "travel_min": { "nadipur": 18, "mogra": 9, "tekdi": null } },
+    { "id": "D", "name": "Clinic D", "place": "East Gate", "x": 19796, "y": 3482, "services": ["urgent_exam"], "travel_min": { "nadipur": 15, "mogra": 23, "tekdi": null } }
+  ],
+  "instruction": {
+    "patient": "Asha",
+    "doctor": "Dr. Meera Kulkarni",
+    "registration": "DEMO-0417",
+    "service_code": "urgent_exam",
+    "signed_at": "2027-01-05T10:08:00+05:30",
+    "deadline": "2027-01-05T11:00:00+05:30"
+  },
+  "coordinator": { "name": "Ravi Deshmukh", "role": "Care coordinator" }
+}

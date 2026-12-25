@@ -1,0 +1,6 @@
+{
+  "A": { "name": "Clinic A", "place": "Station Road", "fee_inr": 400 },
+  "B": { "name": "Clinic B", "place": "Highway Junction", "fee_inr": 500 },
+  "C": { "name": "Clinic C", "place": "Lake View", "fee_inr": 500 },
+  "D": { "name": "Clinic D", "place": "East Gate", "fee_inr": 450 }
+}

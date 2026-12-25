@@ -1,0 +1,58 @@
+import { CLINIC_OPENS_IN, SITES } from "../../shared/config.js";
+import { BookingStore } from "./booking-store.js";
+
+const read = (path) => fetch(path).then((response) => {
+  if (!response.ok) throw new Error(`${path} answered ${response.status}`);
+  return response.json();
+});
+
+/** Loads the clinic's own files and its bookings. */
+export async function openClinic() {
+  const [files, clinics] = await Promise.all([read("data/availability.json"), read("data/clinics.json")]);
+  const slots = files
+    .flatMap((file) => file.slots.map((slot) => ({
+      slotId: slot.slot_id, clinicId: file.clinic_id, slotStart: Date.parse(slot.start), clinic: clinics[file.clinic_id],
+    })))
+    .sort((a, b) => a.slotStart - b.slotStart);
+  return { slots, store: new BookingStore({ storage: safeStorage(), slots }) };
+}
+
+/** Browser storage, or this page's memory when the browser blocks it. */
+function safeStorage() {
+  try {
+    localStorage.setItem("probe", "1");
+    localStorage.removeItem("probe");
+    return localStorage;
+  } catch {
+    const memory = new Map();
+    return { getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value) };
+  }
+}
+
+const caller = window.opener ?? (window.parent !== window ? window.parent : null);
+// Messages go to the care site's exact address only. A sandboxed preview has no usable
+// address, so the one-address preview build uses "*". It holds fictional data only.
+const target = CLINIC_OPENS_IN === "frame" ? "*" : new URL(SITES.care).origin;
+
+/** True when the care site opened this page. */
+export const wasOpened = Boolean(caller);
+
+/** Tells the care site what happened. Never sends the name that the visitor typed. */
+export const tell = (type, details = {}) => caller?.postMessage({ from: "clinic", type, ...details }, target);
+
+/** Leaves this window: back to the care site, or to the clinic's home page. */
+export function leave() {
+  if (!caller) location.href = "./";
+  else tell("done");
+}
+
+/** This visitor's demo code on the clinic's own site. */
+export function ownCode() {
+  const letters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  let code = null;
+  try { code = localStorage.getItem("demo-code"); } catch { /* storage is blocked */ }
+  if (/^[A-Z2-9]{6}$/.test(code ?? "")) return code;
+  code = Array.from(crypto.getRandomValues(new Uint8Array(6)), (n) => letters[n % letters.length]).join("");
+  try { localStorage.setItem("demo-code", code); } catch { /* lasts for this page only */ }
+  return code;
+}
