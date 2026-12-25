@@ -1,0 +1,184 @@
+/* Design tokens and glass parts used by both sites. Each site sets only --accent. */
+@font-face {
+  font-family: "Inter Variable";
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light dark;
+
+  /* Ground and text */
+  --ground: light-dark(#eceae4, #000);
+  --ink: light-dark(#111214, #f5f5f7);
+  --ink-2: light-dark(#45474d, #b9bac1);
+  --fill: light-dark(rgb(255 255 255 / .58), rgb(255 255 255 / .07));
+  --fill-strong: light-dark(rgb(255 255 255 / .86), rgb(255 255 255 / .13));
+  --line: light-dark(rgb(17 18 20 / .13), rgb(255 255 255 / .14));
+  --solid: light-dark(#fbfaf8, #161618);
+
+  /* Meaning. Each is always paired with words, never colour alone. */
+  --accent: #0068d6;
+  --accent-ink: light-dark(#0057b5, #6bb3ff);
+  --good: light-dark(#0b6b35, #4ddb84);
+  --good-bar: light-dark(#1d9a54, #35c46e);
+  --late: light-dark(#a8380a, #ff9b66);
+  --late-bar: light-dark(#e0602a, #ff7a3d);
+  --sos: #c9102a;
+
+  /* Glass */
+  --glass-tint: light-dark(rgb(255 255 255 / .42), rgb(28 28 33 / .42));
+  --glass-tint-thick: light-dark(rgb(250 249 246 / .62), rgb(20 20 24 / .56));
+  --rim-bright: light-dark(rgb(255 255 255 / .95), rgb(255 255 255 / .55));
+  --rim-dim: light-dark(rgb(255 255 255 / .35), rgb(255 255 255 / .08));
+  --glass-shadow: 0 1px 2px light-dark(rgb(30 28 20 / .08), rgb(0 0 0 / .4)),
+                  0 18px 50px light-dark(rgb(30 28 20 / .16), rgb(0 0 0 / .6));
+
+  /* Corners nest: outer radius minus padding gives the inner radius. */
+  --r-panel: 34px;
+  --pad: 22px;
+  --r-card: 20px;
+  --spring: cubic-bezier(.2, .9, .25, 1.12);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+*, ::before, ::after { box-sizing: border-box; }
+html { height: 100%; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--ground);
+  color: var(--ink);
+  font: 400 16px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+h1 { font-size: clamp(28px, 2.6vw + 14px, 38px); line-height: 1.08; letter-spacing: -.028em; font-weight: 700; text-wrap: balance; }
+h2 { font-size: 19px; line-height: 1.25; letter-spacing: -.014em; font-weight: 650; }
+h3 { font-size: 16px; line-height: 1.3; font-weight: 650; }
+.lead { color: var(--ink-2); font-size: 17px; line-height: 1.45; text-wrap: pretty; }
+.small { color: var(--ink-2); font-size: 14px; line-height: 1.45; }
+.num { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: fixed; left: 16px; top: -80px; z-index: 20; padding: 12px 18px; border-radius: 99px; background: var(--ink); color: var(--ground); }
+.skip:focus { top: 16px; }
+:focus-visible { outline: 3px solid var(--accent-ink); outline-offset: 3px; }
+h1:focus { outline: none; }
+
+/* ---- Glass ---- */
+.glass {
+  --blur: 5px;
+  position: relative;
+  border-radius: 99px;
+  background: var(--glass-tint);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(1.7);
+  backdrop-filter: var(--lens,) blur(var(--blur)) saturate(1.7);
+  box-shadow: inset 0 0 18px light-dark(rgb(255 255 255 / .5), rgb(255 255 255 / .06)), var(--glass-shadow);
+}
+/* The rim: light catches the top left and bottom right of the edge. */
+.glass::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: linear-gradient(135deg, var(--rim-bright), var(--rim-dim) 32%, var(--rim-dim) 66%, var(--rim-bright));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+/* Glass that carries paragraphs is thicker, so text stays readable over any ground. */
+.glass.thick { --blur: 13px; border-radius: var(--r-panel); background: var(--glass-tint-thick); }
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass, .glass.thick { background: var(--solid); }
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .glass, .glass.thick { background: var(--solid); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .glass::before { background: var(--line); }
+}
+
+/* ---- Buttons and fields ---- */
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 50px; padding: 12px 24px;
+  border: 0; border-radius: 99px;
+  background: var(--fill-strong); color: var(--ink);
+  font-weight: 600; text-decoration: none; text-align: center; line-height: 1.2;
+  transition: transform .35s var(--spring), filter .2s;
+}
+.button.primary {
+  background: var(--accent); color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .38), inset 0 0 0 1px rgb(255 255 255 / .1), 0 8px 22px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+.button.danger { background: var(--sos); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / .35); }
+.button.wide { width: 100%; }
+.button:hover { filter: brightness(1.08); }
+.button:active { transform: scale(.965); }
+.button:disabled { opacity: .5; cursor: default; transform: none; filter: none; }
+.icon-button {
+  display: grid; place-items: center; flex: none;
+  width: 44px; height: 44px; padding: 0;
+  border: 0; border-radius: 50%; background: transparent;
+  transition: background .2s, transform .35s var(--spring);
+}
+.icon-button:hover { background: var(--fill-strong); }
+.icon-button:active { transform: scale(.9); }
+.icon-button svg { width: 21px; height: 21px; }
+.text-button { min-height: 44px; padding: 8px 4px; border: 0; background: none; color: var(--accent-ink); font-weight: 600; text-decoration: none; }
+.text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
+svg.line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.field { display: grid; gap: 6px; }
+.field label { font-weight: 600; }
+.field input {
+  width: 100%; min-height: 50px; padding: 12px 16px;
+  border: 1px solid var(--line); border-radius: 15px;
+  background: var(--fill-strong);
+}
+.field input::placeholder { color: var(--ink-2); opacity: 1; }
+.field input[aria-invalid="true"] { border-color: var(--late); }
+.error { color: var(--late); font-size: 14px; font-weight: 600; }
+
+/* ---- Surfaces inside a panel. Flat on purpose: glass on glass turns to mud. ---- */
+.card { padding: 18px; border-radius: var(--r-card); background: var(--fill); }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px 18px; }
+.facts dt { color: var(--ink-2); }
+.facts dd { font-weight: 600; text-align: right; overflow-wrap: anywhere; }
+.stack { display: grid; gap: 18px; }
+.stack > * { min-width: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.actions .primary { flex: 1 1 210px; }
+.tag { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 650; }
+.tag svg { width: 17px; height: 17px; flex: none; }
+.tag.good { color: var(--good); }
+.tag.late { color: var(--late); }
+.tag.off { color: var(--ink-2); }
+
+.theme-toggle .moon { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .theme-toggle .sun { display: none; }
+  :root:not([data-theme]) .theme-toggle .moon { display: block; }
+}
+:root[data-theme="dark"] .theme-toggle .sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .moon { display: block; }
+
+/* ---- Pop-up sheets ---- */
+[popover].sheet, dialog.sheet {
+  position: fixed; inset: 0; margin: auto;
+  width: min(440px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 32px);
+  padding: var(--pad); border: 0; color: var(--ink); overflow: auto;
+}
+.sheet::backdrop { background: rgb(0 0 0 / .42); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
+}

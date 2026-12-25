@@ -1,0 +1,10 @@
+[
+  { "version": 1, "generated_at": "2027-01-05T10:08:00+05:30", "clinic_id": "A", "service_code": "urgent_exam",
+    "slots": [{ "slot_id": "A-1025", "start": "2027-01-05T10:25:00+05:30", "state": "open" }] },
+  { "version": 1, "generated_at": "2027-01-05T10:08:00+05:30", "clinic_id": "B", "service_code": "urgent_exam",
+    "slots": [{ "slot_id": "B-1035", "start": "2027-01-05T10:35:00+05:30", "state": "open" }] },
+  { "version": 1, "generated_at": "2027-01-05T10:08:00+05:30", "clinic_id": "C", "service_code": "urgent_exam",
+    "slots": [{ "slot_id": "C-1050", "start": "2027-01-05T10:50:00+05:30", "state": "open" }] },
+  { "version": 1, "generated_at": "2027-01-05T10:08:00+05:30", "clinic_id": "D", "service_code": "urgent_exam",
+    "slots": [{ "slot_id": "D-1040", "start": "2027-01-05T10:40:00+05:30", "state": "open" }] }
+]
