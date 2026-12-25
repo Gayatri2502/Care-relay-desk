@@ -1,4 +1,5 @@
 import { CLINIC_OPENS_IN, SITES } from "../../shared/config.js";
+import { firstAnswer } from "./first-answer.js";
 
 const base = new URL(SITES.clinic, document.baseURI);
 // A page inside a sandboxed preview has the origin "null", which cannot be a target.
@@ -10,12 +11,14 @@ export const clinicLink = {
 
   /** Reads the clinic's published open slots. Throws when the clinic cannot be reached. */
   async openSlots(serviceCode) {
-    const response = await fetch(new URL("data/availability.json", base), {
-      // Never sends cookies to another site; the one-address preview needs its own.
-      credentials: "same-origin", signal: AbortSignal.timeout(6000),
+    const files = await firstAnswer(async (signal) => {
+      const response = await fetch(new URL("data/availability.json", base), {
+        // Never sends cookies to another site; the one-address preview needs its own.
+        credentials: "same-origin", signal,
+      });
+      if (!response.ok) throw new Error(`Clinic answered ${response.status}`);
+      return response.json();
     });
-    if (!response.ok) throw new Error(`Clinic answered ${response.status}`);
-    const files = await response.json();
     return files
       .filter((file) => file.version === 1 && file.service_code === serviceCode)
       .flatMap((file) => file.slots
