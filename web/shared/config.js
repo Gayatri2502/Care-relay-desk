@@ -7,7 +7,8 @@ export const BRAND = {
 const local = ["localhost", "127.0.0.1"].includes(location.hostname);
 
 export const SITES = {
-  // TODO before publishing: set the two public HTTPS addresses. Keep the trailing slash.
+  // On Vercel, scripts/build.mjs replaces the two .example addresses with CARE_URL and
+  // CLINIC_URL, so Development and Production each link to their own pair of sites.
   care: local ? `http://${location.hostname}:4173/` : "https://care.example/",
   clinic: local ? `http://${location.hostname}:4174/` : "https://clinic.example/",
 };

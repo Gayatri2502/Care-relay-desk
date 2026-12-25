@@ -26,9 +26,26 @@ function replaceOnce(file, pattern, text) {
   writeFileSync(file, after);
 }
 
+/** Puts this environment's two public addresses into both sites. */
+function setAddresses() {
+  const { CARE_URL, CLINIC_URL, VERCEL } = process.env;
+  if (!CARE_URL && !CLINIC_URL && !VERCEL) return; // A build on your own computer.
+  for (const [name, value, placeholder] of [
+    ["CARE_URL", CARE_URL, "https://care.example/"],
+    ["CLINIC_URL", CLINIC_URL, "https://clinic.example/"],
+  ]) {
+    // Stops the build, so a site with dead links is never published.
+    if (!/^https:\/\/[a-z0-9.-]+\/$/.test(value ?? "")) {
+      throw new Error(`${name} must be an https address that ends with "/". It is: ${value ?? "not set"}`);
+    }
+    for (const site of ["care", "clinic"]) replaceOnce(to(site, "shared", "config.js"), placeholder, value);
+  }
+}
+
 rmSync(to(), { recursive: true, force: true });
 copySite("care", to("care"));
 copySite("clinic", to("clinic"));
+setAddresses();
 
 copySite("care", to("preview"));
 copySite("clinic", to("preview", "clinic"));

@@ -18,6 +18,24 @@ npm run build  # makes dist/care, dist/clinic and dist/preview
 The two addresses matter. The browser treats them as two separate websites, as they will
 be when published.
 
+## Environments
+
+Both sites are on Vercel. Each site is its own Vercel project, because the two sites need
+two separate addresses.
+
+| Environment | Branch | Care site | Clinic site |
+| --- | --- | --- | --- |
+| Development | `development` | https://clinic-journey-care-dev.vercel.app | https://clinic-journey-clinic-dev.vercel.app |
+| Production | `main` | https://clinic-journey-care.vercel.app | https://clinic-journey-clinic.vercel.app |
+
+Push to `development` to update Development. To release, open a pull request from
+`development` to `main` and merge it. Vercel runs the tests before each build, and a failed
+test stops the release.
+
+`CARE_URL` and `CLINIC_URL` hold the addresses. They are set for each environment in both
+Vercel projects (Settings, Environment Variables). To change an address, change it in both
+projects and deploy again.
+
 ## What works now
 
 | Part | State |
@@ -33,7 +51,8 @@ be when published.
 
 | Path | What it holds |
 | --- | --- |
-| `web/shared/config.js` | Names and public addresses. Change the project's name here |
+| `web/shared/config.js` | Names and local addresses. Change the project's name here |
+| `vercel.json` | Build steps and response headers for both Vercel projects |
 | `web/shared/glass.css`, `glass.js` | The liquid glass design system and its lens effect |
 | `web/care/js/page.js` | The page object. Buttons use it now, and agent actions will use it later |
 | `web/care/js/reachability.js` | Decides which slots the patient can reach |
