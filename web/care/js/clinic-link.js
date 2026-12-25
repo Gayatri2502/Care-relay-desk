@@ -11,7 +11,8 @@ export const clinicLink = {
   /** Reads the clinic's published open slots. Throws when the clinic cannot be reached. */
   async openSlots(serviceCode) {
     const response = await fetch(new URL("data/availability.json", base), {
-      credentials: "omit", signal: AbortSignal.timeout(6000),
+      // Never sends cookies to another site; the one-address preview needs its own.
+      credentials: "same-origin", signal: AbortSignal.timeout(6000),
     });
     if (!response.ok) throw new Error(`Clinic answered ${response.status}`);
     const files = await response.json();
