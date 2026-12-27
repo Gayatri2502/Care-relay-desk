@@ -1,42 +1,66 @@
 import { BRAND, PREVIEW } from "../../shared/config.js";
 import { startGlass } from "../../shared/glass.js";
 import { esc, fillBrand } from "../../shared/html.js";
+import { press } from "../../shared/press.js";
 import { Sheet, keepOneTab } from "../../shared/sheet.js";
-import { careSheet } from "./care-views.js";
+import { toast } from "../../shared/toast.js";
+import { careRows, careSheet } from "./care-views.js";
 import { hospitalRows } from "./hospital-views.js";
 import { kmBetween } from "./india.js";
 import { AreaMap } from "./map.js";
 import { soundsLikeEmergency } from "./safety.js";
 import { page } from "./session.js";
+import { codeInAddress } from "./sign-in.js";
 import { toneOf, views } from "./views.js";
 
 const $ = (selector) => document.querySelector(selector);
 const STEPS = [["area", "Where you are"], ["compare", "Choose a clinic"], ["receipt", "Booked"]];
 const HOSPITAL_STEPS = ["Sign in", "Choose a hospital", "Your visits"];
 
-let map = null; // The map of Satara. Drawn once its data is here. The page never waits for it.
-let india = null; // The map for any PIN code. Loaded when a visitor first needs it.
+let map = null; // The map of Satara, for the Clinics tab. Loaded when that tab first opens.
+let india = null; // The map for the other tabs. The page never waits for either of them.
 const wide = matchMedia("(min-width: 961px)");
 const sheet = new Sheet({ onClose: () => page.care.closeSheet() });
-/** Which tab a step belongs to. */
-const tabOf = (step) => ({ care: "book", hospitals: "hospitals" }[step] ?? "find");
+/** Which tab the page shows. */
+const tab = () => ({ care: page.care.step === "visits" ? "visits" : "book", hospitals: "hospitals" }[page.step] ?? "find");
+/** Lists that change while someone types in the search field above them: [their place, their text]. */
+const LISTS = {
+  care: ["#care-rows", () => careRows(page.care)],
+  hospitals: ["#hospital-rows", () => hospitalRows(page.hospitals)],
+};
 
 function render({ moved = false, part = "", only = "" } = {}) {
-  if (only && page.step !== only) return; // It changed behind another tab.
+  if (!only || page.step === only) renderView(moved, part); // Otherwise it changed behind another tab.
+  $("#sign").textContent = (page.step === "hospitals" ? page.hospitals.patient : page.care.network.session) ? "Sign out" : "Sign in";
+  sheet.show(careSheet(page.care)); // Last, so the focus goes back to a button that still exists.
+}
+
+let last = "";
+function renderView(moved, part) {
   const view = $("#view");
-  if (part === "rows" && $("#hospital-rows")) { // Keeps the search box as it is while someone types.
-    $("#hospital-rows").innerHTML = hospitalRows(page.hospitals);
+  if (part === "rows" && $(LISTS[page.step]?.[0])) {
+    const [place, text] = LISTS[page.step];
+    $(place).innerHTML = text();
+    last = "";
     return renderMap();
   }
-  // Drawing the view again removes the focused button, so remember it by what it does.
-  const active = view.contains(document.activeElement) ? document.activeElement : null;
+  const html = views[page.step](page);
   const wrong = page.step === "hospitals" && page.hospitals.problemField;
-  const again = active?.id ? `#${CSS.escape(active.id)}`
-    : active?.dataset.do ? `[data-do="${active.dataset.do}"]${active.dataset.value ? `[data-value="${CSS.escape(active.dataset.value)}"]` : ""}` : null;
-
-  view.innerHTML = views[page.step](page);
+  if (html !== last) { // Leaves the page alone when nothing on it changed.
+    // Drawing the view again removes the focused button, so remember it by what it does.
+    const active = view.contains(document.activeElement) ? document.activeElement : null;
+    const again = active?.id ? `#${CSS.escape(active.id)}`
+      : active?.dataset.do ? `[data-do="${active.dataset.do}"]${active.dataset.value ? `[data-value="${CSS.escape(active.dataset.value)}"]` : ""}` : null;
+    const caret = active?.type === "search" ? active.selectionStart : null;
+    view.innerHTML = last = html;
+    if (active && !moved) {
+      const target = again && view.querySelector(again);
+      (target ?? view.querySelector("h1"))?.focus({ preventScroll: true });
+      if (target && caret !== null) target.setSelectionRange(caret, caret);
+    }
+  }
   renderSteps();
-  for (const tab of ["book", "find", "hospitals"]) $(`#tab-${tab}`).toggleAttribute("aria-current", tab === tabOf(page.step));
+  for (const name of ["book", "visits", "find", "hospitals"]) $(`#tab-${name}`).toggleAttribute("aria-current", name === tab());
   renderMap();
 
   if (moved) {
@@ -46,11 +70,8 @@ function render({ moved = false, part = "", only = "" } = {}) {
     if (!document.activeElement?.closest("#assistant")) view.querySelector("h1")?.focus({ preventScroll: true });
   } else if (wrong && page.hospitals.problem) {
     view.querySelector(`#${CSS.escape(wrong)}`)?.focus();
-  } else if (active) {
-    (view.querySelector(again) ?? view.querySelector("h1"))?.focus({ preventScroll: true });
   }
   if (page.step !== "area") $("#announce").textContent = view.querySelector("h1")?.textContent ?? "";
-  sheet.show(careSheet(page.care)); // Last, so the focus goes back to a button that still exists.
 }
 
 function renderSteps() {
@@ -73,12 +94,13 @@ function renderMap() {
   const visit = page.hospitals;
   const nationwide = page.step === "care" || (page.step === "hospitals" && ["list", "ask", "visits"].includes(visit.step) && visit.place);
   document.body.classList.toggle("nationwide", Boolean(nationwide));
+  $("#map-tools").hidden = !nationwide && !map;
   if (nationwide) {
     $("#zoom-in").disabled = $("#zoom-out").disabled = false;
     return renderIndia(page.step === "care" ? careOnMap() : hospitalsOnMap(visit));
   }
+  if (!map) return startMap();
   zoomMap(0);
-  if (!map) return;
   const start = page.area;
   const at = { name: start.name, x: start.x / 1000, y: start.y / 1000 };
   const results = page.step === "compare" && page.slotsState === "ready" ? page.results() : [];
@@ -115,15 +137,13 @@ function careOnMap() {
   const { care } = page;
   const { lat, lon } = care.place;
   const { matches } = care.search();
-  const found = care.step === "visits"
-    ? care.visits.filter((item) => ["requested", "accepted", "arrived"].includes(item.status)).map((item) => care.network.provider(item.providerId)).filter(Boolean)
-    : matches.map((item) => item.provider);
+  const found = care.step === "visits" ? care.upcoming.map((item) => care.network.provider(item.providerId)).filter(Boolean) : matches.map((item) => item.provider);
   const outline = Array.from({ length: 65 }, (_, i) => {
     const angle = (i / 32) * Math.PI;
     return [lon + (Math.cos(angle) * care.radiusKm) / (111.32 * Math.cos((lat * Math.PI) / 180)), lat + (Math.sin(angle) * care.radiusKm) / 111.32];
   });
   const hospitals = [...new Map(found.map((item) => [item.id, { id: item.id, name: item.name, lat: item.lat, lon: item.lon, km: kmBetween(care.place, item) }])).values()];
-  return { place: { pin: `${lat} ${lon} ${care.radiusKm}`, lat, lon, outline }, hospitals, mark: care.step === "matches" ? matches[0]?.provider.id : null };
+  return { place: { pin: `${lat} ${lon} ${care.radiusKm}`, lat, lon, outline }, hospitals, mark: care.step === "find" ? matches[0]?.provider.id : hospitals[0]?.id };
 }
 
 let indiaKey = "";
@@ -143,12 +163,14 @@ async function renderIndia({ place, hospitals, mark }) {
   }
 }
 
+let starting = false;
 async function startMap() {
-  if (!(await page.readHospitals()).ok) return; // The panel lists the same places.
+  if (starting) return;
+  starting = true;
+  const { ok } = await page.readHospitals();
+  if (!ok) return; // The panel lists the same places.
   map = new AreaMap($("#map"), { data: page.realMap, onPick: pickFromMap });
-  $("#map-tools").hidden = false;
   measure();
-  zoomMap(0);
   renderMap();
 }
 
@@ -235,21 +257,21 @@ function ask(text) {
 }
 
 /** "restart" is a method of the page, and "hospitals.open" is one of the Hospitals tab. */
-function run(name, value) {
+async function run(name, value, options) {
   const [first, second] = name.split(".");
-  return second ? page[first][second](value) : page[first](value);
+  const answer = await press(`${name} ${typeof value === "string" ? value : ""}`, () => (second ? page[first][second](value) : page[first](value)), options);
+  if (answer?.emergency) showEmergency();
+  if (answer?.ok !== false || second) return; // The Book and Hospitals tabs say their own problems.
+  page.notice = answer.reason;
+  if (page.step === "compare") render();
+  $("#announce").textContent = answer.reason;
 }
 
-let sending = false;
-/** Forms and fields of the Hospitals tab name their method in the same way. */
-document.addEventListener("submit", async (event) => {
+document.addEventListener("submit", (event) => {
   const { form } = event.target.dataset;
   if (!form) return;
   event.preventDefault();
-  if (sending) return; // A second press while the first is on its way.
-  sending = true;
-  const answer = await run(form, Object.fromEntries(new FormData(event.target))).finally(() => { sending = false; });
-  if (answer.emergency) showEmergency();
+  run(form, Object.fromEntries(new FormData(event.target)), { form: event.target });
 });
 document.addEventListener("input", (event) => { if (event.target.dataset.input) run(event.target.dataset.input, event.target.value); });
 document.addEventListener("change", (event) => { if (event.target.dataset.change) run(event.target.dataset.change, event.target.value); });
@@ -262,17 +284,11 @@ function showEmergency() {
 addEventListener("focus", () => { if (page.step === "hospitals") page.hospitals.refresh(); });
 
 // Every button names the page method that it calls.
-document.addEventListener("click", async (event) => {
+document.addEventListener("click", (event) => {
   const question = event.target.closest("[data-question]");
   if (question) return ask(question.textContent);
   const button = event.target.closest("[data-do]");
-  if (!button) return;
-  const result = await run(button.dataset.do, button.dataset.value);
-  if (result?.ok === false && !["care", "hospitals"].includes(page.step)) {
-    page.notice = result.reason;
-    if (page.step === "compare") render();
-    $("#announce").textContent = result.reason;
-  }
+  if (button) run(button.dataset.do, button.dataset.value, { from: button });
 });
 document.addEventListener("submit", (event) => {
   if (!event.target.matches("[data-ask]")) return;
@@ -301,14 +317,17 @@ fillBrand(BRAND.care);
 page.addEventListener("change", (event) => render(event.detail));
 keepOneTab();
 if (new URLSearchParams(location.search).get("tab") !== "clinics") page.step = "care";
+page.care.tell = toast;
 render();
-startMap();
 startGlass();
-page.care.network.look();
-setInterval(() => page.care.network.tick(), 5000); // Closes late requests, and ends a session that is over.
-setInterval(() => { // Free times pass. Leaves the page alone while someone uses it.
-  if (page.step === "care" && page.care.step === "matches" && !page.care.sheet && !$("#view details[open]")) render();
-}, 60_000);
+const code = codeInAddress();
+if (code) page.care.openDemo({ code });
+page.care.network.follow();
+setInterval(async () => { // Times pass, reminders fall due, and a session can end.
+  await page.care.network.tick();
+  page.care.remind();
+  if (page.step === "care" && !$("#view details[open]")) render();
+}, 5000);
 // The one-address preview shows the design only, with no assistant.
 if (new URLSearchParams(location.search).has("inspect") && !PREVIEW) {
   document.body.classList.add("inspect", "can-ask");

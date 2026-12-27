@@ -5,6 +5,7 @@ import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } 
 import { extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fillAddresses, holdsAddresses } from "./addresses.mjs";
+import { addVersions } from "./versions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const from = (...parts) => join(root, "web", ...parts);
@@ -66,6 +67,7 @@ for (const site of ["care", "clinic"]) {
   copySite(site, to(site));
   cpSync(join(root, "vendor", "agentify-website", "runtime"), to(site, "runtime"), { recursive: true });
   if (addresses) setAddresses(to(site), addresses);
+  addVersions(to(site)); // Last, because the version depends on what is in the files.
 }
 
 copySite("care", to("preview"));

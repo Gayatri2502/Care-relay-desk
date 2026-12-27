@@ -110,11 +110,22 @@ def sign_in(page, panel, user, password=None, site=CARE):
     """Opens a panel and signs in with its own form."""
     page.goto(f"{site}/{panel}.html")
     if panel == "index":
-        page.locator(".plan button").first.click()
+        page.click("#sign")
     form = page.locator("form", has=page.locator("[name=password]"))
     form.locator("[name=user]").fill(user)
     form.locator("[name=password]").fill(password or DEMO[panel])
     form.locator("[type=submit]").click()
+
+
+def demo_in(page, panel="index", user="", query="", site=CARE):
+    """Opens a panel and signs in with one press on a demo account."""
+    page.goto(f"{site}/{panel}.html{query}")
+    if panel == "index":
+        page.click("#sign")
+    action = "care.demoIn" if panel == "index" else "demoIn"
+    page.locator(f"[data-do='{action}']" + (f"[data-value='{user}']" if user else "")).first.click()
+    expect(page.locator("#sign")).to_have_text("Sign out")
+    expect(page.locator(".toasts")).to_contain_text("Welcome")  # The pop-up is closed, and the focus is back.
 
 
 class Visitor:

@@ -33,7 +33,7 @@ const bookingFacts = (page) => {
 };
 
 const VISIT = {
-  requested: "waiting for the provider, not booked yet", accepted: "booked: the provider said yes", declined: "the provider said no", expired: "the provider did not answer in time",
+  requested: "waiting for the provider's answer, not booked yet", accepted: "booked and confirmed", declined: "the provider said no", expired: "the provider did not answer in time",
   cancelled: "cancelled", arrived: "the patient is there", completed: "finished", missed: "missed",
 };
 
@@ -46,7 +46,7 @@ export function visitState(page) {
     clinics_site_contact: page.clinicAccess,
     booking: bookingFacts(page),
     // What this visitor asked providers on the Book tab for. No name, place or type of care.
-    visits: page.care.visits.slice(0, 5).map((item) => ({ provider: page.care.network.provider(item.providerId)?.name ?? "A provider", time: page.care.when(item.slotStart), status: VISIT[item.status] })),
+    visits: [...page.care.upcoming, ...page.care.history].slice(0, 5).map((item) => ({ provider: page.care.network.provider(item.providerId)?.name ?? "A provider", time: page.care.when(item.slotStart), status: VISIT[item.status] })),
     callback_requested: Boolean(page.callback),
     coordinator: `${page.data.coordinator.name}, care coordinator`,
     clinics_link: page.link.home,
@@ -176,7 +176,7 @@ export async function bookSlot(page, args) {
 export function findCare(page, { department }) {
   const { care } = page;
   if (!care.network.ready) return { ok: false, reason: "The list of providers did not load. The visitor can press \"Try again\" on the Book tab. Nothing was booked." };
-  if (care.farAway) return { ok: false, reason: "The demo's providers are far from the place on the page. The visitor can press \"Find the soonest visit\" on the Book tab and move them to their own area." };
+  if (care.farAway) return { ok: false, reason: "The demo's providers are far from the place on the page. The Book tab offers to move them to the visitor's area." };
   const child = care.patient && care.patient.age < 16 && department !== "child";
   if (care.service !== department) care.chooseService(department);
   const { matches } = care.search(department);
@@ -211,24 +211,26 @@ export function checkCare(page, { provider_id: id, version }) {
   const said = (page.lastMessage ?? "").toLowerCase();
   const named = [...care.offered.keys()].map((key) => care.network.provider(key)).filter((item) => item && said.includes(item.name.toLowerCase()));
   if (named.length === 1 && named[0].id !== id) return { ok: false, reason: `Nothing was sent. The visitor asked for ${named[0].name}, and this is another provider.` };
-  if (!care.patient) return { ok: false, reason: "Nothing was sent. The visitor is not signed in. Ask them to press \"Sign in or register\" on the Book tab, and then ask again. Never ask for a password here." };
+  if (!care.patient) return { ok: false, reason: "Nothing was sent. The visitor is not signed in. Ask them to press \"Sign in\" at the top right of the page, and then ask again. Never ask for a password here." };
   if (version !== care.version) return { ok: false, reason: "Nothing was sent. Something changed after that answer. Call website_find_care again." };
   const item = care.search(offer.service).matches.find((one) => one.provider.id === id);
   if (!item) return { ok: false, reason: "Nothing was sent. This provider cannot see the visitor any more. Call website_find_care again." };
   return { ok: true, item, ...offer };
 }
 
-/** Asks the provider for the visit, after the visitor's yes. */
+/** Books the visit, or asks the provider for it, after the visitor's yes. */
 export async function bookCare(page, args) {
   const check = checkCare(page, args);
   if (!check.ok) return check;
   const { care } = page;
   const sent = await care.request({ providerId: args.provider_id, slotStart: check.slotStart, service: check.service });
   if (!sent.ok) return { ok: false, reason: sent.reason };
-  page.showCare();
+  page.showVisits();
+  const waits = sent.status === "requested";
   return {
-    ok: true, status: VISIT.requested, provider: check.item.provider.name, visit_time: care.when(check.slotStart), answer_by: care.when(sent.booking.answerBy),
-    meaning: "The request was sent. It is NOT booked until the provider says yes. The page shows the answer under Your visits.",
+    ok: true, status: VISIT[sent.status], provider: check.item.provider.name, visit_time: care.when(check.slotStart), leave_home_by: care.when(care.leaveBy(sent.booking)),
+    ...(waits && { answer_by: care.when(sent.booking.answerBy) }),
+    meaning: waits ? "The request was sent. It is NOT booked until this provider accepts. The page shows the answer under My visits." : "The visit is booked and confirmed. The page shows it under My visits.",
   };
 }
 
@@ -315,7 +317,7 @@ export function careActions(page) {
     {
       name: "book_care",
       effect: "irreversible",
-      description: "Ask one provider for the visit_time in the last website_find_care result, only when the visitor asks for it. First call website_find_care in this turn. The browser asks the visitor first. The result is a request that waits for the provider, never a booking.",
+      description: "Book the visit_time of one provider in the last website_find_care result, only when the visitor asks for it. First call website_find_care in this turn. The browser asks the visitor first. The status in the result says if it is booked, or if it waits for the provider's answer.",
       inputSchema: {
         type: "object",
         additionalProperties: false,

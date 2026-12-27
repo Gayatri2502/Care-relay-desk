@@ -6,7 +6,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from conftest import CARE, CLINIC, SERVICE, ScriptedModel, inside
+from conftest import CARE, CLINIC, SERVICE, ScriptedModel, inside, reach
 
 SLOTS = ("website_find_slots", {"service_code": "urgent_exam"})
 ASK_CLINICS = ("clinic_slots", {"request": "Which urgent_exam slots are open, and what does each clinic charge?"})
@@ -84,6 +84,7 @@ def test_the_agent_books_only_after_two_confirmations(visitor, db):
     dialog.get_by_role("button", name="Yes, open the booking").click()
     window = inside(visitor.page)
     window.locator("#name").fill("Test Visitor")
+    reach(visitor.page, window.locator("text=Confirm booking"))
     window.locator("text=Confirm booking").click()
     reference = window.locator(".reference").text_content()
     expect(visitor.replies().last).to_contain_text(reference)

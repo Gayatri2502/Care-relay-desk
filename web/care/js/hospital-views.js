@@ -1,15 +1,12 @@
 // The screens of the Hospitals tab, as text. All rules live in hospital-visit.js.
 import { esc } from "../../shared/html.js";
+import { dayText } from "../../shared/time-zone.js";
 import { DEPARTMENTS, departmentName, whyListed } from "./india.js";
 import { OPEN } from "./hospital-visit.js";
 
 const PARTS = { morning: "Morning", afternoon: "Afternoon", evening: "Evening" };
 const button = (label, action, { value = "", kind = "button" } = {}) =>
   `<button class="${kind}" type="button" data-do="hospitals.${action}"${value === "" ? "" : ` data-value="${esc(value)}"`}>${label}</button>`;
-export const dayText = (day, today) => {
-  const name = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
-  return day === today ? `Today, ${name}` : name;
-};
 const shortDay = (day, today) => (day === today ? "Today" : new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }));
 const kmText = (km) => (km < 1 ? "Less than 1 km" : `About ${km < 10 ? km.toFixed(1) : Math.round(km)} km`);
 const telephone = (phone) => (phone ? `<a href="tel:${esc(phone.replace(/[^+\d]/g, ""))}">Call ${esc(phone)}</a>` : "");
@@ -31,7 +28,7 @@ const loose = (visit) => (visit.problem && !visit.problemField ? `<p class="noti
 function who(visit) {
   const open = visit.requests.filter((item) => OPEN.includes(item.status)).length;
   return `<div class="person who"><span class="avatar" aria-hidden="true">${esc(visit.patient.name[0])}</span><p><b>${esc(visit.patient.name)}</b><br><span class="small">Signed in</span></p>
-    <div class="who-links">${visit.step !== "visits" && visit.requests.length ? button(open ? `Your visits (${open})` : "Your visits", "back", { value: "visits", kind: "text-button" }) : ""}${button("Sign out", "signOut", { kind: "text-button" })}</div></div>`;
+    <div class="who-links">${visit.step !== "visits" && visit.requests.length ? button(open ? `Your visits (${open})` : "Your visits", "back", { value: "visits", kind: "text-button" }) : ""}</div></div>`;
 }
 
 const SCREENS = {

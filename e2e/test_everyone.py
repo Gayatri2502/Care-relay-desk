@@ -10,6 +10,22 @@ from playwright.sync_api import expect, sync_playwright
 
 from conftest import CARE, CLINIC, CLINICS, ScriptedModel, Visitor
 
+
+def booking(page, until):
+    """Walks a demo patient through a booking up to one screen."""
+    steps = {
+        "book": lambda: page.click("#tab-book") or page.wait_for_selector("[data-provider]"),
+        "times": lambda: page.locator("[data-do='care.chooseProvider']").first.click(),
+        "sign in to book": lambda: page.locator("dialog [data-do='care.confirmBooking']").click(),
+        "booked": lambda: page.locator("[data-do='care.demoIn']").click() or page.locator("dialog [data-do='care.confirmBooking']").click() or page.wait_for_selector("dialog >> text=/successfully|has been sent/"),
+        "my visits": lambda: page.click("dialog >> text=Done"),
+        "cancel": lambda: page.locator("[data-do='care.askCancel']").first.click(),
+    }
+    for name, step in steps.items():
+        step()
+        if name == until:
+            return
+
 def hospital(page, until):
     """Walks through the Hospitals tab up to one screen."""
     steps = {
@@ -39,10 +55,14 @@ STATES = {
     "doctor type": lambda page: (hospital(page, "list"), page.select_option("#department", "eyes"), page.wait_for_selector("text=matches: eye doctor")),
     "ask": lambda page: hospital(page, "ask"),
     "visits": lambda page: hospital(page, "visits"),
-    "book": lambda page: page.click("#tab-book"),
-    "matches": lambda page: (page.click("#tab-book"), page.click("text=Find the soonest visit"), page.wait_for_selector("[data-provider]")),
-    "register": lambda page: (page.click("#tab-book"), page.click(".plan button"), page.click("dialog >> text=Register"), page.click("dialog button[type=submit]"), page.wait_for_selector("#sheet-problem")),
-    "place": lambda page: (page.click("#tab-book"), page.click(".plan button >> nth=1"), page.wait_for_selector("dialog[open]")),
+    "book": lambda page: booking(page, "book"),
+    "times": lambda page: booking(page, "times"),
+    "sign in to book": lambda page: booking(page, "sign in to book"),
+    "booked": lambda page: booking(page, "booked"),
+    "my visits": lambda page: booking(page, "my visits"),
+    "cancel": lambda page: booking(page, "cancel"),
+    "register": lambda page: (booking(page, "sign in to book"), page.click("dialog >> text=Register"), page.click("dialog button[type=submit]"), page.wait_for_selector("dialog .form-problem")),
+    "place": lambda page: (page.click("#tab-book"), page.click("[data-do='care.choosePlace']"), page.wait_for_selector("dialog[open]")),
     "112": lambda page: page.click("text=Get help"),
     "assistant": lambda page: page.click("#assistant-open"),
 }
@@ -86,7 +106,7 @@ def luminance(rgb):
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("state", ["home", "book", "matches", "answer", "sign in", "pin code", "hospitals", "ask", "visits", "assistant"])
+@pytest.mark.parametrize("state", ["home", "book", "my visits", "answer", "sign in", "pin code", "hospitals", "ask", "visits", "assistant"])
 def test_text_on_glass_is_readable_over_the_map(chrome, db, scheme, width, state):
     """Hides the text, then compares its colour with the worst pixel behind it."""
     context = chrome.new_context(viewport={"width": width, "height": 860}, color_scheme=scheme, reduced_motion="reduce")
@@ -102,7 +122,10 @@ def test_text_on_glass_is_readable_over_the_map(chrome, db, scheme, width, state
         range.selectNodeContents(node);
         for (const box of range.getClientRects()) {
           const inside = box.width > 4 && box.top > pane.top + 4 && box.bottom < Math.min(pane.bottom, innerHeight) - 4 && box.top >= 0;
-          const seen = inside && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          // The round help button floats over the page while it scrolls. It is not the glass behind the text.
+          const ask = document.querySelector('#assistant-open').getBoundingClientRect();
+          const under = box.right > ask.left && box.left < ask.right && box.bottom > ask.top && box.top < ask.bottom;
+          const seen = inside && !under && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
           if (seen) lines.push({ text: node.textContent.trim().slice(0, 40), color: style.color, box: [box.x, box.y, box.width, box.height], big: parseFloat(style.fontSize) >= 24 });
         }
       }
@@ -151,7 +174,8 @@ with sync_playwright() as p:
     expect(page.locator("#view")).to_contain_text(reference)
     assert page.locator("#map .route").first.get_attribute("d").startswith("M")
     page.click("#tab-hospitals")
-    page.click("text=Harpreet Singh")
+    page.fill("#patient-id", "00-2026-0863-3527")
+    page.keyboard.press("Enter")
     page.click("text=Use this code")
     page.click("text=Show hospitals")
     expect(page.locator("#view h1")).to_have_text("Hospitals near 143001")

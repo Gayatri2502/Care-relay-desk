@@ -1,13 +1,14 @@
 // Patients: sign-in with an ID number and a one-time code, and their visit requests.
 //
-//   DATABASE_URL       PostgreSQL. Without it, only the ten demo patients work, and their visit
-//                      requests stay in an encrypted cookie in the visitor's own browser.
+//   DATABASE_URL       PostgreSQL, see database.js. Without it, only the ten demo patients work,
+//                      and their visit requests stay in an encrypted cookie in their own browser.
 //   PATIENT_DATA_KEY   see vault.js. Required with a database.
 //
 // Rules: an ID number is never stored, logged or sent back. Records and requests are encrypted.
 // A code works for 5 minutes and 5 tries. A session ends after 30 minutes without use.
 import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { DEPARTMENTS } from "../web/shared/departments.js";
+import { databaseUrl } from "./database.js";
 import { DEMO_PATIENTS as DEMO } from "./demo-patients.js";
 import { fromThisSite, plain } from "./http.js";
 import { CookieStore, DatabaseStore } from "./patient-stores.js";
@@ -96,7 +97,7 @@ const ACTIONS = {
   async "GET me"({ store, now, known }) {
     const patient = known ?? await store.signedIn(now, SESSION_LIFE);
     const keeps = store.name;
-    if (!patient) return { signed_in: false, keeps, demo_patients: DEMO.map(({ id, name, pin }) => ({ id, name, pin })) };
+    if (!patient) return { signed_in: false, keeps, demo_patients: DEMO.slice(0, 1).map(({ id, name, pin }) => ({ id, name, pin })) };
     const { name, born, sex, language, pin, blood_group, allergies, conditions } = patient.record;
     return {
       signed_in: true, keeps, today: today(now),
@@ -136,7 +137,7 @@ const ACTIONS = {
 
 /**
  * The hospital desk: it reads and answers the requests that were made in this same browser.
- * Only care/panels.js calls this, after it checked that the desk's account is signed in.
+ * Only care/panels.js calls this, after it checked that headquarters is signed in.
  */
 const DESK = {
   async desk({ store }) {
@@ -157,10 +158,12 @@ const DESK = {
 
 let shared = null; // One database pool for each running copy of the function.
 function connect(env) {
-  if (!env.DATABASE_URL) return { vault: new Vault(env.PATIENT_DATA_KEY) };
+  const address = databaseUrl(env);
+  if (!address) return { vault: new Vault(env.PATIENT_DATA_KEY) };
   if (!env.PATIENT_DATA_KEY) throw new Refusal("Sign-in is not set up yet: PATIENT_DATA_KEY is missing.", 503);
-  shared ??= DatabaseStore.open(env.DATABASE_URL, new Vault(env.PATIENT_DATA_KEY), DEMO);
-  return shared;
+  shared ??= DatabaseStore.open(address, new Vault(env.PATIENT_DATA_KEY), DEMO);
+  // A database that could not be reached once is asked again by the next request.
+  return shared.catch((error) => { shared = null; throw error; });
 }
 
 /** The cookies that hold the sign-in and, without a database, the requests. */

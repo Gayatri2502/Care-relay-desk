@@ -123,6 +123,9 @@ export class HospitalVisit {
     return this.#go(step);
   }
 
+  /** The black button at the top right. */
+  sign() { return this.patient ? this.signOut() : this.#go("id"); }
+
   /** Clears everything about the patient from the page, even if the server does not answer. */
   async signOut() {
     await this.call("signout", {});

@@ -1,5 +1,6 @@
 // Two places that can keep sign-ins and visit requests. Both have the same methods.
 import { randomUUID } from "node:crypto";
+import { ask, poolOf } from "./database.js";
 import { SCHEMA } from "./patients-schema.js";
 
 const WINDOW = 15 * 60_000;
@@ -100,9 +101,14 @@ export class DatabaseStore extends Store {
   name = "database";
 
   static async open(address, vault, demo) {
-    const { default: pg } = await import("pg");
-    const pool = new pg.Pool({ connectionString: address, max: 3, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 8000 });
-    pool.on("error", () => {}); // A closed idle connection is replaced by itself.
+    const pool = await poolOf(address);
+    // Usually everything is there already, and one question is enough.
+    const marks = demo.map((item) => vault.fingerprint("id", digits(item.id)));
+    const ready = await ask(pool, "SELECT count(*)::int AS n FROM patients WHERE id_mark = ANY($1)", [marks]).catch((error) => {
+      if (error.code === "42P01") return { rows: [{ n: 0 }] };
+      throw error;
+    });
+    if (ready.rows[0].n === demo.length) return { vault, pool };
     const db = await pool.connect();
     try {
       await db.query("BEGIN; SELECT pg_advisory_xact_lock(473001)"); // Two copies may start at once.

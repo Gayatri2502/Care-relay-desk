@@ -2,21 +2,18 @@
  * The three panels' addresses: /api/care/patient, /api/care/partner and /api/care/hq.
  *
  * Each has its own sign-in and its own cookie, which the browser sends to that address only.
- * Who is asking always comes from the cookie, never from the request. Each panel gets only the
- * records that it may see.
- *
- * There is no shared database in the demo. The records travel with each request, encrypted with
- * PATIENT_DATA_KEY, and the browser keeps them. It can neither read nor change them, and every
- * visitor has a private copy.
+ * Who is asking always comes from the cookie, never from the request. All three work on the same
+ * records, and each gets only the part that it may see. store.js knows where the records are kept.
  */
-import { gunzipSync, gzipSync } from "node:zlib";
 import { fromThisSite, plain } from "../http.js";
 import { desk } from "../patients.js";
 import { Vault } from "../vault.js";
-import { DESK, SESSION_LIFE, accountProblem, addAccount, changePassword, demoSignIns, endSession, freeName, resetAccount, signIn, startSession, whoIs } from "./accounts.js";
+import { SESSION_LIFE, accountProblem, addAccount, changePassword, demoSignIns, endSession, resetAccount, signIn, startSession, whoIs } from "./accounts.js";
 import { Network } from "./network.js";
+import { openDemo } from "./store.js";
 
 const MOST = 400_000; // Characters in one request. A demo that is used a lot stays far below.
+const TURNS = 6; // How often a change is tried again when somebody else changed the records first.
 const refuse = (reason, field = "") => ({ ok: false, reason, field });
 const text = (value) => (typeof value === "string" ? value.slice(0, 500) : "");
 const list = (value) => (Array.isArray(value) ? value : [value]).map(text).filter(Boolean).slice(0, 30);
@@ -24,8 +21,9 @@ const signInOf = (body) => ({ user: text(body.user).trim().toLowerCase(), passwo
 const pick = (item, names) => Object.fromEntries(names.map((name) => [name, item[name]]));
 const done = (answer) => (answer.ok ? { ok: true } : answer);
 
-const PROFILE = ["kind", "name", "area", "about", "fee", "opens", "closes", "slotMin", "noticeMin"];
+const PROFILE = ["kind", "name", "area", "about", "fee", "opens", "closes", "slotMin", "noticeMin", "instant"];
 const profileOf = (body) => ({ ...Object.fromEntries(PROFILE.map((name) => [name, text(body[name])])), services: list(body.services) });
+const doctorFrom = (body) => ({ id: text(body.id), name: text(body.name), opens: text(body.opens), closes: text(body.closes), services: list(body.services), days: list(body.days) });
 const personOf = (body) => Object.fromEntries(["name", "age", "language", "phone", "prefer"].map((name) => [name, text(body[name])]));
 
 /* ---- What a panel may do. "open" works without a sign-in. ---- */
@@ -48,10 +46,13 @@ const ACTIONS = {
       async request({ network, me, body }) {
         const travelMin = Math.round(Number(body.travelMin));
         if (!(travelMin >= 0 && travelMin <= 600)) return refuse("The drive time is not right. Nothing was booked.");
-        const answer = await network.request({ patientId: me.who, providerId: text(body.providerId), service: text(body.service), slotStart: Number(body.slotStart), travelMin, tried: list(body.tried ?? []) });
-        return answer.ok ? { ok: true, id: answer.booking.id } : answer;
+        const answer = await network.request({ patientId: me.who, providerId: text(body.providerId), doctorId: text(body.doctorId), service: text(body.service), slotStart: Number(body.slotStart), travelMin, tried: list(body.tried ?? []) });
+        return answer.ok ? { ok: true, id: answer.booking.id, status: answer.booking.status } : answer;
       },
-      reschedule: ({ network, me, body }) => network.reschedule(text(body.id), me.who, Number(body.slotStart)).then(done),
+      async reschedule({ network, me, body }) {
+        const answer = await network.reschedule(text(body.id), me.who, Number(body.slotStart), text(body.doctorId));
+        return answer.ok ? { ok: true, id: answer.booking.id, status: answer.booking.status } : answer;
+      },
       cancel: ({ network, me, body }) => network.cancel(text(body.id), me.who).then(done),
     },
   },
@@ -71,14 +72,14 @@ const ACTIONS = {
     signed: {
       saveProfile: ({ network, me, body }) => network.saveProvider({ ...profileOf(body), about: network.provider(me.who)?.about, id: me.who }, { by: "provider" }).then(done),
       setAvailable: ({ network, me, body }) => network.setAvailable(me.who, body.available === true),
-      toggleTime: ({ network, me, body }) => network.toggleTime(me.who, Number(body.slotStart)),
+      toggleTime: ({ network, me, body }) => network.toggleTime(me.who, Number(body.slotStart), text(body.doctorId)),
+      saveDoctor: ({ network, me, body }) => network.saveDoctor(me.who, doctorFrom(body)),
+      setDoctor: ({ network, me, body }) => network.setDoctor(me.who, text(body.id), body.active === true),
+      removeDoctor: ({ network, me, body }) => network.removeDoctor(me.who, text(body.id)),
       answer: ({ network, me, body }) => network.answer(text(body.id), me.who, text(body.answer), { reason: text(body.reason), late: text(body.late) }).then(done),
       addNote: ({ network, me, body }) => network.addNote({ providerId: me.who, patientId: text(body.patientId), text: text(body.text) }),
       addTask: ({ network, me, body }) => network.addTask({ providerId: me.who, patientId: text(body.patientId), text: text(body.text), days: text(body.days) }),
       setTask: ({ network, me, body }) => network.setTask(text(body.id), me.who, body.done === true),
-    },
-    desk: {
-      answerRequest: ({ askDesk, body }) => askDesk("answer", { id: text(body.id), answer: text(body.answer), time: text(body.time) }),
     },
   },
 
@@ -99,6 +100,11 @@ const ACTIONS = {
       },
       setStage: ({ network, body }) => network.setStage(text(body.id), text(body.stage), list(body.checks ?? [])),
       removeProvider: ({ network, body }) => network.removeProvider(text(body.id)),
+      /** Corrects a patient's details. The patient keeps the account. */
+      savePatient: ({ network, body }) => (text(body.id) ? network.savePatient({ ...personOf(body), id: text(body.id) }, { by: "HQ" }).then(done) : refuse("Please choose a patient.")),
+      cancelVisit: ({ network, body }) => network.cancel(text(body.id), "", { byHQ: true, reason: text(body.reason) }).then(done),
+      /** Requests to listed hospitals that are not in the network. HQ passes the hospital's answer on. */
+      answerRequest: ({ askDesk, body }) => askDesk("answer", { id: text(body.id), answer: text(body.answer), time: text(body.time) }),
       /** All records and accounts start again, and every session ends. */
       reset: ({ network }) => network.reset(),
     },
@@ -106,8 +112,10 @@ const ACTIONS = {
 };
 
 /* ---- What a panel may see ---- */
-const PUBLIC = ["id", "kind", "name", "area", "about", "east", "north", "services", "fee", "opens", "closes", "slotMin", "noticeMin", "delays", "accepted", "refused", "available", "closed", "stage"];
-const busy = ({ providerId, slotStart, status }, i) => ({ id: `busy-${i}`, providerId, slotStart, status });
+const PUBLIC = ["id", "kind", "name", "area", "about", "east", "north", "services", "doctors", "instant", "fee", "opens", "closes", "slotMin", "noticeMin", "delays", "accepted", "refused", "available", "closed", "stage"];
+const busy = ({ providerId, doctorId, slotStart, status }, i) => ({ id: `busy-${i}`, providerId, doctorId, slotStart, status });
+const VISIT = ["id", "patientId", "providerId", "providerName", "doctorId", "doctorName", "service", "slotStart", "status", "askedAt", "answerBy", "reason", "changes"];
+const PERSON = ["id", "name", "age", "language", "phone", "since"];
 const VIEWS = {
   /** Live providers, which of their times are taken, and only this patient's own visits. */
   patient(state, who) {
@@ -121,32 +129,72 @@ const VIEWS = {
   },
   /** Its own profile, its own visits, and the patients who asked it for one. */
   partner(state, who) {
-    if (!who || who === DESK) return {};
+    if (!who) return {};
     const bookings = state.bookings.filter((item) => item.providerId === who);
     const asked = new Set(bookings.map((item) => item.patientId));
     const own = (items) => items.filter((item) => item.providerId === who);
     return {
       providers: state.providers.filter((item) => item.id === who),
       // Not how far the patient lives, and not which other providers they asked.
-      bookings: bookings.map((item) => pick(item, ["id", "patientId", "providerId", "service", "slotStart", "status", "askedAt", "answerBy", "reason"])),
-      patients: state.patients.filter((item) => asked.has(item.id)).map((item) => pick(item, ["id", "name", "age", "language", "phone"])),
+      bookings: bookings.map((item) => pick(item, VISIT)),
+      patients: state.patients.filter((item) => asked.has(item.id)).map((item) => pick(item, PERSON)),
       notes: own(state.notes), tasks: own(state.tasks),
     };
   },
-  /** All providers and visits, but no patient's name and no text of a note or a follow-up. */
+  /** Everything that headquarters manages. Never the text of a provider's notes and follow-ups. */
   hq(state, who) {
     if (!who) return {};
     return {
-      providers: state.providers.map((item) => ({ ...item, account: pick(state.accounts.find((one) => one.role === "partner" && one.who === item.id) ?? {}, ["user", "temporary"]) })),
-      bookings: state.bookings.map((item) => pick(item, ["id", "patientId", "providerId", "providerName", "service", "slotStart", "status", "askedAt", "answerBy"])),
-      patients: state.patients.map(({ id }) => ({ id, name: `Patient ${id.replace("u-", "").slice(0, 4).toUpperCase()}` })),
+      providers: state.providers.map((item) => ({ ...item, account: pick(state.accounts.find((one) => one.role === "partner" && one.who === item.id) ?? {}, ["user", "temporary", "demo"]) })),
+      bookings: state.bookings.map((item) => pick(item, VISIT)),
+      patients: state.patients.map((item) => ({ ...pick(item, [...PERSON, "prefer"]), user: state.accounts.find((one) => one.role === "patient" && one.who === item.id)?.user ?? "" })),
       tasks: state.tasks.map((item) => pick(item, ["id", "providerId", "due", "done"])),
       log: state.log,
     };
   },
 };
 
-const nameOf = (state, me) => (me.role === "hq" ? "Headquarters" : me.who === DESK ? "Hospital desk" : (me.role === "patient" ? state.patients : state.providers).find((item) => item.id === me.who)?.name ?? me.user);
+const nameOf = (state, me) => (me.role === "hq" ? "Headquarters" : (me.role === "patient" ? state.patients : state.providers).find((item) => item.id === me.who)?.name ?? me.user);
+
+/**
+ * Runs one request on the records. It may run again when somebody else changed them first, so it
+ * changes nothing outside of "state".
+ */
+async function turn({ role, name, body, cookie, now, askDesk }, state) {
+  const network = new Network({ state, clock: () => now });
+  const before = network.isNew ? "" : JSON.stringify(network.state);
+  await network.tick();
+
+  let session = null; // A session that this request starts.
+  const enter = (who) => { session = startSession(network.state, role, who, now); network.state.touched = true; return { ok: true }; };
+  const me = whoIs(network.state, role, cookie, now);
+  const { open, signed } = ACTIONS[role];
+  let answer = { ok: true };
+  let leaving = false;
+  if (name === "signIn") {
+    answer = await signIn(network.state, role, signInOf(body), now);
+    if (answer.ok) {
+      if (me) endSession(network.state, cookie.session);
+      ({ session } = answer);
+    }
+  } else if (name === "signOut") {
+    if (me) endSession(network.state, cookie.session);
+    leaving = true;
+  } else if (Object.hasOwn(open, name)) {
+    answer = me && name !== "move" ? refuse("Please sign out first.") : await open[name]({ network, me, body, enter });
+  } else if (!["look", "openDemo"].includes(name)) {
+    if (!me) answer = refuse("Your session has ended. Please sign in again.");
+    else if (name === "changePassword") answer = await changePassword(network.state, me, cookie.session, { old: text(body.old), password: signInOf(body).password });
+    else if (me.temporary) answer = refuse("Please choose your own password first.");
+    else answer = await signed[name]({ network, me, body, askDesk });
+  }
+
+  // Who is signed in after this request. A reset or a new password can end the session.
+  const kept = session ? { role, records: network.state.id, session: session.id } : cookie;
+  const until = name === "look" && !session ? cookie?.until : now + SESSION_LIFE; // Looking by itself does not keep a session alive.
+  const after = leaving || !kept ? null : whoIs(network.state, role, { ...kept, until }, now);
+  return { state: network.state, changed: JSON.stringify(network.state) !== before, answer, after, kept: { ...kept, until } };
+}
 
 /* ---- The address ---- */
 export const panel = (role) => async function care(request, env = process.env, now = Date.now()) {
@@ -159,76 +207,55 @@ export const panel = (role) => async function care(request, env = process.env, n
     let body;
     try { body = JSON.parse(sent); } catch { body = null; }
     if (!body || typeof body !== "object" || Array.isArray(body)) return plain("This request is not in the expected format.", 400);
+    const name = text(body.do);
+    if (!["look", "signIn", "signOut", "changePassword", "openDemo"].includes(name) && !Object.hasOwn(ACTIONS[role].open, name) && !Object.hasOwn(ACTIONS[role].signed, name)) return plain("Not found", 404);
 
     const vault = new Vault(env.PATIENT_DATA_KEY);
     const secure = (request.headers.get("x-forwarded-proto") ?? new URL(request.url).protocol).startsWith("https");
     const cookieName = `${secure ? "__Secure-" : ""}care_${role}`;
     const cookies = Object.fromEntries((request.headers.get("cookie") ?? "").split(/;\s*/).map((pair) => [pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1)]));
     const cookie = vault.unlock(Buffer.from(cookies[cookieName] ?? "", "base64url"), `care session ${role}`);
+    const store = await openDemo({ env, vault, cookies, secure, records: body.records });
+    const joined = name !== "openDemo" || await store.join(text(body.code));
 
-    const packed = vault.unlock(Buffer.from(typeof body.records === "string" ? body.records : "", "base64"), "care records");
-    const network = new Network({ state: packed && JSON.parse(gunzipSync(Buffer.from(packed, "base64"))), clock: () => now });
-    const before = network.isNew ? "" : JSON.stringify(network.state);
-    await network.tick();
-
-    const extra = []; // Cookies of the hospital desk.
-    let session = null; // A session that this request starts.
-    const enter = (who) => { session = startSession(network.state, role, who, now); network.state.touched = true; return { ok: true }; };
-    const me = whoIs(network.state, role, cookie, now);
-    const askDesk = async (action, details) => {
-      const { cookies: set, ...answer } = await desk(request, env, action, details);
-      extra.push(...set);
-      return answer;
+    /** The older hospital requests are kept elsewhere, so each question is asked once only. */
+    const extra = [];
+    const asked = new Map();
+    const askDesk = (action, details) => {
+      if (!asked.has(action)) {
+        asked.set(action, desk(request, env, action, details).then(({ cookies: set, ...answer }) => {
+          extra.push(...set);
+          return answer;
+        }));
+      }
+      return asked.get(action);
     };
 
-    const name = text(body.do);
-    const { open, signed, desk: deskOnly = {} } = ACTIONS[role];
-    const has = (actions) => Object.hasOwn(actions, name);
-    let answer = { ok: true };
-    let leaving = false;
-    if (name === "signIn") {
-      answer = await signIn(network.state, role, signInOf(body), now);
-      if (answer.ok) {
-        if (me) endSession(network.state, cookie.session);
-        ({ session } = answer);
-      }
-    } else if (name === "signOut") {
-      if (me) endSession(network.state, cookie.session);
-      leaving = true;
-    } else if (has(open)) {
-      answer = me && name !== "move" ? refuse("Please sign out first.") : await open[name]({ network, me, body, enter });
-    } else if (name === "changePassword" || has(signed) || has(deskOnly)) {
-      if (!me) answer = refuse("Your session has ended. Please sign in again.");
-      else if (name === "changePassword") answer = await changePassword(network.state, me, cookie.session, { old: text(body.old), password: signInOf(body).password });
-      else if (me.temporary) answer = refuse("Please choose your own password first.");
-      else if (has(me.who === DESK ? deskOnly : signed)) answer = await (me.who === DESK ? deskOnly : signed)[name]({ network, me, body, askDesk });
-      else answer = refuse("This account cannot do that.");
-    } else if (name !== "look") {
-      return plain("Not found", 404);
+    let done;
+    for (let i = 0; ; i += 1) {
+      const { state, version } = await store.read();
+      done = await turn({ role, name, body, cookie, now, askDesk }, state);
+      if (!done.changed || await store.write(done.state, version)) break;
+      if (i === TURNS) throw new Error("The records changed too often");
     }
-
-    // Who is signed in after this request. A reset or a new password can end the session.
-    const kept = session ? { role, records: network.state.id, session: session.id } : cookie;
-    const until = name === "look" && !session ? cookie?.until : now + SESSION_LIFE; // Looking by itself does not keep a session alive.
-    const after = leaving || !kept ? null : whoIs(network.state, role, { ...kept, until }, now);
-    const waiting = after?.who !== DESK || after.temporary ? null : answer.requests ? answer : await askDesk("desk");
+    const { state, after, kept } = done;
+    const answer = joined ? done.answer : refuse("We don't know this demo code. Please check it.", "code");
     const see = after && !after.temporary ? after.who : null;
+    const waiting = role !== "hq" || !see ? null : answer.requests ?? (await askDesk("desk")).requests;
 
-    const changed = JSON.stringify(network.state) !== before;
     const headers = new Headers({ "Cache-Control": "no-store" });
-    const life = after ? Math.round((until - now) / 1000) : 0;
     if (after || cookies[cookieName]) {
-      const value = after ? vault.lock({ ...kept, until }, `care session ${role}`).toString("base64url") : "";
-      headers.append("Set-Cookie", `${cookieName}=${value}; Path=/api/care/${role}; HttpOnly; SameSite=Strict; Max-Age=${life}${secure ? "; Secure" : ""}`);
+      const value = after ? vault.lock(kept, `care session ${role}`).toString("base64url") : "";
+      headers.append("Set-Cookie", `${cookieName}=${value}; Path=/api/care/${role}; HttpOnly; SameSite=Strict; Max-Age=${after ? Math.round((kept.until - now) / 1000) : 0}${secure ? "; Secure" : ""}`);
     }
-    for (const one of extra) headers.append("Set-Cookie", one);
+    for (const one of [...store.cookies(), ...extra]) headers.append("Set-Cookie", one);
     const { session: _, requests: __, ...said } = answer;
     return Response.json({
       answer: said, now,
-      session: after && { who: after.who, user: after.user, name: nameOf(network.state, after), temporary: after.temporary, until },
-      demo: after ? [] : demoSignIns(network.state, role),
-      view: { centre: network.state.centre, ...VIEWS[role](network.state, see), ...(waiting && { desk: waiting.requests }) },
-      ...(changed && { records: vault.lock(gzipSync(JSON.stringify(network.state)).toString("base64"), "care records").toString("base64") }),
+      session: after && { who: after.who, user: after.user, name: nameOf(state, after), temporary: after.temporary, until: kept.until },
+      demo: after ? [] : demoSignIns(state, role),
+      view: { centre: state.centre, ...VIEWS[role](state, see), ...(waiting && { desk: waiting }) },
+      ...store.reply(),
     }, { headers });
   } catch (error) {
     console.error("The care service failed:", error.code ?? error.name); // Never the details: they may hold a record.

@@ -11,18 +11,38 @@ import { CHECK_IN_MIN } from "../reachability.js";
 
 export const RADIUS_KM = 20;
 export const ACTIVE = ["requested", "accepted", "arrived"]; // A booking in one of these holds its time.
-const LOOK_AHEAD = 36 * 60 * MINUTE;
+const HOUR = 60 * MINUTE;
+export const DAY = 24 * HOUR;
+export const SOON = 36 * HOUR; // "Who can see me soonest" looks this far.
+export const BOOK_DAYS = 14; // A patient can choose a time up to this many days ahead.
+export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]; // 0 is Sunday.
 
 /** Minutes by road, from a straight line. Roads are longer than the line, and towns are slow. */
 export const roadMinutes = (km) => Math.max(2, Math.round((km * 1.35) / (28 / 60)) + 2);
 
 const clocks = new Map();
-/** Minutes since midnight at the provider's place. */
-export function minuteOfDay(ms, zone) {
-  if (!clocks.has(zone)) clocks.set(zone, new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
-  const [hours, minutes] = clocks.get(zone).format(ms).split(":").map(Number);
-  return hours * 60 + minutes;
+const shifts = new Map();
+/**
+ * The place's wall clock, as milliseconds since 1970 there. Asking Intl is slow, so each quarter
+ * of an hour is asked once. No clock on Earth changes inside a quarter.
+ */
+export function localTime(ms, zone) {
+  const key = `${zone} ${Math.floor(ms / (15 * MINUTE))}`;
+  let shift = shifts.get(key);
+  if (shift === undefined) {
+    if (!clocks.has(zone)) clocks.set(zone, new Intl.DateTimeFormat("en-GB", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
+    const part = Object.fromEntries(clocks.get(zone).formatToParts(ms).map(({ type, value }) => [type, Number(value)]));
+    shift = Date.UTC(part.year, part.month - 1, part.day, part.hour, part.minute) - Math.floor(ms / MINUTE) * MINUTE;
+    if (shifts.size > 20_000) shifts.clear();
+    shifts.set(key, shift);
+  }
+  return ms + shift;
 }
+/** Minutes since midnight at the provider's place. */
+export const minuteOfDay = (ms, zone) => Math.floor((localTime(ms, zone) % DAY) / MINUTE);
+/** A number for the day at the provider's place. Tomorrow is one more. */
+export const dayNumber = (ms, zone) => Math.floor(localTime(ms, zone) / DAY);
+export const weekday = (ms, zone) => (dayNumber(ms, zone) + 4) % 7; // 1 January 1970 was a Thursday.
 export const readTime = (text) => { const [hours, minutes] = text.split(":").map(Number); return hours * 60 + minutes; };
 
 /** True inside the working hours. "20:00 to 08:00" goes past midnight, and equal times mean all day. */
@@ -32,17 +52,43 @@ export function isOpen(provider, ms, zone) {
   return from < to ? now >= from && now + provider.slotMin <= to : now >= from || now + provider.slotMin <= to;
 }
 
-/** The times that a provider has free, soonest first. */
-export function freeTimes(provider, { now, zone, bookings = [], from = now, limit = 1, ahead = LOOK_AHEAD, except = null }) {
-  const taken = new Set(bookings.filter((item) => item.providerId === provider.id && item.id !== except && ACTIVE.includes(item.status)).map((item) => item.slotStart));
+/** The people who see patients there. A provider without a list works alone. */
+export const doctorsOf = (provider) => (provider.doctors?.length ? provider.doctors
+  : [{ id: "", name: provider.name, services: provider.services, days: ALL_DAYS, opens: provider.opens, closes: provider.closes, active: true, closed: provider.closed ?? [] }]);
+export const doctorOf = (provider, id) => (provider ? doctorsOf(provider).find((item) => item.id === id) ?? null : null);
+
+/** True when this doctor works at that time: the place is open, and it is their day and their hours. */
+export const worksAt = (provider, doctor, ms, zone) => isOpen(provider, ms, zone)
+  && doctor.days.includes(weekday(ms, zone)) && isOpen({ opens: doctor.opens, closes: doctor.closes, slotMin: provider.slotMin }, ms, zone);
+
+/** The free times with the doctors who have each one: [{ at, doctors }], soonest first. */
+export function openTimes(provider, { now, zone, bookings = [], from = now, limit = 1, ahead = SOON, except = null, service = "", doctorId = "" }) {
+  const taken = new Set(bookings.filter((item) => item.providerId === provider.id && item.id !== except && ACTIVE.includes(item.status)).map((item) => `${item.doctorId ?? ""} ${item.slotStart}`));
+  const doctors = doctorsOf(provider).filter((item) => item.active && (!service || item.services.includes(service)) && (!doctorId || item.id === doctorId));
   const step = provider.slotMin * MINUTE;
   const earliest = Math.max(from, now + provider.noticeMin * MINUTE);
   const found = [];
+  if (!doctors.length) return found;
   for (let at = Math.ceil(earliest / step) * step; at <= now + ahead && found.length < limit; at += step) {
-    if (isOpen(provider, at, zone) && !taken.has(at) && !provider.closed.includes(at)) found.push(at);
+    const free = doctors.filter((doctor) => !doctor.closed.includes(at) && !taken.has(`${doctor.id} ${at}`) && worksAt(provider, doctor, at, zone));
+    if (free.length) found.push({ at, doctors: free });
   }
   return found;
 }
+
+/** Puts the times under their day at the provider's place: Map(day number -> times). */
+export function byDay(times, zone) {
+  const days = new Map();
+  for (const time of times) {
+    const day = dayNumber(time.at, zone);
+    if (!days.has(day)) days.set(day, []);
+    days.get(day).push(time);
+  }
+  return days;
+}
+
+/** Only the times. */
+export const freeTimes = (provider, options) => openTimes(provider, options).map((item) => item.at);
 
 /** The average delay of the last five visits. This is a plain average, not a trained model. */
 export function usualDelay({ delays }) {
@@ -60,7 +106,7 @@ export function penalty(provider) {
   let minutes = 0;
   if (provider.accepted + provider.refused >= 5 && acceptance(provider) < 0.8) {
     minutes += Math.min(10, Math.round((0.8 - acceptance(provider)) * 25));
-    why.push(`says yes to ${Math.round(acceptance(provider) * 100)}% of requests`);
+    why.push(`accepts ${Math.round(acceptance(provider) * 100)}% of requests`);
   }
   if (provider.delays.slice(-5).filter((delay) => delay > 15).length >= 3) {
     minutes += 5;
@@ -72,7 +118,7 @@ export function penalty(provider) {
 /**
  * Ranks the providers for one patient.
  *
- * Returns { matches, excluded }. Each match has the provider, km, travelMin, slotStart, readyAt,
+ * Returns { matches, excluded }. Each match has the provider, the doctor who is free, km, travelMin, slotStart, readyAt,
  * delayMin, seenAt, penalty and score. Each excluded one has the provider and a reason.
  */
 export function match({ providers, bookings = [], service, from, now, zone, radiusKm = RADIUS_KM, prefer = "", tried = [] }) {
@@ -89,12 +135,13 @@ export function match({ providers, bookings = [], service, from, now, zone, radi
     const travelMin = roadMinutes(km);
     const readyAt = now + (travelMin + CHECK_IN_MIN) * MINUTE;
     // Only times that the patient can reach are looked at, so none has to be taken back later.
-    const [slotStart] = freeTimes(provider, { now, zone, bookings, from: readyAt });
-    if (slotStart === undefined) { no("full"); continue; }
+    const [first] = openTimes(provider, { now, zone, bookings, from: readyAt, service });
+    if (!first) { no("full"); continue; }
+    const slotStart = first.at;
     const delayMin = usualDelay(provider);
     const extra = penalty(provider);
     const seenAt = slotStart + delayMin * MINUTE;
-    matches.push({ provider, km, travelMin, readyAt, slotStart, delayMin, seenAt, penalty: extra, score: seenAt + extra.minutes * MINUTE });
+    matches.push({ provider, doctor: first.doctors[0], km, travelMin, readyAt, slotStart, delayMin, seenAt, penalty: extra, score: seenAt + extra.minutes * MINUTE });
   }
   const liked = ({ provider }) => Number(prefer !== "" && provider.kind === prefer);
   matches.sort((a, b) => a.score - b.score || a.travelMin - b.travelMin || liked(b) - liked(a) || a.provider.id.localeCompare(b.provider.id));
@@ -116,7 +163,7 @@ export function whyFirst(matches, timeText) {
   if (!best) return "";
   const nearest = matches.reduce((a, b) => (b.km < a.km ? b : a));
   if (nearest === best) return "It is the nearest to you, and also the soonest.";
-  if (nearest.seenAt > best.seenAt) return `${nearest.provider.name} is nearer, but would see you at about ${timeText(nearest.seenAt)}.`;
+  if (nearest.seenAt > best.seenAt) return `${nearest.provider.name} is nearer, but sees you later: ${timeText(nearest.seenAt)}.`;
   return `${nearest.provider.name} is nearer, but it ${nearest.penalty.why || "is less certain"}.`;
 }
 
@@ -182,12 +229,12 @@ export function simulate({ providers, bookings, now, zone, centre, count = 12, s
     const lat = centre.lat + (Math.sin(angle) * km) / 111.32;
     return { service: services[Math.floor(next() * services.length)], lat, lon: centre.lon + (Math.cos(angle) * km) / (111.32 * Math.cos((lat * Math.PI) / 180)) };
   });
-  const times = open.flatMap((provider) => freeTimes(provider, { now, zone, bookings, limit: 6 })
-    .map((slotStart) => ({ provider, slotStart, delay: usualDelay(provider) })));
+  const times = open.flatMap((provider) => openTimes(provider, { now, zone, bookings, limit: 6 })
+    .flatMap(({ at, doctors }) => doctors.map((doctor) => ({ provider, doctor, slotStart: at, delay: usualDelay(provider) }))));
   const travel = patients.map((patient) => new Map(open.map((provider) => [provider.id, roadMinutes(kmBetween(patient, provider))])));
-  const wait = (i, { provider, slotStart, delay }) => {
+  const wait = (i, { provider, doctor, slotStart, delay }) => {
     const ready = now + (travel[i].get(provider.id) + CHECK_IN_MIN) * MINUTE;
-    if (!provider.services.includes(patients[i].service) || ready > slotStart) return null;
+    if (!doctor.services.includes(patients[i].service) || ready > slotStart) return null;
     return Math.round((slotStart - now) / MINUTE) + delay;
   };
 

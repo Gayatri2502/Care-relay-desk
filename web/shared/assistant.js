@@ -23,6 +23,8 @@ export class Assistant {
     const inspect = new URLSearchParams(location.search).has("inspect");
     document.body.classList.toggle("inspect", inspect);
     try {
+      // The runtime is about 40 files. The page and its buttons come first.
+      await quiet();
       const base = new URL("../", import.meta.url).href;
       // The site pays for the model on its own server. Without that, patients see no
       // assistant at all, instead of one that cannot answer.
@@ -133,6 +135,13 @@ export class Assistant {
     return decision;
   }
 }
+
+/** When the page has loaded and has nothing urgent to do, or two seconds after that. */
+const quiet = () => new Promise((done) => {
+  const soon = () => (window.requestIdleCallback ? requestIdleCallback(done, { timeout: 2000 }) : setTimeout(done, 200));
+  if (document.readyState === "complete") soon();
+  else addEventListener("load", soon, { once: true });
+});
 
 function focusChat() {
   if (!document.activeElement || document.activeElement === document.body) document.querySelector("#ns-input")?.focus();

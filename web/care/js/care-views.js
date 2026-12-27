@@ -1,226 +1,251 @@
-// The Book tab's screens and pop-ups, as text. All rules live in care-visit.js and network/.
+// The Book and My visits tabs' screens and pop-ups, as text. All rules live in care-visit.js and network/.
 import { DEPARTMENTS, departmentName } from "../../shared/departments.js";
 import { esc } from "../../shared/html.js";
 import { input, select } from "../../shared/sheet.js";
-import { longText } from "../../shared/time-zone.js";
+import { dayIn, longText } from "../../shared/time-zone.js";
 import { MINUTE } from "../../shared/time.js";
 import { CHECK_IN_MIN } from "./reachability.js";
-import { ACTIVE, EXCLUDED } from "./network/matching.js";
+import { BOOK_DAYS, EXCLUDED, minuteOfDay, usualDelay } from "./network/matching.js";
 import { KINDS } from "./network/records.js";
-import { demoList, newAccountFields, passwordForm, signInForm } from "./sign-in.js";
+import { demoAccounts, demoCode, newAccountFields, openDemoForm, passwordForm, personFields, signInForm } from "./sign-in.js";
+import { statusTag, timeline } from "./visit-parts.js";
 
-const button = (label, action, { value = "", kind = "button" } = {}) =>
-  `<button class="${kind}" type="button" data-do="care.${action}"${value === "" ? "" : ` data-value="${esc(value)}"`}>${label}</button>`;
-const kmText = (km) => (km < 1 ? "less than 1 km" : `${km.toFixed(1)} km`);
-const need = (id) => departmentName(id);
-export const STATUS = {
-  requested: ["late", "Waiting for a yes"], accepted: ["good", "Booked"], arrived: ["good", "You are checked in"], completed: ["off", "Finished"],
-  missed: ["off", "Missed"], declined: ["late", "They said no"], expired: ["late", "No answer in time"], cancelled: ["off", "Cancelled"],
-};
-
-const PERSON = '<svg class="line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.4" r="3.8"/><path d="M4.8 20c.9-3.7 3.7-5.6 7.2-5.6s6.3 1.9 7.2 5.6"/></svg>';
+const button = (label, action, { value = "", kind = "button", more = "" } = {}) =>
+  `<button class="${kind}" type="button" data-do="care.${action}"${value === "" ? "" : ` data-value="${esc(value)}"`} ${more}>${label}</button>`;
+const sr = (text) => `<span class="sr"> ${esc(text)}</span>`;
+const kmText = (km) => (km < 1 ? "under 1 km" : `${km.toFixed(1)} km`);
+/** For the start of a line. */
+const first = (text) => esc(text[0].toUpperCase() + text.slice(1));
 const PLACE = '<svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.200s6.8-6 6.8-11.400a6.8 6.8 0 0 0-13.6 0c0 5.4 6.8 11.4 6.8 11.400Z"/><circle cx="12" cy="9.8" r="2.5"/></svg>';
 
-const notice = (care) => (care.notice ? `<p class="notice" role="alert">${esc(care.notice)}</p>` : "");
+const title = (care, text) => `
+  <div class="title-row"><h1 tabindex="-1">${text}</h1>${care.patient ? button(`${esc(care.patient.name)}${sr("Open your account")}`, "account", { kind: "text-button inline" }) : ""}</div>`;
 
-/** Who and where, always in view, and each opens its own pop-up. */
-const plan = (care) => `
-  <div class="plan">
-    <button type="button" data-do="care.choosePerson">${PERSON}<span><span class="small">${care.patient ? "Signed in as" : "Your account"}</span><b>${esc(care.patient?.name ?? "Sign in or register")}</b></span></button>
-    <button type="button" data-do="care.choosePlace">${PLACE}<span><span class="small">${care.following ? "Following you" : "Starting from"}</span><b>${esc(care.place.label)}</b></span></button>
-  </div>`;
+/* ---- Book ---- */
+/** The next visit, always in view, with the time to leave. */
+function nextVisit(care) {
+  const [item] = care.upcoming;
+  if (!item) return "";
+  return `<section class="card next-visit" aria-label="Your next visit"><div><p class="small">Your next visit</p>
+    <p><b>${first(care.when(item.slotStart))}</b> at ${esc(care.network.providerName(item))}</p>
+    <p class="small num">${item.status === "accepted" ? `Leave by ${esc(care.when(care.leaveBy(item)))}` : statusTag(item.status)}</p></div>
+    ${button("My visits", "showVisits", { kind: "button mini" })}</section>`;
+}
 
-const services = (care) => select({ name: "service", label: "What do you need?", value: care.service, options: DEPARTMENTS.map(({ id, name }) => [id, name]), more: 'data-change="care.chooseService"' });
+const find = (care) => `
+  ${title(care, "Book a doctor")}
+  ${nextVisit(care)}
+  <div class="pair">
+    ${select({ name: "service", label: "Type of care", value: care.service, options: DEPARTMENTS.map(({ id, name }) => [id, name]), more: 'data-change="care.chooseService"' })}
+    ${select({ name: "kind", label: "Where", value: care.kind, options: [["", "Anywhere"], ...Object.entries(KINDS)], more: 'data-change="care.chooseKind"' })}
+  </div>
+  <div class="field"><label class="sr" for="f-words">Search by hospital, clinic, doctor or street</label>
+    <input id="f-words" type="search" autocomplete="off" maxlength="60" placeholder="Hospital, clinic, doctor or street" value="${esc(care.words)}" data-input="care.searchFor"></div>
+  <p class="near small">${PLACE}<span>From <b>${esc(care.place.label)}</b></span> ${button(`Change${sr("where you start from")}`, "choosePlace", { kind: "text-button inline" })}</p>
+  <div id="care-rows" class="stack tight">${careRows(care)}</div>
+  <form class="ask-box" data-ask>
+    <h2><label for="ask-text">Or ask us in your own words</label></h2>
+    <div class="ask-row"><input id="ask-text" name="text" autocomplete="off" maxlength="300" placeholder="Type your question"><button class="button" type="submit">Ask</button></div>
+    <div class="chips">${["Who can see my child soonest?", "Which clinic can see me in time?"].map((text) => `<button type="button" data-question>${text}</button>`).join("")}</div>
+  </form>
+  <p class="small">All providers are invented. Drive times are estimates from the distance, with no traffic. Nobody can pay for a better place in this list.</p>`;
 
-const SCREENS = {
-  start: (care) => {
-    const open = care.visits.filter((item) => ACTIVE.includes(item.status)).length;
-    return `
-    <h1 tabindex="-1">See a doctor sooner</h1>
-    <p class="lead">We compare travel, open times and usual delays, so you get the earliest visit you can reach.</p>
-    ${notice(care)}
-    ${plan(care)}
-    ${care.place.source === "live" ? "" : button(care.finding ? "Finding you…" : "Use my live location", "useLiveLocation", { kind: "button wide" })}
-    ${services(care)}
-    ${button("Find the soonest visit", "find", { kind: "button primary wide" })}
-    ${care.visits.length ? `<div>${button(open ? `Your visits (${open} open)` : "Your visits", "showVisits", { kind: "text-button" })}</div>` : ""}
-    <form class="ask-box" data-ask>
-      <h2><label for="ask-text">Or ask us in your own words</label></h2>
-      <div class="ask-row"><input id="ask-text" name="text" autocomplete="off" maxlength="300" placeholder="Type your question"><button class="button" type="submit">Ask</button></div>
-      <div class="chips">${["Who can see my child soonest?", "Which clinic can see me in time?"].map((text) => `<button type="button" data-question>${text}</button>`).join("")}</div>
-    </form>`;
-  },
+/** The part that changes while someone types in the search field. */
+export function careRows(care) {
+  if (care.farAway) {
+    return `<div class="card stack tight"><p>The demo's providers are far from ${esc(care.place.label)}.</p><div class="actions">${button("Move them around me", "bringNetwork", { kind: "button primary" })}${button("Use the demo's place", "useDemoPlace")}</div></div>`;
+  }
+  const { soon, later, no } = care.list();
+  const filtered = care.kind || care.words.trim();
+  const what = departmentName(care.service).toLowerCase();
+  const count = soon.length + later.length;
+  if (!count) {
+    return `<div class="card stack tight"><p role="status"><b>${filtered ? "Nothing matches your search" : `Nobody offers ${esc(what)} here right now`}</b></p>
+      <p class="small">${filtered ? "Please try another name or another kind of place." : `We looked up to ${care.radiusKm} km away and ${BOOK_DAYS} days ahead.`} If you feel worse, dial 112.</p>
+      <div class="actions">${filtered ? button("Show everyone", "find", { kind: "button primary" }) : care.radiusKm < 50 ? button("Look up to 50 km away", "lookFurther", { kind: "button primary" }) : ""}</div></div>${notNow(no)}`;
+  }
+  const [best] = care.search().matches;
+  return `
+    <h2 role="status">${count === 1 ? "1 place" : `${count} places`}, soonest first</h2>
+    <ul class="rows">${soon.map((item) => row(care, item, item === best)).join("")}${later.map((item) => row(care, item, false)).join("")}</ul>
+    ${notNow(no)}`;
+}
 
-  matches: (care) => {
-    const { matches, excluded } = care.search();
-    const [best, ...others] = matches;
-    const what = need(care.service).toLowerCase();
-    const near = excluded.filter((item) => ["paused", "full"].includes(item.reason)).sort((a, b) => a.km - b.km);
-    const top = `${notice(care)}${plan(care)}${services(care)}`;
-    if (!best) {
-      return `<h1 tabindex="-1">Nobody can see you yet</h1>
-        <p class="lead">No provider within ${care.radiusKm} km offers ${esc(what)} at a time you can reach in the next 36 hours. If you feel worse, dial 112.</p>${top}
-        ${care.radiusKm < 50 ? button("Look up to 50 km away", "lookFurther", { kind: "button primary wide" }) : ""}
-        ${notNow(near)}`;
-    }
-    return `
-    <h1 tabindex="-1">${esc(best.provider.name)} can see you soonest</h1>
-    ${top}
-    <section class="card best" aria-label="Your soonest visit">
-      <div><p>You would be seen at about</p><p class="big num ${care.when(best.seenAt).length > 5 ? "long" : ""}">${esc(care.when(best.seenAt))}</p></div>
-      ${sums(care, best)}
-      <p>${esc(care.whyFirst(matches))}</p>
-      ${button(`Ask for ${esc(care.when(best.slotStart))}`, "chooseTime", { value: `${best.provider.id} ${best.slotStart}`, kind: "button primary wide" })}
-      <div>${button(`Other times<span class="sr"> at ${esc(best.provider.name)}</span>`, "otherTimes", { value: best.provider.id, kind: "text-button" })}</div>
-    </section>
-    ${others.length ? `<section class="stack" style="gap:10px" aria-labelledby="others"><h2 id="others">Others, soonest first</h2><ul class="rows">${others.map((item) => row(care, item)).join("")}</ul></section>` : ""}
-    ${notNow(near)}
-    <p class="small">All providers here are invented. Drive times are estimates from the distance, with no traffic. Nobody can pay for a better place.</p>`;
-  },
-
-  visits: (care) => {
-    const newest = care.network.booking(care.newest);
-    const title = newest?.status === "requested" ? "Your request is waiting" : newest?.status === "accepted" ? "Your visit is booked" : "Your visits";
-    return `
-    <h1 tabindex="-1">${title}</h1>
-    ${newest?.status === "requested" ? `<p class="lead">It is booked only when they say yes. They have until ${esc(care.when(newest.answerBy))} to answer.</p>` : ""}
-    ${notice(care)}
-    <ul class="rows">${care.visits.map((item) => visit(care, item)).join("") || '<li class="card">No visits yet.</li>'}</ul>
-    ${button("Find another visit", "start", { kind: "button wide" })}`;
-  },
+const row = (care, item, soonest) => {
+  const { provider } = item;
+  const [day, at = day] = care.when(item.slotStart).split(", ");
+  return `
+  <li class="card offer" data-provider="${esc(provider.id)}">
+    <div><h3>${esc(provider.name)}</h3>
+      <p class="small">${esc(KINDS[provider.kind])}, ${esc(provider.area)}</p>
+      <p class="small num">${first(kmText(item.km))}, ${longText(item.travelMin)} drive. ₹${provider.fee}.${item.delayMin ? ` Usual delay ${item.delayMin} min.` : ""}</p>
+      ${soonest ? `<p class="small why">${esc(care.whyFirst(care.search().matches))}</p>` : item.penalty?.minutes ? `<p class="small">Placed ${item.penalty.minutes} min lower: it ${esc(item.penalty.why)}.</p>` : ""}</div>
+    <div class="offer-end"><p class="num"><span class="small">${at === day ? "Today" : first(day)}</span><b class="time">${esc(at)}</b></p>
+      ${button(`Book${sr(`at ${provider.name}`)}`, "chooseProvider", { value: provider.id, kind: `button mini ${soonest ? "primary" : ""}` })}</div>
+  </li>`;
 };
 
-/** The arithmetic behind "seen at", so nobody has to trust it blindly. */
-const sums = (care, item) => `
-  <dl class="facts num"><dt>Drive, about ${kmText(item.km)}</dt><dd>${longText(item.travelMin)}</dd>
-    <dt>Ready after check-in</dt><dd>${esc(care.when(item.readyAt))}</dd>
-    <dt>First free time</dt><dd>${esc(care.when(item.slotStart))}</dd>
-    <dt>Usual delay there</dt><dd>${item.delayMin ? `${item.delayMin} min` : "None"}</dd>
-    <dt>Fee, paid there</dt><dd>₹${item.provider.fee}</dd></dl>`;
+const notNow = (items) => (items.length ? `<details class="small"><summary>Not possible right now (${items.length})</summary><ul class="plain">${items.map((item) => `<li><b>${esc(item.provider.name)}</b>, ${kmText(item.km)}. ${item.reason === "full" ? `No free time in the next ${BOOK_DAYS} days.` : EXCLUDED[item.reason]}</li>`).join("")}</ul></details>` : "");
 
-const row = (care, item) => `
-  <li class="card" data-provider="${esc(item.provider.id)}">
-    <header><h3>${esc(item.provider.name)}</h3><span class="time num">${esc(care.when(item.seenAt))}</span></header>
-    <p>${esc(KINDS[item.provider.kind])}, ${esc(item.provider.area)}. ${longText(item.travelMin)} drive, ₹${item.provider.fee}.</p>
-    ${item.penalty.minutes ? `<p class="small">Placed ${item.penalty.minutes} min lower: it ${esc(item.penalty.why)}.</p>` : ""}
-    <div class="actions">${button(`Ask for ${esc(care.when(item.slotStart))}<span class="sr"> at ${esc(item.provider.name)}</span>`, "chooseTime", { value: `${item.provider.id} ${item.slotStart}` })}
-      ${button(`Other times<span class="sr"> at ${esc(item.provider.name)}</span>`, "otherTimes", { value: item.provider.id, kind: "text-button" })}</div>
-  </li>`;
-
-const notNow = (items) => (items.length ? `<details class="card"><summary>Not possible right now (${items.length})</summary><ul class="plain">${items.map((item) => `<li><b>${esc(item.provider.name)}</b>, ${kmText(item.km)}. ${EXCLUDED[item.reason]}</li>`).join("")}</ul></details>` : "");
+/* ---- My visits ---- */
+const visits = (care) => {
+  const { upcoming, history, part } = care;
+  const items = part === "history" ? history : upcoming;
+  const tab = (id, label, number) => button(`${label} (${number})`, "showPart", { value: id, kind: "", more: `aria-pressed="${part === id}"` });
+  return `
+  ${title(care, "My visits")}
+  <div class="days" role="group" aria-label="Which visits">${tab("upcoming", "Upcoming", upcoming.length)}${tab("history", "History", history.length)}</div>
+  ${items.length ? `<ul class="rows">${items.map((item) => visit(care, item)).join("")}</ul>` : `<p class="empty">${part === "history" ? "Nothing here yet. Visits move here when they are over." : "You have no upcoming visits."}</p>`}
+  <div>${button("Book a doctor", "open", { kind: `button ${items.length ? "" : "primary"}` })}</div>`;
+};
 
 function visit(care, item) {
-  const provider = care.network.provider(item.providerId);
-  const name = provider?.name ?? item.providerName ?? "A provider that left";
-  const [tone, says] = STATUS[item.status];
-  const leave = item.slotStart - (item.travelMin + CHECK_IN_MIN) * MINUTE;
-  const sr = `<span class="sr"> at ${esc(name)}</span>`;
+  const name = care.network.providerName(item);
+  const doctor = care.network.doctorName(item);
+  const forWhom = sr(`at ${name}`);
+  const act = {
+    requested: button(`Change time${forWhom}`, "askMove", { value: item.id, kind: "button mini" }) + button(`Cancel${forWhom}`, "askCancel", { value: item.id, kind: "button mini" }),
+    declined: button(`Find another${forWhom}`, "nextBest", { value: item.id, kind: "button mini primary" }),
+    completed: button(`Book again${forWhom}`, "bookAgain", { value: item.id, kind: "button mini" }),
+  };
+  act.accepted = act.requested;
+  act.expired = act.declined;
+  act.cancelled = act.missed = act.completed;
+  const still = care.network.provider(item.providerId);
   return `<li class="card" data-care-visit="${esc(item.id)}">
-    <header><h3>${esc(name)}</h3><span class="tag ${tone}">${says}</span></header>
-    <p class="num">${esc(care.when(item.slotStart))}. ${esc(need(item.service))}.</p>
-    ${item.status === "accepted" ? `<p class="num"><b>Leave by ${esc(care.when(leave))}.</b> ${provider ? `${esc(provider.area)}.` : ""}</p>` : ""}
-    ${item.status === "declined" && item.reason ? `<p>They wrote: ${esc(item.reason)}</p>` : ""}
-    ${["requested", "accepted"].includes(item.status) ? `<div class="actions">${button(`Change time${sr}`, "askMove", { value: item.id })}${button(`Cancel${sr}`, "askCancel", { value: item.id })}</div>` : ""}
-    ${["declined", "expired"].includes(item.status) ? `<div class="actions">${button("Find the next best", "nextBest", { value: item.id, kind: "button primary" })}</div>` : ""}
+    <header><h3>${button(`${esc(name)}${sr("Show the details")}`, "openVisit", { value: item.id, kind: "link" })}</h3>${statusTag(item.status)}</header>
+    <p class="num"><b>${first(care.when(item.slotStart))}</b>${doctor && doctor !== name ? ` with ${esc(doctor)}` : ""}</p>
+    <p class="small num">${esc(departmentName(item.service))}.${item.status === "accepted" ? ` Leave by ${esc(care.when(care.leaveBy(item)))}.` : ""}${item.status === "requested" ? ` They answer by ${esc(care.when(item.answerBy))}.` : ""}${item.reason ? ` They wrote: ${esc(item.reason)}` : ""}</p>
+    ${act[item.status] && still ? `<div class="actions">${act[item.status]}</div>` : ""}
   </li>`;
 }
 
 /** Before the server's first answer there is nothing to compare, and "nobody can see you" would be false. */
 const notReady = ({ network }) => (network.problem
-  ? `<h1 tabindex="-1">We can't show providers right now</h1><p class="lead">${esc(network.problem)}</p>${button("Try again", "tryAgain", { kind: "button primary wide" })}`
-  : '<h1 tabindex="-1">See a doctor sooner</h1><p class="lead">Getting the providers. One moment.</p>');
+  ? `<h1 tabindex="-1">We can't show doctors right now</h1><p class="lead">${esc(network.problem)}</p><div>${button("Try again", "tryAgain", { kind: "button primary" })}</div>`
+  : '<h1 tabindex="-1">Book a doctor</h1><div class="loading"></div>');
 
-export const careView = (care) => `<div class="stack">${care.network.ready ? SCREENS[care.step](care) : notReady(care)}</div>`;
+export const careView = (care) => `<div class="stack">${care.network.ready ? (care.step === "visits" && care.patient ? visits : find)(care) : notReady(care)}</div>`;
 
 /* ---- Pop-ups ---- */
-const times = (care, provider, slots, action) => (slots.length
-  ? `<div class="times num">${slots.map((at) => button(esc(care.when(at)), action, { value: action === "moveVisit" ? at : `${provider.id} ${at}`, kind: "button" })).join("")}</div>`
-  : "<p>No free times in the next 36 hours.</p>");
+const PARTS = [["Night", 0, 6 * 60], ["Morning", 6 * 60, 12 * 60], ["Afternoon", 12 * 60, 17 * 60], ["Evening", 17 * 60, 24 * 60]];
+const gone = { title: "Not possible any more", tone: "ask", html: `<p>This provider is not taking patients any more. Please choose another one.</p><div class="actions">${button("Back to the list", "open", { kind: "button primary" })}</div>` };
 
 const SHEETS = {
-  signIn: (care, { fill }) => ({
-    title: "Sign in",
-    html: `${signInForm("care.signIn", fill)}
-      <div>${button("Register", "register", { kind: "text-button" })}</div>
-      ${care.network.demo.length ? `<details class="card" ${fill ? "" : "open"}><summary>Try it with a demo account</summary><p class="small">Choose one to fill in the form. These passwords are public, and the accounts hold invented records only.</p>${demoList(care.network.demo, "care.fillDemo")}</details>` : ""}`,
+  /** A doctor, a day and a time, in one place. The soonest one is chosen already. */
+  book(care, { service, doctorId, day, at, move, again }) {
+    const { choice } = care;
+    if (!choice) return gone;
+    const { provider, doctors, days, chosen, km, travelMin } = choice;
+    const times = days.get(day) ?? [];
+    const old = move && care.network.booking(move);
+    const part = ([label, from, to]) => {
+      const here = times.filter((item) => { const minute = minuteOfDay(item.at, care.zone); return minute >= from && minute < to; });
+      return here.length ? `<h3 class="small">${label}</h3><div class="times num">${here.map((item) => button(care.clock(item.at), "chooseSlot", { value: item.at, more: `aria-pressed="${item.at === at}"` })).join("")}</div>` : "";
+    };
+    const who = chosen?.doctors[0].name ?? "";
+    return {
+      live: true, wide: true,
+      title: move ? "Choose a new time" : `${again ? "Next best: " : ""}${provider.name}`,
+      html: `
+      <p class="small num">${move ? `Now: ${esc(care.when(old.slotStart))} at ${esc(provider.name)}. You keep it until the new time is saved.` : `${esc(departmentName(service))}. ${esc(KINDS[provider.kind])}, ${esc(provider.area)}. ${first(kmText(km))}, ${longText(travelMin)} drive. ₹${provider.fee}, paid there.`}</p>
+      ${doctors.length > 1 ? `<div class="field"><p class="label" id="who-label">Doctor</p><div class="days wrap" role="group" aria-labelledby="who-label">${move ? "" : button("Anyone free", "chooseDoctor", { kind: "", more: `data-value="" aria-pressed="${!doctorId}"` })}${doctors.map((doctor) => button(esc(doctor.name), "chooseDoctor", { value: doctor.id, kind: "", more: `aria-pressed="${doctor.id === doctorId}"` })).join("")}</div></div>` : ""}
+      ${days.size ? `
+      <div class="field"><p class="label" id="day-label">Day</p><div class="days" role="group" aria-labelledby="day-label">${[...days].map(([id, list]) => button(esc(dayIn(list[0].at, care.zone, care.now)), "chooseDay", { value: id, kind: "", more: `aria-pressed="${id === day}"` })).join("")}</div></div>
+      <div class="field"><p class="label" id="time-label">Time</p><div class="times-box" role="group" aria-labelledby="time-label">${PARTS.map(part).join("")}</div></div>` : `<p class="empty">No free time in the next ${BOOK_DAYS} days.</p>`}
+      <p class="chosen num" role="status">${chosen ? `<b>${first(care.when(chosen.at))}</b>${who && who !== provider.name ? ` with ${esc(who)}` : ""}. Leave by ${esc(care.when(chosen.at - (travelMin + CHECK_IN_MIN) * MINUTE))}.` : days.size ? "Please choose a time." : ""}</p>
+      ${provider.instant ? "" : `<p class="small">${esc(provider.name)} answers each request itself, usually within 10 minutes. It is booked only when they accept.</p>`}
+      <div class="actions">${days.size ? button(move ? "Save the new time" : provider.instant ? "Confirm booking" : "Send the request", "confirmBooking", { kind: "button primary" }) : ""}${button("Discard", "closeSheet")}</div>
+      <details class="small"><summary>What the provider sees, and how the time is worked out</summary><p>They see your name, age and language, your phone number if you gave one, and the type of care. They don't see where you are.</p>
+        <p>Every time here leaves you ${longText(travelMin)} for the drive and ${CHECK_IN_MIN} min to check in. ${usualDelay(provider) ? `Visits there usually start about ${usualDelay(provider)} min late.` : "Visits there usually start on time."}</p></details>`,
+    };
+  },
+
+  /** Only after the server saved it. */
+  done(care, { id, what }) {
+    const item = care.network.booking(id);
+    const name = care.network.providerName(item);
+    const waits = item.status === "requested";
+    const line = `<p class="num"><b>${first(care.when(item.slotStart))}</b><br>${esc(name)}, ${esc(care.network.doctorName(item))}</p>`;
+    if (what === "cancelled") {
+      return { title: "Your appointment has been successfully cancelled.", tone: "done", html: `${line}<p class="small">The time is free again for someone else.</p>
+        <div class="actions">${button("Done", "closeSheet", { kind: "button primary", more: "data-focus" })}${button("Book another", "open")}</div>` };
+    }
+    return {
+      title: waits ? "Your request has been sent." : what === "moved" ? "Your appointment has been successfully moved." : "Your appointment has been successfully booked.",
+      tone: waits ? "ask" : "done",
+      html: `${line}${waits ? `<p>It is not booked yet. They answer by ${esc(care.when(item.answerBy))}, and you will see it here.</p>`
+        : `<p>Your appointment is scheduled. Please arrive a few minutes before your appointment. Leave by <b class="num">${esc(care.when(care.leaveBy(item)))}</b>.</p>`}
+        <div class="actions">${button("Done", "closeSheet", { kind: "button primary", more: "data-focus" })}</div>`,
+    };
+  },
+
+  cancel(care, { id }) {
+    const item = care.network.booking(id);
+    return { title: "Are you sure you want to cancel this appointment?", tone: "danger", html: `<p class="num"><b>${first(care.when(item.slotStart))}</b><br>${esc(care.network.providerName(item))}</p><p class="small">Someone else can then take this time.</p>
+      <div class="actions">${button("Yes, cancel it", "cancelVisit", { value: id, kind: "button danger" })}${button("No, keep it", "closeSheet", { more: "data-focus" })}</div>` };
+  },
+
+  visit(care, { id }) {
+    const item = care.network.booking(id);
+    const provider = care.network.provider(item.providerId);
+    const open = ["requested", "accepted"].includes(item.status);
+    return {
+      title: care.network.providerName(item),
+      html: `<div>${statusTag(item.status)}</div>
+      <dl class="facts num"><dt>When</dt><dd>${first(care.when(item.slotStart))}</dd><dt>Doctor</dt><dd>${esc(care.network.doctorName(item))}</dd><dt>Care</dt><dd>${esc(departmentName(item.service))}</dd>
+        ${provider ? `<dt>Where</dt><dd>${esc(provider.area)}</dd><dt>Fee, paid there</dt><dd>₹${provider.fee}</dd>` : ""}${item.status === "accepted" ? `<dt>Leave by</dt><dd>${first(care.when(care.leaveBy(item)))}</dd>` : ""}${item.reason ? `<dt>They wrote</dt><dd>${esc(item.reason)}</dd>` : ""}</dl>
+      ${item.changes?.length ? `<section class="stack tight"><h3>What happened</h3>${timeline(item, (ms) => care.when(ms))}</section>` : ""}
+      <div class="actions">${open ? button("Change time", "askMove", { value: id }) + button("Cancel visit", "askCancel", { value: id }) : ""}${button("Close", "closeSheet")}</div>`,
+    };
+  },
+
+  signIn: (care, { then }) => ({
+    live: true, title: "Sign in", // The demo account appears as soon as the server has answered.
+    html: `${then?.name === "book" ? "<p>Please sign in to finish your booking. We keep the time that you chose on this page.</p>" : ""}
+      ${demoAccounts(care.network.demo, () => "Patient", "care.demoIn")}
+      ${signInForm("care.signIn")}
+      <div>${button("I am new here. Register", "register", { kind: "text-button" })}</div>
+      ${openDemoForm(care.network, "care.openDemo")}`,
   }),
 
   me: (care) => ({
-    title: care.patient?.name ?? "Signed out",
-    html: care.patient ? `<p>You are signed in as ${esc(care.network.session.user)}. We sign you out after 30 minutes without use.</p>
-      <div class="actions">${button("Sign out", "signOut", { kind: "button primary" })}${button("Change my profile", "editProfile")}${button("Change password", "askPassword", { kind: "text-button" })}</div>` : "<p>You are signed out.</p>",
+    title: care.network.session?.name ?? "Signed out",
+    html: `<p>You are signed in as <b>${esc(care.network.session?.user ?? "")}</b>. We sign you out after 30 minutes without use.</p>
+      <div class="actions">${button("Change my profile", "editProfile")}${button("Change password", "askPassword")}</div>${demoCode(care.network)}`,
   }),
 
   password: () => ({ title: "Change your password", html: passwordForm("care.changePassword") }),
 
-  profile: (care, { id }) => {
-    const item = care.network.patient(id) ?? {};
-    return {
-      title: id ? "Change the profile" : "Register",
-      html: `<form class="stack" data-form="care.saveProfile" novalidate>
-        ${input({ name: "name", label: "Name", value: item.name, hint: "Any name works. Please don't use a real patient's.", more: 'maxlength="60"' })}
-        <div class="filters">${input({ name: "age", label: "Age", value: item.age, more: 'inputmode="numeric" maxlength="3"' })}${input({ name: "language", label: "Language", value: item.language, more: 'maxlength="30"' })}</div>
-        ${input({ name: "phone", label: "Phone, if you like", value: item.phone, type: "tel", more: 'maxlength="20"' })}
-        ${select({ name: "prefer", label: "If two are equal, I prefer", value: item.prefer, options: [["", "No preference"], ...Object.entries(KINDS)] })}
-        ${id ? "" : newAccountFields}
-        <div class="actions"><button class="button primary" type="submit">${id ? "Save" : "Register"}</button></div>
-        <p class="small">Our server checks your profile and gives it back encrypted, and this browser keeps it. Please use invented details only.</p></form>`,
-    };
-  },
+  profile: (care, { id }) => ({
+    title: id ? "Change your profile" : "Register",
+    html: `<form class="stack" data-form="care.saveProfile" novalidate>${personFields(care.network.patient(id) ?? {})}
+      ${id ? "" : newAccountFields}
+      <div class="actions"><button class="button primary" type="submit">${id ? "Save" : "Register"}</button>${button("Discard", "closeSheet")}</div>
+      <p class="small">This is a demo. Please use invented details only.</p></form>`,
+  }),
 
   place: (care) => ({
-    title: "Where are you starting from?",
-    html: `${button(care.finding ? "Finding you…" : "Use my live location", "useLiveLocation", { kind: "button primary wide" })}
+    title: "Where do you start from?",
+    html: `${care.live ? `${button(care.finding ? "Finding you…" : "Use my live location", "useLiveLocation", { kind: "button primary wide" })}
       ${care.place.source === "live" ? `<p>${care.following ? "We follow you while this page is open." : "We used your place once."} ${button(care.following ? "Stop following" : "Keep following me", "follow", { value: care.following ? "" : "on", kind: "text-button inline" })}</p>` : ""}
-      <p class="small">Your browser asks you first. We round your place to about 100 metres and keep it in this tab. The assistant and the providers never get it. The map service sees which part of the map you look at.</p>
-      <form class="stack" data-form="care.usePin" novalidate>${input({ name: "pin", label: "Or an Indian PIN code", value: care.place.source === "pin" ? care.place.label.slice(-6) : "", more: 'inputmode="numeric" maxlength="7"' })}
-        <div class="actions"><button class="button" type="submit">Use this PIN code</button>${button("Use the demo's centre", "useDemoPlace", { kind: "text-button" })}</div></form>`,
+      <p class="small">Your browser asks you first. We round your place to about 100 metres and keep it in this tab. The assistant and the providers never get it.</p>` : ""}
+      <form class="stack" data-form="care.usePin" novalidate>${input({ name: "pin", label: care.live ? "Or an Indian PIN code" : "An Indian PIN code", value: care.place.source === "pin" ? care.place.label.slice(-6) : "", hint: "We use it for the distance only. Providers don't see it.", more: 'inputmode="numeric" maxlength="7" required' })}
+        <div class="actions"><button class="button primary" type="submit">Use this PIN code</button>${button("Use the demo's centre", "useDemoPlace")}</div></form>`,
   }),
 
   far: (care) => ({
-    title: "Our demo network is far from you",
-    html: `<p>The invented providers are around ${esc(care.network.centre.label)}. You can move all of them to your area, so the demo works where you are.</p>
-      <p class="small">Our server gets your place to about one kilometre for this, and does not keep it. Open visits in this demo end when the network moves.</p>
+    title: "The demo's providers are far from you", tone: "ask",
+    html: `<p>They are around ${esc(care.network.centre.label)}. You can move all of them to your area, so the demo works where you are.</p>
+      <p class="small">Our server gets your place to about one kilometre for this. Open visits in this demo end when the providers move.</p>
       <div class="actions">${button("Move them around me", "bringNetwork", { kind: "button primary" })}${button("Use the demo's place", "useDemoPlace")}</div>`,
   }),
-
-  times: (care, { id }) => {
-    const item = care.search().matches.find((one) => one.provider.id === id);
-    if (!item) return { title: "No longer possible", html: "<p>This provider cannot see you any more. Please choose another.</p>" };
-    return { title: `Times at ${item.provider.name}`, html: `<p>You can reach all of these. The usual delay there is ${item.delayMin} min.</p>${times(care, item.provider, care.network.timesOf(id, { from: item.readyAt }), "chooseTime")}` };
-  },
-
-  confirm: (care, { id, slotStart, again }) => {
-    const item = care.search().matches.find((one) => one.provider.id === id);
-    if (!item) return { title: "No longer possible", html: "<p>This provider cannot see you any more. Please choose another.</p>" };
-    const { provider } = item;
-    return {
-      title: again ? "The next best visit" : "Ask for this visit?",
-      html: `<dl class="card facts num"><dt>With</dt><dd>${esc(provider.name)}</dd><dt>Where</dt><dd>${esc(provider.area)}, ${kmText(item.km)}</dd><dt>When</dt><dd>${esc(care.when(slotStart))}</dd>
-        <dt>Leave by</dt><dd>${esc(care.when(slotStart - (item.travelMin + CHECK_IN_MIN) * MINUTE))}</dd><dt>For</dt><dd>${esc(care.patient.name)}</dd><dt>Care</dt><dd>${esc(need(care.service))}</dd><dt>Fee, paid there</dt><dd>₹${provider.fee}</dd></dl>
-      <p>They see your name, age and language, your phone number if you gave one, and that you need this care. They don't see where you are. It is booked only when they say yes.</p>
-      <div class="actions">${button("Send the request", "sendRequest", { kind: "button primary" })}${button("Not now", "closeSheet")}</div>
-      <p class="small">This is a demo. No real provider gets it.</p>`,
-    };
-  },
-
-  cancel: (care, { id }) => {
-    const item = care.network.booking(id);
-    return { title: "Cancel this visit?", html: `<p>${esc(care.network.provider(item.providerId)?.name ?? "The provider")}, ${esc(care.when(item.slotStart))}. Someone else can then have this time.</p>
-      <div class="actions">${button("Yes, cancel it", "cancelVisit", { value: id, kind: "button danger" })}${button("Keep it", "closeSheet")}</div>` };
-  },
-
-  move: (care, { id }) => {
-    const item = care.network.booking(id);
-    const provider = care.network.provider(item.providerId);
-    const from = care.now + (item.travelMin + CHECK_IN_MIN) * MINUTE;
-    return { title: "Choose a new time", html: `<p>You have ${esc(care.when(item.slotStart))}. ${esc(provider?.name ?? "The provider")} must say yes to the new time, and your old time is given up.</p>${provider ? times(care, provider, care.network.timesOf(provider.id, { from }), "moveVisit") : ""}` };
-  },
 };
 
 /** The open pop-up for sheet.js, or null. */
 export function careSheet(care) {
   if (!care.sheet) return null;
-  const { name, key, problem, field } = care.sheet;
-  return { key: `${key}${name === "place" ? ` ${care.finding} ${care.following}` : ""}`, problem, field, ...SHEETS[name](care, care.sheet) };
+  const { name, id = "", what = "", problem, field, turn } = care.sheet;
+  if (["visit", "cancel", "done"].includes(name) && !care.network.booking(id)) return null; // Signed out, or the demo started again.
+  return { key: `${name} ${id} ${what}${name === "place" ? ` ${care.finding} ${care.following}` : ""}`, problem, field, turn, ...SHEETS[name](care, care.sheet) };
 }

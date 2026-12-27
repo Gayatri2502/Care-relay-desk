@@ -11,6 +11,10 @@ export const SITES = {
   clinic: "https://clinic.example/",
 };
 
+// Off for now: no page asks for the visitor's location, and nothing needs it. location.js and its
+// buttons are still there, so true brings them back.
+export const LIVE_LOCATION = false;
+
 // The booking service (service/). Empty: bookings stay in this browser.
 export const BOOKING_API = "";
 

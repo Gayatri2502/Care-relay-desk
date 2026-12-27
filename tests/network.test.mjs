@@ -22,15 +22,18 @@ function network() {
   const time = { now: NOW };
   const net = new Network({ clock: () => time.now });
   const best = (service = "general", more = {}) => net.search({ service, from, ...more }).matches[0];
-  const ask = (patientId = "u01", item = best()) => net.request({ patientId, providerId: item.provider.id, service: "general", slotStart: item.slotStart, travelMin: item.travelMin });
-  return { time, net, best, ask };
+  const at = (id) => net.search({ service: "general", from }).matches.find((item) => item.provider.id === id);
+  const ask = (patientId = "u01", item = best(), doctorId = "") => net.request({ patientId, providerId: item.provider.id, doctorId, service: "general", slotStart: item.slotStart, travelMin: item.travelMin });
+  return { time, net, best, at, ask };
 }
+/** Answers each request itself. The other live providers confirm a free time at once. */
+const SLOW = "p03";
 const PROFILE = { kind: "doctor", name: "Dr. Test Person", area: "Main road", about: "", services: ["skin", "general"], fee: "250", opens: "00:00", closes: "00:00", slotMin: "15", noticeMin: "0", km: "1", side: "N" };
 
 test("the nearest provider is not first when it sees the patient later", () => {
   const { matches } = find([clinic("near", 1, { noticeMin: 90 }), clinic("far", 6)]);
   assert.deepEqual(matches.map((item) => item.provider.id), ["far", "near"]);
-  assert.match(whyFirst(matches, () => "11:45"), /^Clinic near is nearer, but would see you at about 11:45/);
+  assert.match(whyFirst(matches, () => "11:45"), /^Clinic near is nearer, but sees you later: 11:45/);
 });
 
 test("every time that is offered can be reached, with time to check in", () => {
@@ -127,7 +130,7 @@ test("in the invented network, the nearest clinic is not the fastest", () => {
 
 test("from HQ's new profile to a finished visit, all sides see the same records", async () => {
   const { net, best, time } = network();
-  const { provider } = await net.saveProvider({ ...PROFILE, fee: "250" });
+  const { provider } = await net.saveProvider({ ...PROFILE, fee: "250", instant: "false" });
   assert.equal(net.search({ service: "skin", from }).matches.some((item) => item.provider.id === provider.id), false, "not before HQ opens it");
   await net.setStage(provider.id, "checking");
   assert.equal((await net.setStage(provider.id, "live")).ok, false, "no step can be skipped");
@@ -160,9 +163,69 @@ test("two patients cannot get one time", async () => {
   assert.match(answers[1].reason, /just been taken/);
 });
 
+test("a free time is booked at once, and it counts as a yes of that provider", async () => {
+  const { net, ask, at } = network();
+  const { accepted } = net.provider("p02");
+  const { booking } = await ask("u01", at("p02"));
+  assert.equal(booking.status, "accepted");
+  assert.deepEqual(booking.changes.map(({ status, by }) => [status, by]), [["accepted", "patient"]]);
+  assert.equal(net.provider("p02").accepted, accepted + 1);
+});
+
+test("two doctors can each see one patient at the same time, and a third patient is refused", async () => {
+  const { net, time } = network();
+  time.now = at("12:00");
+  const slotStart = at("14:15"); // A Tuesday. Dr. Sana Sample and Dr. Neel Example both see general patients.
+  const ask = (patientId, doctorId = "") => net.request({ patientId, providerId: "p02", doctorId, service: "general", slotStart, travelMin: 10 });
+  const first = await ask("u05", "p02-d1");
+  assert.equal(first.ok, true);
+  assert.match((await ask("u06", "p02-d1")).reason, /just been taken/, "that doctor is busy");
+  const second = await ask("u06");
+  assert.equal(second.booking.doctorId, "p02-d2", "anyone free means the other doctor");
+  assert.match((await ask("u11")).reason, /just been taken/);
+  await net.cancel(first.booking.id, "u05");
+  assert.equal((await ask("u11")).booking.doctorId, "p02-d1", "a cancelled time is free again");
+});
+
+test("one patient cannot be in two places at one time, or hold too many visits", async () => {
+  const { net, time } = network();
+  time.now = at("12:00");
+  const times = net.calendar("p02", { from: at("15:00"), service: "skin" }).map((item) => item.at);
+  const ask = (slotStart, providerId = "p02", service = "skin") => net.request({ patientId: "u06", providerId, service, slotStart, travelMin: 10 });
+  assert.equal((await ask(at("16:00"))).ok, true);
+  assert.match((await ask(at("16:00"), "p03", "general")).reason, /already a visit at that time/);
+  let last;
+  for (const slotStart of times.filter((one) => one > at("16:00")).slice(0, 6)) last = await ask(slotStart);
+  assert.match(last.reason, /open visits/);
+});
+
+test("HQ can cancel a visit with a reason, and the history says who changed what", async () => {
+  const { net, ask, at } = network();
+  const { booking } = await ask("u01", at("p02"));
+  assert.equal((await net.cancel(booking.id, "", { byHQ: true, reason: "The road is closed" })).ok, true);
+  const kept = net.booking(booking.id);
+  assert.deepEqual([kept.status, kept.reason, kept.changes.at(-1).by], ["cancelled", "The road is closed", "HQ"]);
+});
+
+test("a doctor who is away or closed gets no new visits, and one with visits cannot be removed", async () => {
+  const { net, time } = network();
+  time.now = at("08:00");
+  const doctorsAt = (slotStart) => net.calendar("p02", { from: slotStart, service: "general" }).find((item) => item.at === slotStart)?.doctors.map((item) => item.id) ?? [];
+  assert.deepEqual(doctorsAt(at("14:15")), ["p02-d1", "p02-d2"]);
+  await net.toggleTime("p02", at("14:15"), "p02-d1");
+  assert.deepEqual(doctorsAt(at("14:15")), ["p02-d2"], "one closed time");
+  await net.setDoctor("p02", "p02-d2", false);
+  assert.deepEqual(doctorsAt(at("14:15")), [], "and the other doctor is away");
+  assert.match((await net.removeDoctor("p02", "p02-d1")).reason, /still ha(s|ve) a visit/);
+  assert.equal((await net.saveDoctor("p02", { name: "Dr. Sana Sample", services: ["skin"], days: ["1"], opens: "09:00", closes: "10:00" })).field, "name");
+  assert.equal((await net.saveDoctor("p02", { name: "Dr. New", services: ["heart"], days: ["1"], opens: "09:00", closes: "10:00" })).field, "services", "only care that the clinic offers");
+  assert.equal((await net.saveDoctor("p02", { name: "Dr. New", services: ["skin"], days: ["2"], opens: "13:00", closes: "15:00" })).ok, true);
+  assert.ok(net.calendar("p02", { from: at("13:00"), service: "skin" }).find((item) => item.at === at("14:15")).doctors.some((item) => item.name === "Dr. New"));
+});
+
 test("no answer in ten minutes closes the request, and the next match leaves that provider out", async () => {
-  const { net, ask, time } = network();
-  const { booking } = await ask();
+  const { net, ask, at, time } = network();
+  const { booking } = await ask("u01", at(SLOW));
   const { refused } = net.provider(booking.providerId);
   time.now += ANSWER_MIN * 60_000 - 1;
   await net.tick();
@@ -175,8 +238,8 @@ test("no answer in ten minutes closes the request, and the next match leaves tha
 });
 
 test("moving a visit frees its old time and needs a new yes", async () => {
-  const { net, ask } = network();
-  const { booking } = await ask();
+  const { net, ask, at } = network();
+  const { booking } = await ask("u01", at(SLOW));
   await net.answer(booking.id, booking.providerId, "accepted");
   const [, , later] = net.timesOf(booking.providerId, { from: booking.slotStart });
   assert.equal((await net.reschedule(booking.id, "u01", later + 1)).ok, false);
@@ -218,9 +281,9 @@ test("wrong profiles are refused, with the field that needs a change", async () 
 
 test("a provider with open visits cannot be removed, and past visits keep its name", async () => {
   const { net } = network();
-  assert.match((await net.removeProvider("p03")).reason, /still have a visit there/);
-  assert.equal((await net.removeProvider("p07")).ok, true);
-  assert.equal(net.state.bookings.find((item) => item.providerId === "p07").providerName, "Marigold Valley Hospital");
+  assert.match((await net.removeProvider("p03")).reason, /still ha(s|ve) a visit there/);
+  assert.equal((await net.removeProvider("p04")).ok, true);
+  assert.equal(net.state.bookings.find((item) => item.providerId === "p04").providerName, "Dr. Ira Sample");
 });
 
 test("the network moves with the visitor, and reset puts it back", async () => {

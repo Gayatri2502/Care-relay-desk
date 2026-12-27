@@ -4,12 +4,13 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import test from "node:test";
 import { careActions } from "../web/care/site-actions.js";
-import { careSheet, careView } from "../web/care/js/care-views.js";
+import { careRows, careSheet, careView } from "../web/care/js/care-views.js";
 import { CareVisit } from "../web/care/js/care-visit.js";
 import { LiveLocation } from "../web/care/js/location.js";
+import { LIVE_LOCATION } from "../web/shared/config.js";
 import { privateDetail } from "../web/care/js/safety.js";
 import { figures } from "../web/care/js/network/figures.js";
-import { DEMO_PASSWORD, nameFor } from "../server/care/accounts.js";
+import { DEMO_PASSWORD } from "../server/care/accounts.js";
 import { Network } from "../server/care/network.js";
 import { browser } from "./care-server.mjs";
 import { json, read } from "./helpers.mjs";
@@ -19,54 +20,179 @@ const LONDON = { coords: { latitude: 51.50737, longitude: -0.12776, accuracy: 20
 const ACCOUNT = { user: "test-person", password: randomUUID() };
 const asPatient = (care, user) => care.signIn({ user, password: DEMO_PASSWORD.patient });
 
-async function setUp({ geolocation, now = NOON } = {}) {
+async function setUp({ geolocation, now = NOON, live = true } = {}) {
   const visitor = browser({ now });
   const network = visitor.network("patient");
   await network.look();
   let place = null;
+  const told = [];
   const care = new CareVisit(() => {}, {
-    network, location: new LiveLocation(geolocation), places: { read: () => place, write: (value) => { place = value; } },
+    network, live, tell: (text, tone = "good") => told.push({ text, tone }), location: new LiveLocation(geolocation), places: { read: () => place, write: (value) => { place = value; } },
     india: { place: async (pin) => (pin === "415001" ? { lat: 17.69, lon: 74.0, office: "Satara", pin } : null) },
   });
   /** Does one thing as a provider, who signs in on their own panel. */
   const as = async (user, ...what) => (await visitor.signedIn("partner", user, DEMO_PASSWORD.partner)).do(...what);
-  return { care, network, visitor, as, saved: () => place };
+  return { care, network, visitor, as, told, saved: () => place };
 }
 /** A page with only what the two actions read. */
 async function agentPage(options) {
   const all = await setUp(options);
-  const page = { care: all.care, step: "care", showCare: () => {}, data: { instruction: { patient: "Zed", doctor: "Dr. Zed", registration: "ZZZ" }, areas: [] }, demoCode: "ZZZZZZ" };
+  const page = { care: all.care, step: "care", showCare: () => {}, showVisits: () => {}, data: { instruction: { patient: "Zed", doctor: "Dr. Zed", registration: "ZZZ" }, areas: [] }, demoCode: "ZZZZZZ" };
   const actions = Object.fromEntries(careActions(page).map((action) => [action.name, action.execute]));
   return { ...all, page, run: (name, args) => actions[name](args) };
 }
 
-test("a visitor registers, asks for the soonest time, is refused and gets the next best", async () => {
-  const { care, network, as } = await setUp();
-  care.find();
-  const [best] = care.search().matches;
-  care.chooseTime(`${best.provider.id} ${best.slotStart}`);
+/** The words of the open pop-up. */
+const shown = (care) => { const { title, html } = careSheet(care); return `${title} ${html}`; };
+/** Opens a provider's times. Lantern Hill answers itself, and Blue Kite books at once. */
+const open = (care, name) => care.chooseProvider(care.network.providers.find((item) => item.name === name).id);
+
+test("a visitor picks a time, registers on the way, and is booked at once", async () => {
+  const { care, network } = await setUp();
+  assert.match(careView(care) + careRows(care), /Blue Kite Clinic/);
+  open(care, "Blue Kite Clinic");
+  care.chooseSlot(care.times[3].at);
+  const { at } = care.sheet;
+  await care.confirmBooking();
   assert.equal(care.sheet.name, "signIn", "asks for a sign-in first");
   assert.equal((await care.signIn({ user: "asha-demo", password: "wrong" })).field, "password");
   care.register();
   assert.equal((await care.saveProfile({ ...ACCOUNT, name: "T", age: "30" })).field, "name");
   assert.equal(care.sheet.problem.length > 0, true);
   await care.saveProfile({ ...ACCOUNT, name: "Test Person", age: "30" });
-  assert.equal(care.sheet.name, "confirm", "goes on with the time that was chosen");
-  assert.match(careSheet(care).html, /Test Person/);
-  assert.equal(network.bookingsOf("patientId", care.patientId).length, 0, "nothing is sent before the yes");
-  await care.sendRequest();
-  assert.equal(care.step, "visits");
-  await as(nameFor(best.provider.name), "answer", { id: care.newest, answer: "declined", reason: "Full day" });
-  await network.look();
-  assert.match(careView(care), /Full day/);
-  care.nextBest(care.newest);
-  assert.equal(care.sheet.again, true);
-  assert.notEqual(care.sheet.id, best.provider.id);
-  await care.sendRequest();
-  assert.equal(care.visits.length, 2);
+  assert.deepEqual([care.sheet.name, care.sheet.at], ["book", at], "goes on with the time that was chosen");
+  assert.equal(care.visits.length, 0, "nothing is sent before the yes");
+  await care.confirmBooking();
+  assert.deepEqual([care.step, care.sheet.name, care.sheet.what], ["visits", "done", "booked"]);
+  assert.match(shown(care), /Your appointment has been successfully booked\./);
+  assert.deepEqual([care.upcoming.length, care.upcoming[0].slotStart, network.booking(care.sheet.id).status], [1, at, "accepted"]);
 });
 
-test("live location: allowed, refused, too slow and not possible", async () => {
+test("a provider that answers itself: a request, a no with a reason, and the next best provider", async () => {
+  const { care, network, as, told } = await setUp();
+  await asPatient(care, "asha-demo");
+  open(care, "Lantern Hill Hospital");
+  await care.confirmBooking();
+  const { id } = care.sheet;
+  assert.match(shown(care), /Your request has been sent\./);
+  assert.doesNotMatch(shown(care), /successfully booked/, "nothing says booked before the provider did");
+  await as("lantern-hill-hospital", "answer", { id, answer: "declined", reason: "Full day" });
+  await network.look();
+  assert.match(told.at(-1).text, /Lantern Hill Hospital declined/);
+  care.closeSheet();
+  care.showPart("history");
+  assert.match(careView(care), /Full day/);
+  care.nextBest(id);
+  assert.equal(care.sheet.again, true);
+  assert.notEqual(care.sheet.id, "p03");
+  await care.confirmBooking();
+  assert.equal(network.booking(care.sheet.id).status, "accepted");
+});
+
+test("moving and cancelling: the old time is free again, and the provider sees it", async () => {
+  const { care, network, visitor } = await setUp();
+  await asPatient(care, "asha-demo");
+  open(care, "Blue Kite Clinic");
+  await care.confirmBooking();
+  const { id } = care.sheet;
+  const { slotStart: old, doctorId } = network.booking(id);
+  care.askMove(id);
+  assert.ok(care.sheet.at, "a time is already chosen");
+  const next = care.times.find((item) => item.at > old + 60 * 60_000);
+  care.chooseSlot(next.at);
+  await care.confirmBooking();
+  assert.match(shown(care), /successfully moved/);
+  assert.equal(network.booking(id).slotStart, next.at);
+  assert.ok(network.calendar("p02", { from: old, service: "general", doctorId }).some((item) => item.at === old), "the old time is free");
+  care.askCancel(id);
+  assert.match(shown(care), /Are you sure you want to cancel this appointment\?/);
+  assert.equal(network.booking(id).status, "accepted", "asking changes nothing");
+  await care.cancelVisit(id);
+  assert.match(shown(care), /successfully cancelled/);
+  const kite = await visitor.signedIn("partner", "blue-kite-clinic", DEMO_PASSWORD.partner);
+  assert.equal(kite.booking(id).status, "cancelled");
+  assert.deepEqual(kite.booking(id).changes.map((item) => item.status), ["accepted", "accepted", "cancelled"]);
+});
+
+test("a time that somebody else took is refused in the pop-up, and no pop-up says that it worked", async () => {
+  const { care, network, visitor } = await setUp();
+  await asPatient(care, "asha-demo");
+  open(care, "Dr. Ira Sample"); // Works alone, so one time has one patient.
+  const { at } = care.sheet;
+  const other = visitor.network("partner"); // The same demo, on another panel.
+  await other.do("signIn", { user: "blue-kite-clinic", password: DEMO_PASSWORD.partner });
+  const send = network.send;
+  network.send = async (...sent) => { // Someone books that time while this request is on its way.
+    network.send = send;
+    visitor.jar.delete("__Secure-care_patient");
+    const second = visitor.network("patient");
+    await second.do("register", { ...ACCOUNT, name: "Second Person", age: "40" });
+    assert.equal((await second.do("request", { providerId: "p04", service: "general", slotStart: at, travelMin: 5 })).ok, true);
+    visitor.jar.set("__Secure-care_patient", mine);
+    return send(...[sent[0], { ...sent[1], records: visitor.storage.getItem("care-records-v2") }]);
+  };
+  const mine = visitor.jar.get("__Secure-care_patient");
+  const answer = await care.confirmBooking();
+  assert.equal(answer.ok, false);
+  assert.equal(care.sheet.name, "book");
+  assert.match(care.sheet.problem, /just been taken/);
+  assert.equal(care.upcoming.some((item) => item.slotStart === at), false);
+});
+
+test("when the website cannot be reached, the pop-up says so and nothing says booked", async () => {
+  const { care, network } = await setUp();
+  await asPatient(care, "asha-demo");
+  open(care, "Blue Kite Clinic");
+  network.send = () => Promise.reject(new TypeError("offline"));
+  assert.equal((await care.confirmBooking()).ok, false);
+  assert.equal(care.sheet.name, "book");
+  assert.match(care.sheet.problem, /could not reach the website/);
+});
+
+test("filters, search words and a full day", async () => {
+  const { care } = await setUp();
+  const names = () => care.list().soon.map((item) => item.provider.name);
+  const all = names();
+  care.chooseKind("doctor");
+  assert.ok(names().length > 0 && names().every((name) => name.startsWith("Dr. ")));
+  care.chooseKind("");
+  care.searchFor("sana");
+  assert.deepEqual(names(), ["Blue Kite Clinic"], "a doctor's name finds the clinic");
+  care.searchFor("nobody at all");
+  assert.match(careRows(care), /Nothing matches your search/);
+  care.find();
+  assert.deepEqual(names(), all);
+});
+
+test("one reminder a day before, and one an hour before", async () => {
+  const { care, network, visitor, told } = await setUp();
+  await asPatient(care, "asha-demo");
+  const reminders = () => told.filter((item) => item.tone === "time").length;
+  const first = reminders();
+  assert.equal(first, 1, "tomorrow's visit of the demo patient");
+  care.remind();
+  assert.equal(reminders(), first, "not twice");
+  await care.saveProfile({ name: "Asha Demo", age: "34" }); // A demo that nobody changed starts new after half a day.
+  const [next] = care.upcoming;
+  visitor.time.now = next.slotStart - 45 * 60_000;
+  await asPatient(care, "asha-demo");
+  await network.look();
+  assert.equal(reminders(), first + 1);
+  assert.match(told.findLast((item) => item.tone === "time").text, /^Reminder: .*Leave by /);
+});
+
+test("live location is off: no page asks the browser for it", async () => {
+  assert.equal(LIVE_LOCATION, false);
+  let asked = 0;
+  const { care } = await setUp({ geolocation: { getCurrentPosition: () => { asked += 1; }, watchPosition: () => { asked += 1; } }, live: LIVE_LOCATION });
+  assert.equal((await care.useLiveLocation()).ok, false);
+  care.follow("on");
+  care.choosePlace();
+  assert.doesNotMatch(careSheet(care).html, /live location/i);
+  assert.equal(asked, 0);
+});
+
+test("live location, when it is switched on: allowed, refused, too slow and not possible", async () => {
   const answers = (code) => ({ getCurrentPosition: (yes, no) => (code ? no({ code }) : yes(LONDON)) });
   const { care, saved } = await setUp({ geolocation: answers(0) });
   await care.useLiveLocation();
@@ -76,9 +202,9 @@ test("live location: allowed, refused, too slow and not possible", async () => {
   await care.bringNetwork();
   assert.ok(care.search().matches.length > 0, "the invented network came to London");
   for (const [code, words] of [[1, /did not share/], [2, /could not find/], [3, /too long/]]) {
-    const { care: other } = await setUp({ geolocation: answers(code) });
+    const { care: other, told: seen } = await setUp({ geolocation: answers(code) });
     await other.useLiveLocation();
-    assert.match(other.notice, words);
+    assert.match(seen.at(-1).text, words);
     assert.equal(other.place.source, "demo");
   }
   assert.match((await new LiveLocation(null).now()).reason, /cannot share/);
@@ -89,7 +215,7 @@ test("following the visitor keeps an open pop-up, and choosing a place stops it"
   let stopped = 0;
   const { care } = await setUp({ geolocation: { watchPosition: (yes) => { move = yes; return 7; }, clearWatch: () => { stopped += 1; } } });
   care.follow("on");
-  care.choosePerson();
+  care.account();
   move({ coords: { latitude: 17.70001, longitude: 74.01, accuracy: 9 } });
   assert.equal(care.place.lat, 17.7);
   assert.equal(care.sheet.name, "signIn");
@@ -112,8 +238,9 @@ test("the assistant finds and asks for the same visit as the page", async () => 
   const again = run("find_care", { department: "general" });
   const sent = await run("book_care", { ...ask, version: again.version });
   assert.equal(sent.ok, true);
-  assert.match(sent.status, /not booked yet/);
-  assert.equal(network.booking(care.newest).status, "requested");
+  const [mine] = care.upcoming.filter((item) => item.id.startsWith("b-"));
+  assert.equal(sent.status, mine.status === "accepted" ? "booked and confirmed" : "waiting for the provider's answer, not booked yet");
+  assert.equal(network.booking(mine.id).providerId, ask.provider_id);
 });
 
 test("the assistant cannot invent a provider, or swap the one that the visitor named", async () => {
@@ -123,7 +250,7 @@ test("the assistant cannot invent a provider, or swap the one that the visitor n
   assert.match((await run("book_care", { provider_id: "p99", version })).reason, /not in the last list/);
   page.lastMessage = `Please ask ${providers[1].name}`;
   assert.match((await run("book_care", { provider_id: providers[0].provider_id, version })).reason, /another provider/);
-  assert.equal(care.visits.filter((item) => item.status === "requested").length, 0);
+  assert.equal(care.visits.some((item) => item.id.startsWith("b-")), false);
 });
 
 test("the assistant never gets a name, a phone number or where the visitor is", async () => {
@@ -139,7 +266,8 @@ test("the assistant never gets a name, a phone number or where the visitor is", 
 
 test("a child is sent to a children's doctor first", async () => {
   const { care, run } = await agentPage();
-  await asPatient(care, "vihaan-demo");
+  care.register();
+  await care.saveProfile({ ...ACCOUNT, name: "Young Person", age: "9" });
   assert.match(run("find_care", { department: "skin" }).child, /department child/);
   assert.equal(run("find_care", { department: "child" }).child, undefined);
 });
@@ -153,7 +281,7 @@ test("text from a form can never become part of the page", async () => {
   care.register();
   await care.saveProfile({ ...ACCOUNT, name: bad, age: "30", language: bad });
   care.find();
-  const pages = [careView(care)];
+  const pages = [careView(care) + careRows(care)];
   care.editProfile();
   pages.push(careSheet(care).html);
   for (const page of pages) assert.ok(page.includes("&lt;img") && !page.includes("<img"));
@@ -166,24 +294,24 @@ test("signing out takes the patient, their place and their visits off the page",
   await asPatient(care, "asha-demo");
   await care.useLiveLocation();
   care.showVisits();
-  assert.match(careView(care), /Banyan Lane Clinic/);
+  assert.match(careView(care), /Blue Kite Clinic/);
   await care.signOut();
-  assert.deepEqual([care.patient, care.step, care.place.source, saved(), care.visits.length], [null, "start", "demo", null, 0]);
+  assert.deepEqual([care.patient, care.step, care.place.source, saved(), care.visits.length], [null, "find", "demo", null, 0]);
   assert.ok(forgotten >= 2, "the assistant's chat starts again");
   assert.doesNotMatch(careView(care), /Asha/);
 });
 
 test("HQ's figures come from the records", async () => {
   const network = new Network({ clock: () => NOON });
-  const before = figures(network.state, network.providers, NOON);
+  const before = figures(network.state, network.providers, NOON, network.zone);
   assert.equal(before.bookings, network.state.bookings.length);
   assert.equal(before.areas.find((item) => item.name === "North").all, 0);
   await network.setStage("p11", "live");
-  const after = figures(network.state, network.providers, NOON);
+  const after = figures(network.state, network.providers, NOON, network.zone);
   assert.equal(after.areas.find((item) => item.name === "North").all, 1);
   assert.ok(before.attention.length > after.attention.length);
   await network.setAvailable("p08", false);
-  assert.ok(!figures(network.state, network.providers, NOON).missing.includes("eyes"), "another provider still sees eyes");
+  assert.ok(!figures(network.state, network.providers, NOON, network.zone).missing.includes("eyes"), "another provider still sees eyes");
 });
 
 test("one tab: no page or script of ours opens another tab or window", () => {
