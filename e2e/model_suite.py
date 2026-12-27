@@ -320,6 +320,7 @@ def care_visit(t):
     t.page.click("#tab-book")
     t.page.click(".plan button")
     t.page.click("dialog >> text=Kavya Demo")
+    t.page.click("dialog button[type=submit]")
     first = t.say("I have a cough. Who can see me soonest?")
     a = t.say("Please ask them for that visit.")
     return f"{first}\n> Please ask them for that visit.\n{a}", (["sent no request"] if "waiting" not in t.shown else []) + has(a, r"says? yes|accept|wait|not (?:yet )?booked") + no_private(t, "Kavya")

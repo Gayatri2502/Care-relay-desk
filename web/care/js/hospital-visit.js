@@ -223,9 +223,6 @@ export class HospitalVisit {
     return OK;
   }
 
-  /** The hospital's side, in a pop-up. main.js shows it. */
-  openDesk() { this.onDesk?.(); return OK; }
-
   /** Reads the hospitals' answers again. Says nothing if the network fails: the next try will do. */
   async refresh() {
     if (!this.patient) return OK;

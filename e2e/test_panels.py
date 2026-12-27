@@ -8,7 +8,7 @@ import pytest
 from axe_playwright_python.sync_playwright import Axe
 from playwright.sync_api import expect
 
-from conftest import CARE, CLINIC, ScriptedModel, Visitor
+from conftest import CARE, CLINIC, ScriptedModel, Visitor, sign_in
 
 SATARA = {"latitude": 17.70123, "longitude": 74.01234}
 SYDNEY = {"latitude": -33.8688, "longitude": 151.2093}
@@ -19,7 +19,8 @@ def title(page, text):
 
 
 def add_provider(page):
-    page.goto(f"{CARE}/hq.html")
+    """Returns the sign-in that HQ hands to the new provider."""
+    sign_in(page, "hq", "hq")
     page.click(".side >> text=Providers")
     page.click("text=Add a provider")
     page.click("dialog >> text=Save")
@@ -33,6 +34,8 @@ def add_provider(page):
     for name, value in {"opens": "00:00", "closes": "00:00", "noticeMin": "0"}.items():
         page.fill(f"dialog [name={name}]", value)
     page.click("dialog >> text=Save")
+    given = [page.locator(f"dialog [data-{name}]").text_content() for name in ("user", "password")]
+    page.click("dialog >> text=I have noted it")
     page.click("dialog >> text=Start checking")
     page.click("dialog >> text=Finish checks")
     page.click("dialog >> text=Mark as verified")
@@ -43,6 +46,7 @@ def add_provider(page):
     page.click("dialog >> text=Go live")
     expect(page.locator("dialog .tag").first).to_have_text("Live")
     page.keyboard.press("Escape")
+    return given
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -52,22 +56,28 @@ def test_hq_makes_a_doctor_a_patient_books_and_everyone_sees_it_in_one_tab(chrom
     context.route("https://tiles.openfreemap.org/**", lambda route: route.abort())
     visitor = Visitor(context)
     page = visitor.page
-    add_provider(page)
+    user, password = add_provider(page)
 
-    page.click("nav >> text=Patients")
+    page.goto(CARE)
     page.select_option("#f-service", "kidney")
     page.click("text=Find the soonest visit")
     title(page, "Dr. Test Invented can see you soonest")
     page.locator("#view .best .primary").click()
-    page.click("dialog >> text=Register someone new")
+    page.click("dialog >> text=Register")
     page.fill("dialog [name=name]", "Test Person")
     page.fill("dialog [name=age]", "40")
-    page.click("dialog >> text=Save")
+    page.fill("dialog [name=user]", "test-person")
+    page.fill("dialog [name=password]", "a long secret")
+    page.click("dialog button[type=submit]")
     expect(page.locator("dialog[open]")).to_contain_text("They don't see where you are")
     page.click("text=Send the request")
     title(page, "Your request is waiting")
 
-    page.click("text=open this provider's panel")
+    sign_in(page, "partner", user, password)
+    title(page, "Choose your own password")
+    page.fill("[name=old]", password)
+    page.fill("[name=password]", "my own password")
+    page.click("text=Save the new password")
     title(page, "Dr. Test Invented")
     card = page.locator("[data-visit]")
     expect(card).to_contain_text("Test Person")
@@ -83,7 +93,7 @@ def test_hq_makes_a_doctor_a_patient_books_and_everyone_sees_it_in_one_tab(chrom
     expect(page.locator("dialog[open]")).to_contain_text("Call next week")
     page.keyboard.press("Escape")
 
-    page.click("nav >> text=Patients")
+    page.goto(CARE)
     page.click("text=Your visits (1 open)")
     title(page, "Your visits")
     expect(page.locator("[data-care-visit]")).to_contain_text("Leave by")
@@ -102,8 +112,11 @@ def test_hq_makes_a_doctor_a_patient_books_and_everyone_sees_it_in_one_tab(chrom
     expect(page.locator(".log")).to_contain_text("Dr. Test Invented Accepted a visit")
     page.click("text=Reset demo")
     page.click("text=Yes, start again")
-    page.click(".side >> text=Bookings")
-    expect(row).to_have_count(0)
+    title(page, "Headquarters sign-in")
+    page.goto(f"{CARE}/partner.html")
+    title(page, "Sign in for hospitals and doctors")
+    page.goto(CARE)
+    expect(page.locator(".plan")).to_contain_text("Sign in or register")
     assert len(context.pages) == 1
     assert page.evaluate("document.documentElement.scrollWidth") <= width
     assert [p for p in visitor.problems if "ERR_FAILED" not in p] == []
@@ -117,12 +130,15 @@ def test_a_no_leads_to_the_next_best_provider(visitor):
     first = page.locator("#view h1").text_content().removesuffix(" can see you soonest")
     page.locator("#view .best .primary").click()
     page.click("dialog >> text=Asha Demo")
+    page.click("dialog button[type=submit]")
     page.click("text=Send the request")
-    page.click("text=open this provider's panel")
+    title(page, "Your request is waiting")
+    sign_in(page, "partner", re.sub(r"[^a-z0-9]+", "-", first.lower()))
     page.locator("[data-visit]", has_text="Asha Demo").get_by_role("button", name="Say no").click()
     page.fill("dialog [name=reason]", "The doctor is away")
     page.click("dialog button[type=submit]")
-    page.click("nav >> text=Patients")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    page.goto(CARE)
     page.get_by_text(re.compile("Your visits")).click()
     page.click("text=Find the next best")
     expect(page.locator("dialog[open]")).to_contain_text("The next best visit")
@@ -144,19 +160,49 @@ def test_live_location_stays_out_of_the_assistant_and_the_clinics(visitor, place
     expect(page.locator(".plan")).to_contain_text("Your live location")
     page.click(".plan button")
     page.click("dialog >> text=Asha Demo")
+    page.click("dialog button[type=submit]")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+    asked = len(visitor.to(f"{CARE}/api/care"))
     visitor.say("Ask the soonest one for a visit")
     dialog = page.locator("dialog.review")
     expect(dialog).to_contain_text("Asha Demo")
-    assert page.evaluate("JSON.parse(localStorage['care-network-v1']).bookings.filter((b) => b.patientId === 'u01' && b.status === 'requested').length") == 0
+    assert len(visitor.to(f"{CARE}/api/care")) == asked, "nothing is sent before the yes"
     dialog.get_by_role("button", name="Yes, send the request").click()
     expect(visitor.replies().last).to_contain_text("NOT booked until the provider says yes")
     title(page, "Your request is waiting")
     digits = [str(value)[:5] for value in place.values()]
-    sent = [r.url + (r.post_data or "") for r in visitor.requests if not r.url.startswith("https://tiles.")] + [json.dumps(r) for r in model.requests]
+    # Our own server gets the place to about a kilometre when the network moves, and the sign-in name.
+    sent = [r.url + (r.post_data or "") for r in visitor.requests if not r.url.startswith(("https://tiles.", f"{CARE}/api/care/"))] + [json.dumps(r) for r in model.requests]
     for text in sent:
         assert not any(d in text for d in digits), text[:200]
     assert "Asha" not in "".join(sent)
     assert visitor.to(CLINIC) == []
+
+
+def test_one_panel_never_opens_another(visitor):
+    page = visitor.page
+    sign_in(page, "hq", "hq", "provider-demo")
+    expect(page.locator("#view [role=alert]")).to_contain_text("wrong")
+    sign_in(page, "hq", "lantern-hill-hospital", "provider-demo")
+    expect(page.locator("#view [role=alert]")).to_contain_text("wrong")
+    page.click("text=Fill in the demo account")
+    page.click("#f-submit")
+    title(page, "Overview")
+    page.goto(f"{CARE}/partner.html")
+    title(page, "Sign in for hospitals and doctors")
+    page.goto(CARE)
+    expect(page.locator(".plan")).to_contain_text("Sign in or register")
+    assert page.locator("a[href*='.html']").count() == 0
+    asked = [r for r in visitor.to(f"{CARE}/api/care/")]
+    assert all(("care_hq" in r.all_headers().get("cookie", "")) <= r.url.endswith("/hq") for r in asked), "HQ's cookie stays with HQ"
+    page.goto(f"{CARE}/hq.html")
+    title(page, "Overview")
+    page.click("text=Bookings")
+    assert "Demo" not in page.locator("table").text_content(), "HQ sees no patient names"
+    page.click("text=Sign out")
+    title(page, "Headquarters sign-in")
+    page.go_back()
+    expect(page.locator("text=Overview")).to_have_count(0)
 
 
 def test_no_location_leaves_the_pin_code(visitor):
@@ -186,18 +232,25 @@ def test_a_popup_gives_the_focus_back_and_outside_links_ask_first(visitor):
     assert len(visitor.context.pages) == 1 and page.url.startswith(CARE)
 
 
+LANTERN = ("partner", "lantern-hill-hospital")
+HQ = ("hq", "hq")
 SCREENS = {
-    "partner sign in": ("partner.html", []),
-    "partner today": ("partner.html?as=p03", []),
-    "partner record": ("partner.html?as=p03", [".segments >> text=Patients", "text=Open record"]),
-    "partner tasks": ("partner.html?as=p03", [".segments >> text=Follow-ups"]),
-    "partner form": ("partner.html?as=p03", [".segments >> text=Profile", "text=Change profile"]),
-    "hq overview": ("hq.html", []),
-    "hq providers": ("hq.html", [".side >> text=Providers"]),
-    "hq provider": ("hq.html", [".side >> text=Providers", "[data-provider=p12] button"]),
-    "hq bookings": ("hq.html", [".side >> text=Bookings"]),
-    "hq matching": ("hq.html", [".side >> text=Matching"]),
-    "hq history": ("hq.html", [".side >> text=History"]),
+    "partner sign in": ("partner", None, ["text=Try it with"]),
+    "partner join": ("partner", None, ["text=Join the network"]),
+    "partner desk": ("partner", "hospital-desk", []),
+    "partner today": (*LANTERN, []),
+    "partner record": (*LANTERN, [".segments >> text=Patients", "text=Open record"]),
+    "partner tasks": (*LANTERN, [".segments >> text=Follow-ups"]),
+    "partner form": (*LANTERN, [".segments >> text=Profile", "text=Change profile"]),
+    "partner password": (*LANTERN, ["text=Change password"]),
+    "hq sign in": ("hq", None, []),
+    "hq overview": (*HQ, []),
+    "hq providers": (*HQ, [".side >> text=Providers"]),
+    "hq provider": (*HQ, [".side >> text=Providers", "[data-provider=p12] button"]),
+    "hq new password": (*HQ, [".side >> text=Providers", "[data-provider=p12] button", "text=Give a new password", "text=Yes, make a new one"]),
+    "hq bookings": (*HQ, [".side >> text=Bookings"]),
+    "hq matching": (*HQ, [".side >> text=Matching"]),
+    "hq history": (*HQ, [".side >> text=History"]),
 }
 
 
@@ -207,9 +260,13 @@ SCREENS = {
 def test_the_panels_break_no_accessibility_rule_and_fit_the_screen(chrome, scheme, width, name):
     context = chrome.new_context(viewport={"width": width, "height": 860}, color_scheme=scheme, bypass_csp=True, reduced_motion="reduce", contrast="more")
     page = context.new_page()
-    path, clicks = SCREENS[name]
-    page.goto(f"{CARE}/{path}")
-    page.wait_for_selector("#view h1")
+    panel, user, clicks = SCREENS[name]
+    if user:
+        sign_in(page, panel, user)
+        page.locator("text=Sign out").first.wait_for()
+    else:
+        page.goto(f"{CARE}/{panel}.html")
+        page.wait_for_selector("#f-user")
     for click in clicks:
         page.locator(click).first.click()
     page.wait_for_timeout(200)

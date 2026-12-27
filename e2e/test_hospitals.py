@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
-from conftest import CARE, CLINICS, PLAIN, ScriptedModel, inside
+from conftest import CARE, CLINICS, PLAIN, ScriptedModel, sign_in as panel_sign_in
 
 ASHA = "00-2026-0107-9199"
 PATIENTS = [("Asha Patil", ASHA, "415001", "Maharashtra"), ("Rohan Deshmukh", "00-2026-0215-8380", "411001", "Maharashtra"), ("Fatima Shaikh", "00-2026-0323-7571", "400001", "Maharashtra"),
@@ -83,7 +83,8 @@ def test_a_wrong_id_says_what_is_wrong(visitor, typed, problem):
     expect(page.get_by_role("alert").filter(has_text=problem)).to_be_visible()
     expect(page.locator("#patient-id")).to_be_focused()
     if problem == "Aadhaar":
-        assert not any(r.method == "POST" for r in visitor.requests), "it must not leave the page"
+        sent = [r.url + (r.post_data or "") for r in visitor.requests]
+        assert not any("/api/patient" in one and "do=start" in one or typed in one or typed.replace(" ", "") in one for one in sent), "it must not leave the page"
 
 
 def test_five_wrong_codes_end_that_try(visitor):
@@ -119,7 +120,7 @@ def test_from_sign_in_to_the_hospitals_answer(visitor, site):
     card = page.locator("[data-visit]")
     expect(card).to_contain_text(hospital)
     expect(card).to_contain_text("Waiting for the hospital")
-    expect(page.locator("#view")).to_contain_text("no hospital gets these requests")
+    expect(page.locator("#view")).to_contain_text("no real hospital gets these requests")
 
     page.reload()  # The session and the request are still there.
     page.click("#tab-hospitals")
@@ -127,15 +128,17 @@ def test_from_sign_in_to_the_hospitals_answer(visitor, site):
     page.click("text=Your visits (1)")
     expect(page.locator("[data-visit]")).to_contain_text("Waiting for the hospital")
 
-    page.click("text=Open the hospital desk")
-    desk = inside(page)
-    expect(desk.locator("[data-visit]")).to_contain_text("Asha Patil")
-    expect(desk.locator("[data-visit]")).to_contain_text("Knee pain for a week")
+    panel_sign_in(page, "partner", "hospital-desk", site=site)  # The hospital's side has its own sign-in.
+    desk = page.locator("[data-request]")
+    expect(desk).to_contain_text("Asha Patil")
+    expect(desk).to_contain_text("Knee pain for a week")
     desk.locator("select").select_option("10:30")
     desk.get_by_role("button", name="Accept").click()
-    expect(desk.locator("[data-visit]")).to_contain_text("Accepted for 10:30")
-    expect(page.locator("[data-visit]")).to_contain_text("Booked at 10:30")  # Without a reload.
-    page.keyboard.press("Escape")
+    expect(desk).to_contain_text("Accepted for 10:30")
+    page.goto(site)
+    page.click("#tab-hospitals")
+    page.click("text=Your visits (1)")
+    expect(page.locator("[data-visit]")).to_contain_text("Booked at 10:30")
     page.click("text=Cancel this visit")
     expect(page.locator("[data-visit]")).to_contain_text("You withdrew this")
 
@@ -154,9 +157,11 @@ def test_the_desk_can_say_no(visitor):
     ask(page)
     title(page, "Your request is waiting")
     desk = visitor.context.new_page()
-    desk.goto(f"{CARE}/desk.html")
+    panel_sign_in(desk, "partner", "hospital-desk")
     desk.click("text=Say no")
-    expect(desk.locator("[data-visit]")).to_contain_text("You said no")
+    expect(desk.locator("[data-request]")).to_contain_text("You said no")
+    page.bring_to_front()
+    page.evaluate("dispatchEvent(new Event('focus'))")  # What a visitor's return to the tab does.
     expect(page.locator("[data-visit]")).to_contain_text("The hospital said no")
 
 
@@ -169,8 +174,8 @@ def test_two_browsers_with_the_same_id_see_only_their_own_visits(chrome, visitor
     page = other.new_page()
     sign_in(page)
     expect(page.locator("text=Your visits (")).to_have_count(0)
-    page.goto(f"{CARE}/desk.html")
-    expect(page.locator("#desk-rows")).to_contain_text("No requests yet")
+    panel_sign_in(page, "partner", "hospital-desk")
+    expect(page.locator("#view")).to_contain_text("No requests yet")
     other.close()
 
 

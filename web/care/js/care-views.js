@@ -6,7 +6,8 @@ import { longText } from "../../shared/time-zone.js";
 import { MINUTE } from "../../shared/time.js";
 import { CHECK_IN_MIN } from "./reachability.js";
 import { ACTIVE, EXCLUDED } from "./network/matching.js";
-import { KINDS } from "./network/seed.js";
+import { KINDS } from "./network/records.js";
+import { demoList, newAccountFields, passwordForm, signInForm } from "./sign-in.js";
 
 const button = (label, action, { value = "", kind = "button" } = {}) =>
   `<button class="${kind}" type="button" data-do="care.${action}"${value === "" ? "" : ` data-value="${esc(value)}"`}>${label}</button>`;
@@ -25,15 +26,11 @@ const notice = (care) => (care.notice ? `<p class="notice" role="alert">${esc(ca
 /** Who and where, always in view, and each opens its own pop-up. */
 const plan = (care) => `
   <div class="plan">
-    <button type="button" data-do="care.choosePerson">${PERSON}<span><span class="small">Visit for</span><b>${esc(care.patient?.name ?? "Choose or register")}</b></span></button>
+    <button type="button" data-do="care.choosePerson">${PERSON}<span><span class="small">${care.patient ? "Signed in as" : "Your account"}</span><b>${esc(care.patient?.name ?? "Sign in or register")}</b></span></button>
     <button type="button" data-do="care.choosePlace">${PLACE}<span><span class="small">${care.following ? "Following you" : "Starting from"}</span><b>${esc(care.place.label)}</b></span></button>
   </div>`;
 
 const services = (care) => select({ name: "service", label: "What do you need?", value: care.service, options: DEPARTMENTS.map(({ id, name }) => [id, name]), more: 'data-change="care.chooseService"' });
-
-const otherSides = `
-  <nav class="sides" aria-label="Other panels of this demo"><p class="small">Other sides of this demo</p>
-    <a href="partner.html">Hospitals and doctors</a><a href="hq.html">Headquarters</a></nav>`;
 
 const SCREENS = {
   start: (care) => {
@@ -51,8 +48,7 @@ const SCREENS = {
       <h2><label for="ask-text">Or ask us in your own words</label></h2>
       <div class="ask-row"><input id="ask-text" name="text" autocomplete="off" maxlength="300" placeholder="Type your question"><button class="button" type="submit">Ask</button></div>
       <div class="chips">${["Who can see my child soonest?", "Which clinic can see me in time?"].map((text) => `<button type="button" data-question>${text}</button>`).join("")}</div>
-    </form>
-    ${otherSides}`;
+    </form>`;
   },
 
   matches: (care) => {
@@ -90,8 +86,7 @@ const SCREENS = {
     ${newest?.status === "requested" ? `<p class="lead">It is booked only when they say yes. They have until ${esc(care.when(newest.answerBy))} to answer.</p>` : ""}
     ${notice(care)}
     <ul class="rows">${care.visits.map((item) => visit(care, item)).join("") || '<li class="card">No visits yet.</li>'}</ul>
-    ${button("Find another visit", "start", { kind: "button wide" })}
-    ${otherSides}`;
+    ${button("Find another visit", "start", { kind: "button wide" })}`;
   },
 };
 
@@ -127,11 +122,15 @@ function visit(care, item) {
     ${item.status === "declined" && item.reason ? `<p>They wrote: ${esc(item.reason)}</p>` : ""}
     ${["requested", "accepted"].includes(item.status) ? `<div class="actions">${button(`Change time${sr}`, "askMove", { value: item.id })}${button(`Cancel${sr}`, "askCancel", { value: item.id })}</div>` : ""}
     ${["declined", "expired"].includes(item.status) ? `<div class="actions">${button("Find the next best", "nextBest", { value: item.id, kind: "button primary" })}</div>` : ""}
-    ${item.status === "requested" ? `<p class="small">To answer it yourself, <a href="partner.html?as=${encodeURIComponent(item.providerId)}">open this provider's panel</a>.</p>` : ""}
   </li>`;
 }
 
-export const careView = (care) => `<div class="stack">${SCREENS[care.step](care)}</div>`;
+/** Before the server's first answer there is nothing to compare, and "nobody can see you" would be false. */
+const notReady = ({ network }) => (network.problem
+  ? `<h1 tabindex="-1">We can't show providers right now</h1><p class="lead">${esc(network.problem)}</p>${button("Try again", "tryAgain", { kind: "button primary wide" })}`
+  : '<h1 tabindex="-1">See a doctor sooner</h1><p class="lead">Getting the providers. One moment.</p>');
+
+export const careView = (care) => `<div class="stack">${care.network.ready ? SCREENS[care.step](care) : notReady(care)}</div>`;
 
 /* ---- Pop-ups ---- */
 const times = (care, provider, slots, action) => (slots.length
@@ -139,12 +138,20 @@ const times = (care, provider, slots, action) => (slots.length
   : "<p>No free times in the next 36 hours.</p>");
 
 const SHEETS = {
-  people: (care) => ({
-    title: "Who is the visit for?",
-    html: `<ul class="picks">${care.network.state.patients.map((item) => `<li>${button(`<b>${esc(item.name)}</b><span class="small">${item.age} years${item.language ? `, ${esc(item.language)}` : ""}</span>`, "usePerson", { value: item.id, kind: "pick" })}</li>`).join("")}</ul>
-      <div class="actions">${button("Register someone new", "register", { kind: "button primary" })}${care.patient ? button("Change this profile", "editProfile") : ""}</div>
-      <p class="small">These people are invented. Everything you type stays in this browser.</p>`,
+  signIn: (care, { fill }) => ({
+    title: "Sign in",
+    html: `${signInForm("care.signIn", fill)}
+      <div>${button("Register", "register", { kind: "text-button" })}</div>
+      ${care.network.demo.length ? `<details class="card" ${fill ? "" : "open"}><summary>Try it with a demo account</summary><p class="small">Choose one to fill in the form. These passwords are public, and the accounts hold invented records only.</p>${demoList(care.network.demo, "care.fillDemo")}</details>` : ""}`,
   }),
+
+  me: (care) => ({
+    title: care.patient?.name ?? "Signed out",
+    html: care.patient ? `<p>You are signed in as ${esc(care.network.session.user)}. We sign you out after 30 minutes without use.</p>
+      <div class="actions">${button("Sign out", "signOut", { kind: "button primary" })}${button("Change my profile", "editProfile")}${button("Change password", "askPassword", { kind: "text-button" })}</div>` : "<p>You are signed out.</p>",
+  }),
+
+  password: () => ({ title: "Change your password", html: passwordForm("care.changePassword") }),
 
   profile: (care, { id }) => {
     const item = care.network.patient(id) ?? {};
@@ -155,8 +162,9 @@ const SHEETS = {
         <div class="filters">${input({ name: "age", label: "Age", value: item.age, more: 'inputmode="numeric" maxlength="3"' })}${input({ name: "language", label: "Language", value: item.language, more: 'maxlength="30"' })}</div>
         ${input({ name: "phone", label: "Phone, if you like", value: item.phone, type: "tel", more: 'maxlength="20"' })}
         ${select({ name: "prefer", label: "If two are equal, I prefer", value: item.prefer, options: [["", "No preference"], ...Object.entries(KINDS)] })}
-        <div class="actions"><button class="button primary" type="submit">Save</button></div>
-        <p class="small">Your profile stays in this browser. Nothing is sent to us.</p></form>`,
+        ${id ? "" : newAccountFields}
+        <div class="actions"><button class="button primary" type="submit">${id ? "Save" : "Register"}</button></div>
+        <p class="small">Our server checks your profile and gives it back encrypted, and this browser keeps it. Please use invented details only.</p></form>`,
     };
   },
 
@@ -172,7 +180,7 @@ const SHEETS = {
   far: (care) => ({
     title: "Our demo network is far from you",
     html: `<p>The invented providers are around ${esc(care.network.centre.label)}. You can move all of them to your area, so the demo works where you are.</p>
-      <p class="small">Open visits in this demo end when the network moves.</p>
+      <p class="small">Our server gets your place to about one kilometre for this, and does not keep it. Open visits in this demo end when the network moves.</p>
       <div class="actions">${button("Move them around me", "bringNetwork", { kind: "button primary" })}${button("Use the demo's place", "useDemoPlace")}</div>`,
   }),
 
@@ -190,7 +198,7 @@ const SHEETS = {
       title: again ? "The next best visit" : "Ask for this visit?",
       html: `<dl class="card facts num"><dt>With</dt><dd>${esc(provider.name)}</dd><dt>Where</dt><dd>${esc(provider.area)}, ${kmText(item.km)}</dd><dt>When</dt><dd>${esc(care.when(slotStart))}</dd>
         <dt>Leave by</dt><dd>${esc(care.when(slotStart - (item.travelMin + CHECK_IN_MIN) * MINUTE))}</dd><dt>For</dt><dd>${esc(care.patient.name)}</dd><dt>Care</dt><dd>${esc(need(care.service))}</dd><dt>Fee, paid there</dt><dd>₹${provider.fee}</dd></dl>
-      <p>They see your name, age and language, and that you need this care. They don't see where you are. It is booked only when they say yes.</p>
+      <p>They see your name, age and language, your phone number if you gave one, and that you need this care. They don't see where you are. It is booked only when they say yes.</p>
       <div class="actions">${button("Send the request", "sendRequest", { kind: "button primary" })}${button("Not now", "closeSheet")}</div>
       <p class="small">This is a demo. No real provider gets it.</p>`,
     };
@@ -208,11 +216,6 @@ const SHEETS = {
     const from = care.now + (item.travelMin + CHECK_IN_MIN) * MINUTE;
     return { title: "Choose a new time", html: `<p>You have ${esc(care.when(item.slotStart))}. ${esc(provider?.name ?? "The provider")} must say yes to the new time, and your old time is given up.</p>${provider ? times(care, provider, care.network.timesOf(provider.id, { from }), "moveVisit") : ""}` };
   },
-
-  reset: () => ({
-    title: "Start the demo again?",
-    html: `<p>This deletes the profiles, visits and changes that you made in all three panels.</p><div class="actions">${button("Yes, start again", "reset", { kind: "button danger" })}${button("Keep everything", "closeSheet")}</div>`,
-  }),
 };
 
 /** The open pop-up for sheet.js, or null. */

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 import { DEMO_PATIENTS } from "../server/demo-patients.js";
-import { cleanId, patients, today } from "../server/patients.js";
+import { cleanId, desk, patients, today } from "../server/patients.js";
 import { Vault } from "../server/vault.js";
 
 const [asha, rohan] = DEMO_PATIENTS;
@@ -30,6 +30,13 @@ class Browser {
     }
     const text = await response.text();
     return { status: response.status, ...(response.ok ? JSON.parse(text) : { reason: text }) };
+  }
+
+  /** The hospital desk. In the site, care/panels.js calls it after the desk's own sign-in. */
+  async desk(action = "desk", body = {}) {
+    const { cookies, ...answer } = await desk(new Request("https://care.test/api/care/partner", { headers: { cookie: [...this.jar].map((pair) => pair.join("=")).join("; ") } }), this.env, action, body);
+    for (const cookie of cookies) this.jar.set(...cookie.match(/^([^=]+)=([^;]*)/).slice(1));
+    return answer;
   }
 
   get(action) { return this.call("GET", action); }
@@ -133,7 +140,8 @@ for (const [name, env] of Object.entries(STORES)) {
 
   test(`${name}: another site cannot use the address`, async () => {
     assert.equal((await new Browser(env).call("POST", "start", { id: asha.id }, { origin: "https://evil.test" })).status, 403);
-    assert.equal((await new Browser(env).get("everything")).status, 404);
+    for (const action of ["everything", "desk"]) assert.equal((await new Browser(env).get(action)).status, 404);
+    assert.equal((await new Browser(env).post("answer", { id: "x" })).status, 404, "the patient's address has no hospital desk");
   });
 
   test(`${name}: a request waits until the hospital desk answers`, async () => {
@@ -142,13 +150,13 @@ for (const [name, env] of Object.entries(STORES)) {
     await browser.signIn(asha);
     const { request } = await browser.ask({ note: "Knee pain" });
     assert.equal(request.status, "waiting");
-    const [seen] = (await browser.get("desk")).requests;
+    const [seen] = (await browser.desk()).requests;
     assert.deepEqual([seen.patient_name, seen.note, seen.status], ["Asha Patil", "Knee pain", "waiting"]);
-    assert.match((await browser.post("answer", { id: request.id, answer: "booked", time: "25:00" })).reason, /choose a time/);
-    await browser.post("answer", { id: request.id, answer: "booked", time: "10:30" });
+    assert.match((await browser.desk("answer", { id: request.id, answer: "booked", time: "25:00" })).reason, /choose a time/);
+    await browser.desk("answer", { id: request.id, answer: "booked", time: "10:30" });
     const [mine] = (await browser.get("me")).requests;
     assert.deepEqual([mine.status, mine.time], ["booked", "10:30"]);
-    assert.equal((await browser.post("answer", { id: request.id, answer: "declined" })).status, 409, "an answer is final");
+    assert.equal((await browser.desk("answer", { id: request.id, answer: "declined" })).ok, false, "an answer is final");
     await browser.post("withdraw", { id: request.id });
     assert.equal((await browser.get("me")).requests[0].status, "withdrawn");
     assert.equal((await browser.post("withdraw", { id: request.id })).status, 409);
@@ -175,9 +183,9 @@ for (const [name, env] of Object.entries(STORES)) {
     const { request } = await one.ask();
     await two.signIn(asha);
     assert.deepEqual((await two.get("me")).requests, [], "the same demo patient in another browser");
-    assert.deepEqual((await two.get("desk")).requests, []);
+    assert.deepEqual((await two.desk()).requests, []);
     assert.equal((await two.post("withdraw", { id: request.id })).status, 409);
-    assert.equal((await two.post("answer", { id: request.id, answer: "declined" })).status, 409);
+    assert.equal((await two.desk("answer", { id: request.id, answer: "declined" })).ok, false);
     await one.post("signout");
     await one.signIn(rohan);
     assert.deepEqual((await one.get("me")).requests, [], "another patient in the same browser");

@@ -3,7 +3,6 @@ import { startGlass } from "../../shared/glass.js";
 import { esc, fillBrand } from "../../shared/html.js";
 import { Sheet, keepOneTab } from "../../shared/sheet.js";
 import { careSheet } from "./care-views.js";
-import { frameSheet } from "./frame-sheet.js";
 import { hospitalRows } from "./hospital-views.js";
 import { kmBetween } from "./india.js";
 import { AreaMap } from "./map.js";
@@ -260,11 +259,6 @@ function showEmergency() {
   $("#sos-sheet").showPopover();
 }
 
-page.hospitals.onDesk = () => {
-  frameSheet(new URL("desk.html", document.baseURI).href, "Hospital desk")?.closed.then(() => page.hospitals.refresh());
-};
-// The hospital desk is a page in a pop-up. It says when it has answered.
-new BroadcastChannel("hospital-desk").addEventListener("message", () => page.hospitals.refresh());
 addEventListener("focus", () => { if (page.step === "hospitals") page.hospitals.refresh(); });
 
 // Every button names the page method that it calls.
@@ -310,7 +304,8 @@ if (new URLSearchParams(location.search).get("tab") !== "clinics") page.step = "
 render();
 startMap();
 startGlass();
-setInterval(() => page.care.network.tick(), 5000); // Closes requests that nobody answered in time.
+page.care.network.look();
+setInterval(() => page.care.network.tick(), 5000); // Closes late requests, and ends a session that is over.
 setInterval(() => { // Free times pass. Leaves the page alone while someone uses it.
   if (page.step === "care" && page.care.step === "matches" && !page.care.sheet && !$("#view details[open]")) render();
 }, 60_000);

@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CHECK_IN_MIN } from "../web/care/js/reachability.js";
 import { acceptance, assign, freeTimes, isOpen, match, numbersFrom, penalty, roadMinutes, simulate, usualDelay, whyFirst } from "../web/care/js/network/matching.js";
-import { HOME, newState } from "../web/care/js/network/seed.js";
-import { ANSWER_MIN, CHECKS, KEY, Network } from "../web/care/js/network/store.js";
+import { CHECKS, HOME } from "../web/care/js/network/records.js";
+import { ANSWER_MIN, Network } from "../server/care/network.js";
+import { newState } from "../server/care/seed.js";
 
 const NOW = Date.parse("2027-01-05T10:10:00+05:30");
 const at = (text) => Date.parse(`2027-01-05T${text}:00+05:30`);
@@ -17,13 +18,9 @@ const clinic = (id, km, more = {}) => ({
 const find = (providers, more = {}) => match({ providers, service: "general", from, now: NOW, zone, ...more });
 const order = (providers, more) => find(providers, more).matches.map((item) => item.provider.id);
 
-const memory = (start = {}) => {
-  const data = new Map(Object.entries(start));
-  return { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value), removeItem: (key) => data.delete(key) };
-};
 function network() {
   const time = { now: NOW };
-  const net = new Network({ storage: memory(), clock: () => time.now });
+  const net = new Network({ clock: () => time.now });
   const best = (service = "general", more = {}) => net.search({ service, from, ...more }).matches[0];
   const ask = (patientId = "u01", item = best()) => net.request({ patientId, providerId: item.provider.id, service: "general", slotStart: item.slotStart, travelMin: item.travelMin });
   return { time, net, best, ask };
@@ -163,15 +160,6 @@ test("two patients cannot get one time", async () => {
   assert.match(answers[1].reason, /just been taken/);
 });
 
-test("a second panel works on the newest records", async () => {
-  const storage = memory();
-  const [one, two] = [new Network({ storage, clock: () => NOW }), new Network({ storage, clock: () => NOW })];
-  await one.setAvailable("p02", false);
-  await two.setAvailable("p03", false);
-  const saved = JSON.parse(storage.getItem(KEY)).providers;
-  assert.deepEqual(["p02", "p03"].map((id) => saved.find((item) => item.id === id).available), [false, false]);
-});
-
 test("no answer in ten minutes closes the request, and the next match leaves that provider out", async () => {
   const { net, ask, time } = network();
   const { booking } = await ask();
@@ -191,12 +179,14 @@ test("moving a visit frees its old time and needs a new yes", async () => {
   const { booking } = await ask();
   await net.answer(booking.id, booking.providerId, "accepted");
   const [, , later] = net.timesOf(booking.providerId, { from: booking.slotStart });
-  assert.equal((await net.reschedule(booking.id, later + 1)).ok, false);
-  assert.equal((await net.reschedule(booking.id, later)).ok, true);
+  assert.equal((await net.reschedule(booking.id, "u01", later + 1)).ok, false);
+  assert.equal((await net.reschedule(booking.id, "u01", later)).ok, true);
   assert.equal(net.booking(booking.id).status, "requested");
   assert.ok(net.timesOf(booking.providerId, { from: booking.slotStart }).includes(booking.slotStart));
-  await net.cancel(booking.id);
-  assert.equal((await net.cancel(booking.id)).ok, false);
+  assert.equal((await net.cancel(booking.id, "u02")).ok, false, "another patient cannot cancel it");
+  assert.equal((await net.reschedule(booking.id, "u02", later)).ok, false, "or move it");
+  await net.cancel(booking.id, "u01");
+  assert.equal((await net.cancel(booking.id, "u01")).ok, false);
 });
 
 test("a request is refused when the provider paused, or the patient cannot get there any more", async () => {
@@ -245,14 +235,13 @@ test("the network moves with the visitor, and reset puts it back", async () => {
   assert.equal(net.centre.label, HOME.label);
 });
 
-test("a demo that nobody used gets fresh times, and a used or damaged one is handled", async () => {
+test("a demo that nobody used gets fresh times, and a used one is kept", async () => {
   const day = 24 * 60 * 60_000;
-  const storage = memory({ [KEY]: JSON.stringify(newState(NOW - day)) });
-  assert.equal(new Network({ storage, clock: () => NOW }).state.madeAt, NOW);
-  const net = new Network({ storage, clock: () => NOW });
+  assert.equal(new Network({ state: newState(NOW - day), clock: () => NOW }).state.madeAt, NOW);
+  const net = new Network({ clock: () => NOW });
   await net.setAvailable("p02", false);
-  assert.equal(new Network({ storage, clock: () => NOW + day }).provider("p02").available, false);
-  assert.equal(new Network({ storage: memory({ [KEY]: "{broken" }), clock: () => NOW }).state.providers.length, 13);
+  assert.equal(new Network({ state: net.state, clock: () => NOW + day }).provider("p02").available, false);
+  assert.equal(new Network({ state: { version: 1 }, clock: () => NOW }).state.providers.length, 13, "records of an older version are not used");
 });
 
 test("all invented names are safe to show: no trademark and no real hospital's map id", () => {

@@ -1,22 +1,16 @@
 /**
- * The care network's records: providers, patients, bookings, notes and tasks. The patient, the
- * provider and the HQ panels all read and change them here, so all three always agree.
- *
- * Everything stays in this browser, so each visitor has a private demo. To share one network
- * between devices, replace #read and #write with calls to a server. The rules can stay.
+ * The care network's rules: what the patient, the provider and HQ may change. Every change is
+ * made here, on the server. panels.js decides who is asking, and what each panel gets to see.
  *
  * A refused change returns { ok: false, reason, field } and changes nothing.
  */
-import { DEPARTMENTS } from "../../../shared/departments.js";
-import { MINUTE } from "../../../shared/time.js";
-import { ACTIVE, freeTimes, match, usualDelay } from "./matching.js";
-import { HOME, KINDS, newState, place } from "./seed.js";
+import { DEPARTMENTS } from "../../web/shared/departments.js";
+import { MINUTE } from "../../web/shared/time.js";
+import { ACTIVE, freeTimes, usualDelay } from "../../web/care/js/network/matching.js";
+import { CHECKS, KINDS, NEXT, Records, STAGES } from "../../web/care/js/network/records.js";
+import { newState } from "./seed.js";
 
-export const KEY = "care-network-v1";
 export const ANSWER_MIN = 10; // A provider has this long to answer. Then the patient can ask the next one.
-export const STAGES = { applied: "Applied", checking: "Checking", verified: "Verified", live: "Live", paused: "Paused" };
-export const CHECKS = { registration: "The registration number is valid", address: "The address is right", services: "The services match the licence" };
-const NEXT = { applied: ["checking"], checking: ["verified", "applied"], verified: ["live", "checking"], live: ["paused"], paused: ["live", "checking"] };
 const STALE = 12 * 60 * MINUTE;
 const MAX_OPEN = 5;
 
@@ -25,61 +19,27 @@ const words = (value, most) => String(value ?? "").replace(/\s+/g, " ").trim().s
 const whole = (value) => (/^\d+$/.test(String(value ?? "").trim()) ? Number(value) : NaN);
 const between = (value, low, high) => value >= low && value <= high;
 
-/** Browser storage, or this page's memory when the browser blocks it. */
-export function safeStorage() {
-  try {
-    localStorage.setItem("probe", "1");
-    localStorage.removeItem("probe");
-    return localStorage;
-  } catch {
-    const memory = new Map();
-    return { getItem: (key) => memory.get(key) ?? null, setItem: (key, value) => memory.set(key, value), removeItem: (key) => memory.delete(key) };
-  }
-}
-
-export class Network extends EventTarget {
-  constructor({ storage = safeStorage(), clock = Date.now } = {}) {
+export class Network extends Records {
+  /** Without records, or with ones from an older version, the demo starts new. */
+  constructor({ state = null, clock = Date.now } = {}) {
     super();
-    Object.assign(this, { storage, clock });
-    this.#load();
-    // Another panel of this browser changed something.
-    globalThis.addEventListener?.("storage", (event) => { if (event.key === KEY || event.key === null) { this.#load(); this.#tell(); } });
-  }
-
-  #tell() { this.dispatchEvent(new Event("change")); }
-
-  #load() {
-    let state = null;
-    try { state = JSON.parse(this.storage.getItem(KEY)); } catch { /* damaged: start again */ }
+    this.clock = clock;
     // A demo that nobody used gets fresh times, so its "today" is not last week.
-    const stale = state && !state.touched && this.clock() - state.madeAt > STALE;
-    if (state?.version !== 1 || stale) {
-      state = newState(this.clock(), state?.centre ?? HOME);
-      this.#write(state);
-    }
-    this.state = state;
+    const stale = state && !state.touched && clock() - state.madeAt > STALE;
+    this.isNew = state?.version !== 2 || stale;
+    this.state = this.isNew ? newState(clock(), state?.centre) : state;
   }
 
-  #write(state) {
-    try { this.storage.setItem(KEY, JSON.stringify(state)); } catch (error) { console.error("The demo could not be saved", error); }
-  }
-
-  /** One change at a time, on the newest records, even with two panels open. */
-  #change(work) {
-    const run = () => {
-      this.#load();
-      const draft = structuredClone(this.state);
-      this.#expire(draft);
-      const answer = work(draft);
-      if (!answer.ok) return answer;
-      draft.touched = true;
-      draft.log = draft.log.slice(-200);
-      this.state = draft;
-      this.#write(draft);
-      this.#tell();
-      return answer;
-    };
-    return globalThis.navigator?.locks ? navigator.locks.request(KEY, run) : Promise.resolve().then(run);
+  /** Works on a copy, so a refused change leaves nothing behind. */
+  async #change(work) {
+    const draft = structuredClone(this.state);
+    this.#expire(draft);
+    const answer = work(draft);
+    if (!answer.ok) return answer;
+    draft.touched = true;
+    draft.log = draft.log.slice(-200);
+    this.state = draft;
+    return answer;
   }
 
   #log(draft, who, text) { draft.log.push({ at: this.clock(), who, text }); }
@@ -96,35 +56,12 @@ export class Network extends EventTarget {
     }
   }
 
-  /** Closes late requests. The panels call it every few seconds. */
+  /** Closes late requests. */
   async tick() {
     if (!this.state.bookings.some((item) => item.status === "requested" && item.answerBy <= this.clock())) return;
     const { touched } = this.state;
-    await this.#change((draft) => { draft.touched = touched; return { ok: true }; });
-  }
-
-  /* ---- Reading ---- */
-  get zone() { return this.state.centre.zone; }
-  get centre() { return this.state.centre; }
-  get providers() { return this.state.providers.map((item) => place(item, this.centre)); }
-  provider(id) { return this.providers.find((item) => item.id === id) ?? null; }
-  patient(id) { return this.state.patients.find((item) => item.id === id) ?? null; }
-  booking(id) { return this.state.bookings.find((item) => item.id === id) ?? null; }
-  bookingsOf(field, id) { return this.state.bookings.filter((item) => item[field] === id).sort((a, b) => a.slotStart - b.slotStart); }
-
-  /** The patients that one provider may see: only those who asked it for a visit. */
-  patientsOf(providerId) {
-    const ids = new Set(this.state.bookings.filter((item) => item.providerId === providerId).map((item) => item.patientId));
-    return this.state.patients.filter((item) => ids.has(item.id));
-  }
-
-  search({ service, from, radiusKm, prefer, tried }) {
-    return match({ providers: this.providers, bookings: this.state.bookings, service, from, now: this.clock(), zone: this.zone, radiusKm, prefer, tried });
-  }
-
-  timesOf(providerId, { from, limit = 12, except } = {}) {
-    const provider = this.provider(providerId);
-    return provider ? freeTimes(provider, { now: this.clock(), zone: this.zone, bookings: this.state.bookings, from, limit, except }) : [];
+    await this.#change(() => ({ ok: true }));
+    this.state.touched = touched;
   }
 
   /* ---- The patient ---- */
@@ -175,9 +112,9 @@ export class Network extends EventTarget {
     return "";
   }
 
-  reschedule(id, slotStart) {
+  reschedule(id, patientId, slotStart) {
     return this.#change((draft) => {
-      const booking = draft.bookings.find((item) => item.id === id);
+      const booking = draft.bookings.find((item) => item.id === id && item.patientId === patientId);
       if (!["requested", "accepted"].includes(booking?.status)) return refuse("This visit cannot be moved any more.");
       const provider = draft.providers.find((item) => item.id === booking.providerId);
       if (provider?.stage !== "live" || !provider.available) return refuse("This provider is not taking new times right now. Your old time is unchanged.");
@@ -190,9 +127,9 @@ export class Network extends EventTarget {
     });
   }
 
-  cancel(id) {
+  cancel(id, patientId) {
     return this.#change((draft) => {
-      const booking = draft.bookings.find((item) => item.id === id);
+      const booking = draft.bookings.find((item) => item.id === id && item.patientId === patientId);
       if (!["requested", "accepted"].includes(booking?.status)) return refuse("This visit cannot be cancelled any more.");
       booking.status = "cancelled";
       this.#log(draft, "A patient", "Cancelled a visit");
@@ -327,8 +264,6 @@ export class Network extends EventTarget {
     });
   }
 
-  nextStages(provider) { return NEXT[provider.stage]; }
-
   removeProvider(id) {
     return this.#change((draft) => {
       const provider = draft.providers.find((item) => item.id === id);
@@ -337,6 +272,8 @@ export class Network extends EventTarget {
       if (open) return refuse(`${open === 1 ? "One patient still has" : `${open} patients still have`} a visit there. Pause it instead, until those visits are over.`);
       draft.providers = draft.providers.filter((item) => item !== provider);
       draft.tasks = draft.tasks.filter((item) => item.providerId !== id);
+      draft.accounts = draft.accounts.filter((item) => item.who !== id);
+      draft.sessions = draft.sessions.filter((item) => item.who !== id);
       // Past visits stay in the figures, so they keep the name.
       for (const booking of draft.bookings) if (booking.providerId === id) booking.providerName = provider.name;
       this.#log(draft, "HQ", `Removed ${provider.name}`);
@@ -344,12 +281,18 @@ export class Network extends EventTarget {
     });
   }
 
-  /** Puts the invented network around a new centre. Open visits end, because every distance changes. */
-  moveTo({ lat, lon, label, zone }) {
+  /**
+   * Puts the invented network around a new centre. Open visits end, because every distance
+   * changes. So nobody may do it while another person has a visit that they asked for.
+   */
+  moveTo({ lat, lon, label, zone }, patientId = null) {
     return this.#change((draft) => {
+      const others = draft.bookings.some((item) => item.id.startsWith("b-") && item.patientId !== patientId && ACTIVE.includes(item.status));
+      if (others) return refuse("Another patient in this demo has an open visit, and moving would end it. Please use the demo's place.");
       if (!between(lat, -85, 85) || !between(lon, -180, 180)) return refuse("That place is not on the map.");
+      try { new Intl.DateTimeFormat("en", { timeZone: zone }); } catch { return refuse("We don't know the time zone of that place."); }
       for (const booking of draft.bookings) if (ACTIVE.includes(booking.status)) booking.status = "cancelled";
-      draft.centre = { lat, lon, label, zone, moved: true };
+      draft.centre = { lat, lon, label: words(label, 80), zone, moved: true };
       this.#log(draft, "HQ", "Moved the demo network");
       return { ok: true };
     });
@@ -357,8 +300,6 @@ export class Network extends EventTarget {
 
   async reset() {
     this.state = newState(this.clock());
-    this.#write(this.state);
-    this.#tell();
     return { ok: true };
   }
 }

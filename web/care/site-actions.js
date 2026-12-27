@@ -6,7 +6,7 @@
 // and the demo code, so none of them reaches the AI provider.
 import { MINUTE, clockText } from "../shared/time.js";
 import { session } from "./js/current.js";
-import { KINDS } from "./js/network/seed.js";
+import { KINDS } from "./js/network/records.js";
 import { explain, nearestNote, rankOffers } from "./js/reachability.js";
 import { DEPARTMENTS, departmentName } from "../shared/departments.js";
 import { whyListed } from "./js/india.js";
@@ -175,6 +175,7 @@ export async function bookSlot(page, args) {
  */
 export function findCare(page, { department }) {
   const { care } = page;
+  if (!care.network.ready) return { ok: false, reason: "The list of providers did not load. The visitor can press \"Try again\" on the Book tab. Nothing was booked." };
   if (care.farAway) return { ok: false, reason: "The demo's providers are far from the place on the page. The visitor can press \"Find the soonest visit\" on the Book tab and move them to their own area." };
   const child = care.patient && care.patient.age < 16 && department !== "child";
   if (care.service !== department) care.chooseService(department);
@@ -210,7 +211,7 @@ export function checkCare(page, { provider_id: id, version }) {
   const said = (page.lastMessage ?? "").toLowerCase();
   const named = [...care.offered.keys()].map((key) => care.network.provider(key)).filter((item) => item && said.includes(item.name.toLowerCase()));
   if (named.length === 1 && named[0].id !== id) return { ok: false, reason: `Nothing was sent. The visitor asked for ${named[0].name}, and this is another provider.` };
-  if (!care.patient) return { ok: false, reason: "Nothing was sent. The page does not know who the visit is for. Ask the visitor to press \"Choose or register\" on the Book tab, and then ask again." };
+  if (!care.patient) return { ok: false, reason: "Nothing was sent. The visitor is not signed in. Ask them to press \"Sign in or register\" on the Book tab, and then ask again. Never ask for a password here." };
   if (version !== care.version) return { ok: false, reason: "Nothing was sent. Something changed after that answer. Call website_find_care again." };
   const item = care.search(offer.service).matches.find((one) => one.provider.id === id);
   if (!item) return { ok: false, reason: "Nothing was sent. This provider cannot see the visitor any more. Call website_find_care again." };

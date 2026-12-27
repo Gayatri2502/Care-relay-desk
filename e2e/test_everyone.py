@@ -41,7 +41,7 @@ STATES = {
     "visits": lambda page: hospital(page, "visits"),
     "book": lambda page: page.click("#tab-book"),
     "matches": lambda page: (page.click("#tab-book"), page.click("text=Find the soonest visit"), page.wait_for_selector("[data-provider]")),
-    "register": lambda page: (page.click("#tab-book"), page.click(".plan button"), page.click("text=Register someone new"), page.click("dialog >> text=Save"), page.wait_for_selector("#sheet-problem")),
+    "register": lambda page: (page.click("#tab-book"), page.click(".plan button"), page.click("dialog >> text=Register"), page.click("dialog button[type=submit]"), page.wait_for_selector("#sheet-problem")),
     "place": lambda page: (page.click("#tab-book"), page.click(".plan button >> nth=1"), page.wait_for_selector("dialog[open]")),
     "112": lambda page: page.click("text=Get help"),
     "assistant": lambda page: page.click("#assistant-open"),
@@ -82,17 +82,6 @@ def test_no_accessibility_rule_is_broken_on_the_clinics_site(chrome, db, scheme,
 def luminance(rgb):
     parts = [(c / 255) / 12.92 if c / 255 <= 0.04045 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in rgb]
     return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_no_accessibility_rule_is_broken_on_the_hospital_desk(chrome, db, scheme):
-    context = chrome.new_context(color_scheme=scheme, bypass_csp=True, reduced_motion="reduce", contrast="more")
-    page = Visitor(context).open().page
-    hospital(page, "visits")
-    page.goto(CARE + "/desk.html")
-    page.wait_for_selector("[data-visit]")
-    assert problems(page) == []
-    context.close()
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

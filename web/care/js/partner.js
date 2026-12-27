@@ -1,18 +1,17 @@
 // The panel of a hospital, a clinic or a freelance doctor: its requests, its day, its patients
-// and its own profile. It sees only patients who asked it for a visit.
+// and its own profile. The server sends it only patients who asked it for a visit.
 import { departmentName } from "../../shared/departments.js";
 import { esc } from "../../shared/html.js";
 import { area, input, select } from "../../shared/sheet.js";
 import { MINUTE } from "../../shared/time.js";
 import { STATUS } from "./care-views.js";
+import { dayText } from "./hospital-views.js";
 import { acceptance, freeTimes, penalty, usualDelay } from "./network/matching.js";
-import { KINDS } from "./network/seed.js";
-import { STAGES } from "./network/store.js";
+import { KINDS, STAGES } from "./network/records.js";
+import { demoList, signInForm } from "./sign-in.js";
 import { button, profileForm, sr, startPanel, tag } from "./panel.js";
 
-const ME = "care-partner";
-const remember = (id) => { try { if (id) sessionStorage.setItem(ME, id); else sessionStorage.removeItem(ME); } catch { /* lasts for this page only */ } };
-const recall = () => { try { return sessionStorage.getItem(ME); } catch { return null; } };
+const DESK = "desk"; // The account that answers requests to hospitals on the public list.
 const DAY = 24 * 60 * MINUTE;
 const TABS = { today: "Today", patients: "Patients", tasks: "Follow-ups", profile: "Profile" };
 const SAYS = { ...STATUS, requested: ["late", "Needs your answer"], accepted: ["good", "Coming"], arrived: ["good", "Here now"], declined: ["off", "You said no"], expired: ["off", "Not answered"] };
@@ -20,8 +19,8 @@ const nameOf = (panel, id) => panel.network.patient(id)?.name ?? "A patient";
 
 /* ---- Screens ---- */
 function draw(panel) {
+  if (panel.me === DESK) return deskScreen(panel);
   const me = panel.network.provider(panel.me);
-  if (!me) return signIn(panel);
   const waiting = panel.network.bookingsOf("providerId", me.id).filter((item) => item.status === "requested").length;
   const late = panel.network.state.tasks.filter((item) => item.providerId === me.id && !item.done && item.due < panel.network.clock()).length;
   const count = { today: waiting, tasks: late };
@@ -30,7 +29,7 @@ function draw(panel) {
     <div><p class="small">${esc(KINDS[me.kind])}, ${esc(me.area || "no area yet")}</p><h1 tabindex="-1">${esc(me.name)}</h1></div>
     <div class="me-actions">
       ${me.stage === "live" ? `<button class="switch" type="button" role="switch" aria-checked="${me.available}" data-do="setAvailable"><i></i>Taking new patients</button>` : tag("late", STAGES[me.stage])}
-      ${button("Switch account", "signOut", "", "text-button")}
+      ${button("Change password", "askPassword", "", "text-button")}${button("Sign out", "signOut")}
     </div>
     <nav class="segments" aria-label="Sections">${Object.entries(TABS).map(([id, label]) => `<button type="button" data-do="tab" data-value="${id}" ${panel.tab === id ? 'aria-current="page"' : ""}>${label}${count[id] ? ` <b class="count">${count[id]}<span class="sr"> need you</span></b>` : ""}</button>`).join("")}</nav>
   </section>
@@ -39,15 +38,38 @@ function draw(panel) {
   ${SCREENS[panel.tab](panel, me)}`;
 }
 
-const signIn = (panel) => `
+const signedOut = (panel) => `
   <section class="glass thick pane narrow stack">
-    <h1 tabindex="-1">Hospitals and doctors</h1>
-    <p class="lead">Answer requests, run your day and look after your patients. Choose a demo account.</p>
-    ${Object.entries(KINDS).map(([kind, label]) => `<div class="stack" style="gap:8px"><h2>${label}</h2><ul class="picks">${panel.network.providers.filter((item) => item.kind === kind).map((item) =>
-      `<li>${button(`<b>${esc(item.name)}</b><span class="small">${esc(item.area)}. ${STAGES[item.stage]}.</span>`, "signIn", item.id, "pick")}</li>`).join("")}</ul></div>`).join("")}
-    ${button("Join the network", "join", "", "button primary wide")}
-    <p class="small">All accounts are invented, and this demo has no password. Anyone in this browser can open them.</p>
+    <h1 tabindex="-1">Sign in for hospitals and doctors</h1>
+    ${panel.notice ? `<p class="notice" role="alert">${esc(panel.notice)}</p>` : ""}
+    ${signInForm("signIn", panel.fill ?? {})}
+    <div>${button("Join the network", "join", "", "text-button")}</div>
+    ${panel.network.demo.length ? `<details class="card"><summary>Try it with a demo account</summary><p class="small">Choose one to fill in the form. These passwords are public, and the accounts hold invented records only.</p>${demoList(panel.network.demo, "fillDemo", (item) => KINDS[item.kind] ?? "Answers requests to the hospitals on the public list")}</details>` : ""}
+    <p class="small">Patients and headquarters have their own sign-in. Their accounts don't work here.</p>
   </section>`;
+
+/* ---- The hospital desk ---- */
+const DESK_TIMES = {
+  morning: ["09:00", "09:30", "10:00", "10:30", "11:00", "11:30"],
+  afternoon: ["12:30", "13:00", "14:00", "14:30", "15:00", "15:30"],
+  evening: ["17:00", "17:30", "18:00", "18:30", "19:00", "19:30"],
+};
+const DESK_SAYS = { waiting: ["late", "Waiting for you"], booked: ["good", "Accepted"], declined: ["off", "You said no"], withdrawn: ["off", "The patient withdrew it"] };
+
+const deskScreen = (panel) => `
+  <section class="me glass thick"><div><p class="small">For hospitals on the public list</p><h1 tabindex="-1">Hospital desk</h1></div>
+    <div class="me-actions">${button("Look for new requests", "look")}${button("Change password", "askPassword", "", "text-button")}${button("Sign out", "signOut")}</div></section>
+  ${panel.notice ? `<p class="notice" role="alert">${esc(panel.notice)}</p>` : ""}
+  <section class="glass thick pane stack"><h2>Requests</h2><p class="small">This is a demo. You see only requests made in this browser, and no real hospital gets them.</p>
+    <ul class="rows two">${panel.network.state.desk?.toReversed().map(deskCard).join("") || '<li class="card">No requests yet.</li>'}</ul></section>`;
+
+const deskCard = (item) => {
+  const [tone, says] = DESK_SAYS[item.status];
+  return `<li class="card" data-request="${esc(item.id)}"><header><h3>${esc(item.patient_name)}</h3>${tag(tone, `${says}${item.time ? ` for ${item.time}` : ""}`)}</header>
+    <p>${esc(item.hospital.name)}</p><p>${esc(dayText(item.day))}, ${esc(item.part)}. ${esc(departmentName(item.department))}.</p>${item.note ? `<p>Note: ${esc(item.note)}</p>` : ""}
+    ${item.status === "waiting" ? `<form class="actions" data-form="deskAccept"><input type="hidden" name="id" value="${esc(item.id)}"><div class="field inline"><label for="time-${esc(item.id)}">Time</label><select id="time-${esc(item.id)}" name="time">${DESK_TIMES[item.part].map((time) => `<option>${time}</option>`).join("")}</select></div>
+      <button class="button primary" type="submit">Accept${sr(item.patient_name)}</button>${button(`Say no${sr(item.patient_name)}`, "deskDecline", item.id)}</form>` : ""}</li>`;
+};
 
 const SCREENS = {
   today(panel, me) {
@@ -126,7 +148,7 @@ const taskForm = (panel, patientId) => `<form class="stack" data-form="addTask" 
   <div class="actions"><button class="button primary" type="submit">Add follow-up</button></div></form>`;
 
 const sheets = {
-  join: () => ({ title: "Join the network", html: `<p>Headquarters checks each profile before patients can find it.</p>${profileForm(null, { place: false })}` }),
+  join: () => ({ title: "Join the network", html: `<p>Headquarters checks each profile before patients can find it.</p>${profileForm(null, { place: false, account: true, action: "sendJoin" })}` }),
   profile: (panel) => ({ title: "Change your profile", html: profileForm(panel.network.provider(panel.me), { place: false }) }),
   decline: (panel, { id }) => ({ title: "Say no to this visit?", html: `<p>${esc(nameOf(panel, panel.network.booking(id)?.patientId))} can then ask the next best provider.</p>
     <form class="stack" data-form="decline" novalidate>${input({ name: "reason", label: "Reason for the patient, if you like", more: 'maxlength="120"' })}<div class="actions"><button class="button danger" type="submit">Say no</button>${button("Go back", "closeSheet")}</div></form>` }),
@@ -153,23 +175,16 @@ const sheets = {
 };
 
 /* ---- Buttons ---- */
-const answer = (panel, id, says, details) => panel.network.answer(id, panel.me, says, details);
+const answer = (panel, id, says, details = {}) => panel.network.do("answer", { ...details, id, answer: says });
 const then = async (work, next) => { const result = await work; if (result.ok) next(result); return result; };
 const actions = {
-  signIn: (panel, id) => { remember(id); return panel.go({ me: id, tab: "today" }); },
-  signOut: (panel) => { remember(null); return panel.go({ me: null }); },
   tab: (panel, tab) => panel.go({ tab }),
   join: (panel) => panel.open("join"),
+  sendJoin: (panel, values) => panel.network.do("join", values),
   editProfile: (panel) => panel.open("profile"),
-  saveProfile(panel, values) {
-    // Status and place are not in this form, and HQ alone may change them.
-    const { kind, name, area: place, services, fee, opens, closes, slotMin, noticeMin } = values;
-    const about = panel.network.provider(panel.me)?.about;
-    return then(panel.network.saveProvider({ id: panel.me ?? undefined, kind, name, area: place, about, services, fee, opens, closes, slotMin, noticeMin }, { by: "provider" }),
-      ({ provider }) => (panel.me ? panel.close() : actions.signIn(panel, provider.id)));
-  },
-  setAvailable: (panel) => panel.network.setAvailable(panel.me, !panel.network.provider(panel.me).available),
-  toggleTime: (panel, at) => panel.network.toggleTime(panel.me, Number(at)),
+  saveProfile: (panel, values) => then(panel.network.do("saveProfile", values), panel.close),
+  setAvailable: (panel) => panel.network.do("setAvailable", { available: !panel.network.provider(panel.me).available }),
+  toggleTime: (panel, at) => panel.network.do("toggleTime", { slotStart: Number(at) }),
   accept: (panel, id) => answer(panel, id, "accepted"),
   arrive: (panel, id) => answer(panel, id, "arrived"),
   miss: (panel, id) => answer(panel, id, "missed"),
@@ -178,14 +193,17 @@ const actions = {
   askFinish: (panel, id) => panel.open("finish", { id }),
   finish: (panel, values) => then(answer(panel, panel.sheet.id, "completed", values), panel.close),
   openPatient: (panel, id) => panel.open("patient", { id }),
-  addNote: (panel, { text }) => then(panel.network.addNote({ providerId: panel.me, patientId: panel.sheet.id, text }), () => panel.open("patient", { id: panel.sheet.id, version: (panel.sheet.version ?? 0) + 1 })),
+  addNote: (panel, { text }) => { const { id, version = 0 } = panel.sheet; return then(panel.network.do("addNote", { patientId: id, text }), () => panel.open("patient", { id, version: version + 1 })); },
   newTask: (panel, id) => (id ? panel.open("patientTask", { id }) : panel.open("task")),
-  addTask: (panel, values) => then(panel.network.addTask({ ...values, providerId: panel.me }), () => (panel.sheet.name === "patientTask" ? panel.open("patient", { id: panel.sheet.id }) : panel.close())),
-  finishTask: (panel, id) => panel.network.setTask(id, panel.me, true),
-  reopenTask: (panel, id) => panel.network.setTask(id, panel.me, false),
+  addTask: (panel, values) => { const { name, id } = panel.sheet; return then(panel.network.do("addTask", values), () => (name === "patientTask" ? panel.open("patient", { id }) : panel.close())); },
+  finishTask: (panel, id) => panel.network.do("setTask", { id, done: true }),
+  reopenTask: (panel, id) => panel.network.do("setTask", { id, done: false }),
+  deskAccept: (panel, { id, time }) => panel.network.do("answerRequest", { id, answer: "booked", time }),
+  deskDecline: (panel, id) => panel.network.do("answerRequest", { id, answer: "declined" }),
 };
 
-// "?as=" opens one demo account, from the patient's or the HQ's page.
-const asked = new URLSearchParams(location.search).get("as");
-if (asked) { remember(asked); history.replaceState(null, "", "partner.html"); }
-startPanel({ draw, sheets, actions, state: { me: recall(), tab: "today" } });
+const panel = startPanel("partner", { draw, signedOut, sheets, actions, state: { tab: "today" } });
+// The desk's requests come from another page of this browser, so it looks again by itself.
+const lookAgain = () => { if (panel.me === DESK && document.visibilityState === "visible") panel.network.look(); };
+addEventListener("focus", lookAgain);
+setInterval(lookAgain, 15_000);

@@ -1,13 +1,14 @@
 // Headquarters: makes, checks and controls every provider's profile, and watches the network.
+// The server sends it no patient names, and no text of a note or a follow-up.
 import { departmentName } from "../../shared/departments.js";
 import { esc } from "../../shared/html.js";
 import { longText } from "../../shared/time-zone.js";
 import { MINUTE } from "../../shared/time.js";
 import { STATUS } from "./care-views.js";
 import { acceptance, penalty, simulate, usualDelay } from "./network/matching.js";
-import { KINDS } from "./network/seed.js";
-import { CHECKS, STAGES } from "./network/store.js";
+import { CHECKS, KINDS, NEXT, STAGES } from "./network/records.js";
 import { COVER_MIN, figures } from "./network/figures.js";
+import { signInForm } from "./sign-in.js";
 import { button, placeText, profileForm, sr, startPanel, tag } from "./panel.js";
 
 const TABS = { overview: "Overview", providers: "Providers", bookings: "Bookings", matching: "Matching", history: "History" };
@@ -17,8 +18,17 @@ const DO = { checking: "Start checking", verified: "Finish checks", live: "Go li
 const percent = (share) => (share === null ? "None yet" : `${Math.round(share * 100)}%`);
 
 const draw = (panel) => `
-  <nav class="side glass thick" aria-label="Sections">${Object.entries(TABS).map(([id, label]) => `<button type="button" data-do="tab" data-value="${id}" ${panel.tab === id ? 'aria-current="page"' : ""}>${label}</button>`).join("")}</nav>
+  <nav class="side glass thick" aria-label="Sections">${Object.entries(TABS).map(([id, label]) => `<button type="button" data-do="tab" data-value="${id}" ${panel.tab === id ? 'aria-current="page"' : ""}>${label}</button>`).join("")}${button("Sign out", "signOut", "", "leave")}</nav>
   <div class="stack">${panel.notice ? `<p class="notice" role="alert">${esc(panel.notice)}</p>` : ""}${SCREENS[panel.tab](panel)}</div>`;
+
+const signedOut = (panel) => `
+  <section class="glass thick pane narrow stack">
+    <h1 tabindex="-1">Headquarters sign-in</h1>
+    ${panel.notice ? `<p class="notice" role="alert">${esc(panel.notice)}</p>` : ""}
+    ${signInForm("signIn", panel.fill ?? {})}
+    ${panel.network.demo.map((item) => `<div class="card stack"><p class="small">This is a demo with invented records, so its password is public.</p><div>${button("Fill in the demo account", "fillDemo", item.user)}</div></div>`).join("")}
+    <p class="small">Patients and providers have their own sign-in. Their accounts don't work here.</p>
+  </section>`;
 
 const SCREENS = {
   overview(panel) {
@@ -105,9 +115,15 @@ const sheets = {
     return { title: item.name, html: `<p>${tag(TONE[item.stage], STAGES[item.stage])} ${KINDS[item.kind]}, ${esc(item.area || "no area yet")}</p>
       <dl class="card facts num"><dt>Care</dt><dd>${esc(item.services.map(departmentName).join(", "))}</dd><dt>Open</dt><dd>${item.opens === item.closes ? "All day" : `${item.opens} to ${item.closes}`}</dd><dt>Fee</dt><dd>₹${item.fee}</dd><dt>Place</dt><dd>${placeText(item)}</dd>
         <dt>Bookings</dt><dd>${bookings.length}</dd><dt>Says yes</dt><dd>${percent(acceptance(item))}</dd><dt>Usual delay</dt><dd>${usualDelay(item)} min</dd>${extra.minutes ? `<dt>Placed lower by</dt><dd>${extra.minutes} min: ${esc(extra.why)}</dd>` : ""}</dl>
-      <div class="actions">${network.nextStages(item).map((stage, i) => button(DO[stage] === "Start checking" && item.stage !== "applied" ? "Check again" : DO[stage], stage === "verified" ? "askChecks" : "setStage", `${id} ${stage}`, i ? "button" : "button primary")).join("")}</div>
-      <div class="actions">${button("Change profile", "editProvider", id)}${button("Remove", "askRemove", id)}<a class="text-button" href="partner.html?as=${encodeURIComponent(id)}">Open its panel</a></div>` };
+      <div class="actions">${NEXT[item.stage].map((stage, i) => button(DO[stage] === "Start checking" && item.stage !== "applied" ? "Check again" : DO[stage], stage === "verified" ? "askChecks" : "setStage", `${id} ${stage}`, i ? "button" : "button primary")).join("")}</div>
+      <div class="actions">${button("Change profile", "editProvider", id)}${button("Remove", "askRemove", id)}</div>
+      <section class="card stack"><h3>Its sign-in</h3><p class="small">Sign-in name: <b>${esc(item.account.user ?? "None yet")}</b>. ${item.account.temporary ? "It has not chosen its own password yet." : "You can't see its password or open its panel."}</p><div>${button("Give a new password", "askNewPassword", id)}</div></section>` };
   },
+  secret: (panel, { id, secret }) => ({ title: "Give this to the provider", html: `<p>${esc(panel.network.provider(id)?.name ?? "The provider")} signs in on the provider side with this. We show the password only once.</p>
+    <dl class="card facts"><dt>Sign-in name</dt><dd data-user>${esc(secret.user)}</dd><dt>First password</dt><dd data-password>${esc(secret.password)}</dd></dl>
+    <p class="small">The provider must choose its own password the first time. After that, nobody at headquarters knows it.</p>
+    <div class="actions">${button("I have noted it", "openProvider", id, "button primary")}</div>` }),
+  newPassword: (panel, { id }) => ({ title: "Give a new password?", html: `<p>${esc(panel.network.provider(id)?.name ?? "The provider")} is signed out everywhere, and its old password stops working.</p><div class="actions">${button("Yes, make a new one", "newPassword", id, "button primary")}${button("Go back", "openProvider", id)}</div>` }),
   checks: (panel, { id }) => ({ title: `Check ${panel.network.provider(id)?.name ?? "this profile"}`, html: `<p>Tick each one after you check it.</p><form class="stack" data-form="finishChecks" novalidate><fieldset class="ticks one"><legend class="sr">Checks</legend>${Object.entries(CHECKS).map(([name, label]) => `<label><input type="checkbox" name="checks" value="${name}"> ${label}</label>`).join("")}</fieldset>
     <div class="actions"><button class="button primary" type="submit">Mark as verified</button></div><p class="small">In this demo nothing is checked with a real register.</p></form>` }),
   form: (panel, { id }) => ({ title: id ? "Change the profile" : "Add a provider", html: profileForm(id ? panel.network.provider(id) : null, { place: true }) }),
@@ -126,12 +142,17 @@ const actions = {
   openProvider: show,
   newProvider: (panel) => panel.open("form"),
   editProvider: (panel, id) => panel.open("form", { id }),
-  saveProfile: (panel, values) => then(panel.network.saveProvider({ about: panel.network.provider(panel.sheet.id)?.about, ...values, id: panel.sheet.id }, { by: "HQ" }), ({ provider }) => show(panel, provider.id)),
-  setStage: (panel, value) => { const [id, stage] = value.split(" "); return then(panel.network.setStage(id, stage), () => show(panel, id)); },
+  async saveProfile(panel, values) {
+    const { id } = panel.sheet;
+    return then(panel.network.do("saveProvider", { ...values, id: id ?? "" }), (made) => (made.secret ? panel.open("secret", { id: made.id, secret: made.secret }) : show(panel, id)));
+  },
+  askNewPassword: (panel, id) => panel.open("newPassword", { id }),
+  newPassword: (panel, id) => then(panel.network.do("newPassword", { id }), ({ secret }) => panel.open("secret", { id, secret })),
+  setStage: (panel, value) => { const [id, stage] = value.split(" "); return then(panel.network.do("setStage", { id, stage }), () => show(panel, id)); },
   askChecks: (panel, value) => panel.open("checks", { id: value.split(" ")[0] }),
-  finishChecks: (panel, { checks }) => { const { id } = panel.sheet; return then(panel.network.setStage(id, "verified", checks ?? []), () => show(panel, id)); },
+  finishChecks: (panel, { checks }) => { const { id } = panel.sheet; return then(panel.network.do("setStage", { id, stage: "verified", checks: checks ?? [] }), () => show(panel, id)); },
   askRemove: (panel, id) => panel.open("remove", { id }),
-  remove: (panel, id) => then(panel.network.removeProvider(id), panel.close),
+  remove: (panel, id) => then(panel.network.do("removeProvider", { id }), panel.close),
 };
 
-startPanel({ draw, sheets, actions, state: { tab: "overview", stage: "", status: "", word: "", seed: 1, count: 12, simulatedAt: Math.floor(Date.now() / MINUTE) * MINUTE } });
+startPanel("hq", { draw, signedOut, sheets, actions, state: { tab: "overview", stage: "", status: "", word: "", seed: 1, count: 12, simulatedAt: Math.floor(Date.now() / MINUTE) * MINUTE } });

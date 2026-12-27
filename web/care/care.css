@@ -136,7 +136,7 @@
 .can-ask .ask { display: inline-flex; }
 .ask svg { width: 22px; height: 22px; }
 
-/* The clinic's page, or the hospital desk, in a pop-up inside this page. */
+/* The clinic's page, in a pop-up inside this page. */
 .clinic-frame { width: min(480px, 100vw); height: min(760px, 100dvh); max-width: none; max-height: none; padding: 0; border: 0; border-radius: var(--r-panel); overflow: hidden; background: var(--ground); box-shadow: var(--glass-shadow); }
 .clinic-frame::backdrop { background: rgb(0 0 0 / .5); }
 .clinic-frame iframe { display: block; width: 100%; height: 100%; border: 0; }
@@ -196,10 +196,6 @@ details .facts + .small { margin-top: 12px; }
 .can-ask .case { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .rows .actions .button { margin-top: 4px; }
 @media (max-width: 430px) { .filters, .demo-ids button { grid-template-columns: minmax(0, 1fr); } }
-.desk { padding: 20px 12px; }
-.desk-panel { max-width: 680px; margin: 0 auto; padding: 28px; }
-.desk .actions { align-items: end; }
-.desk .field select { min-width: 120px; }
 .credit a { color: inherit; }
 body:not(.nationwide) .tile-credit { display: none; }
 .assistant > .notice { margin: 0 16px 8px; padding: 10px 14px; color: var(--ink); }
@@ -214,10 +210,6 @@ body:not(.nationwide) .tile-credit { display: none; }
 .plan b { font-weight: 650; }
 .best .big.long { font-size: clamp(30px, 9vw, 42px); letter-spacing: -.035em; }
 .plain { display: grid; gap: 8px; }
-.sides { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; padding-top: 14px; border-top: 1px solid var(--line); }
-.sides p { width: 100%; }
-.sides a { display: inline-flex; align-items: center; min-height: 44px; color: var(--accent-ink); font-weight: 600; text-decoration: none; }
-.sides a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .clinic-frame[open] { display: flex; flex-direction: column; }
 .clinic-frame header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 8px 8px 20px; color: var(--ink); background: var(--solid); }
 .clinic-frame header p { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }

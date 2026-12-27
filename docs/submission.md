@@ -31,13 +31,14 @@ clinic journey needs no account, and nobody needs a key. The emergency panel is 
 **From one district to all of India.** On the Hospitals page, a patient signs in with an ID, enters
 any of 19,928 PIN codes and sees the hospitals around it, 54,180 in all. She tells the assistant what is
 wrong. It suggests a type of doctor and nearby hospitals, never a diagnosis, and asks before it
-sends a visit request. A hospital desk page accepts or declines it. ID numbers are never stored, and
+sends a visit request. A hospital desk with its own sign-in accepts or declines it. ID numbers are never stored, and
 records are encrypted.
 
 **Three panels, one network.** A patient registers, shares a live location if she wants, and sees who can
 see her soonest, with the arithmetic. A hospital, clinic or freelance doctor answers the request and keeps notes
-and follow-ups. Headquarters creates and checks every provider and sees which areas have no cover. Everything
-works in one tab, and the matching is fixed code that nobody can pay to change.
+and follow-ups. Headquarters creates and checks every provider and sees which areas have no cover. Each panel
+has its own accounts and its own session, and the server sends it only what it may see: headquarters never gets a
+patient's name. Everything works in one tab, and the matching is fixed code that nobody can pay to change.
 
 **For others to use.** An open availability format with a JSON Schema, sample files and a small
 checker, and tests for lost replies, races for one slot and hidden instructions.
@@ -68,10 +69,16 @@ For the Hospitals page, use any ID in `docs/test-patients.md` and follow its sev
 
 For the three panels:
 
-1. Open `hq.html`. Choose **Providers**, then **Add a provider**, and take it through the checks until it is live.
-2. Choose **Patients** at the top. Find the soonest visit for the type of care that you gave it, and ask for it.
-3. Choose **open this provider's panel** under the request, and accept it.
-4. Go back to **Patients**: the visit is booked. **Headquarters** shows it under Bookings and History.
+The panels don't link to each other, so open each address yourself. Each sign-in page can fill in its demo account.
+
+1. Open `hq.html` and sign in as `hq` with `hq-demo-2027`. Choose **Providers**, then **Add a provider**. Note the
+   sign-in name and the first password, and take the provider through the checks until it is live.
+2. Open the care site. Find the soonest visit for the type of care that you gave it, and ask for it. The page asks you to
+   sign in: choose a demo patient (password `patient-demo`), or register.
+3. Open `partner.html`. Sign in with the provider's first password, choose a new one, and accept the request.
+4. Go back to the care site: the visit is booked. Headquarters shows it under Bookings and History, without the name.
+
+Use one browser for all three. Its records are private to it.
 
 ## Video, under two minutes
 
@@ -93,6 +100,7 @@ picture: do not mark a hospital on the map, and do not scroll the list.
 
 - [ ] Push to `development`, then run the official check on both Development addresses
 - [ ] Set `MODEL_KEY` in both Vercel projects, with a spending limit at the provider
+- [ ] Set a new `PATIENT_DATA_KEY` for Production in the care project. Without it nobody can sign in
 - [ ] Run `e2e/model_suite.py`: every conversation passes, and Clinic B five times out of five
 - [ ] A friend completes the test steps above with no help
 - [ ] Choose the project's name and a licence, then add `LICENSE`

@@ -1,11 +1,10 @@
 // The invented network that every visitor starts with. No provider or patient here is real.
-// A provider's place is kept as kilometres east and north of the network's centre, so the whole
-// network can move to wherever the visitor is.
-import { MINUTE } from "../../../shared/time.js";
-import { freeTimes, usualDelay } from "./matching.js";
+import { randomUUID } from "node:crypto";
+import { MINUTE } from "../../web/shared/time.js";
+import { freeTimes, usualDelay } from "../../web/care/js/network/matching.js";
+import { HOME } from "../../web/care/js/network/records.js";
+import { demoAccounts } from "./accounts.js";
 
-export const HOME = { lat: 17.6868, lon: 74.0059, label: "Satara, Maharashtra", zone: "Asia/Kolkata", moved: false };
-export const KINDS = { hospital: "Hospital", clinic: "Clinic", doctor: "Freelance doctor" };
 
 /** [id, kind, name, place, east, north, services, fee, opens, closes, minutes for one visit, notice, yes, no, delays, stage] */
 const PROVIDERS = [
@@ -29,11 +28,6 @@ const PATIENTS = [
   ["u04", "Kavya Demo", 41, "English"], ["u05", "Vihaan Demo", 9, "Kannada"],
 ];
 
-export function place(provider, centre) {
-  const lat = centre.lat + provider.north / 111.32;
-  return { ...provider, lat, lon: centre.lon + provider.east / (111.32 * Math.cos((lat * Math.PI) / 180)) };
-}
-
 /** A new state. Its past visits and waiting requests are worked out from the time it is made. */
 export function newState(now, centre = HOME) {
   const providers = PROVIDERS.map(([id, kind, name, area, east, north, services, fee, opens, closes, slotMin, noticeMin, accepted, refused, delays, stage]) => ({
@@ -41,7 +35,10 @@ export function newState(now, centre = HOME) {
     available: true, closed: [], about: "", checks: ["verified", "live"].includes(stage) ? ["registration", "address", "services"] : [], since: now - 40 * 24 * 60 * MINUTE,
   }));
   const patients = PATIENTS.map(([id, name, age, language]) => ({ id, name, age, language, phone: "", prefer: "", since: now - 9 * 24 * 60 * MINUTE }));
-  const state = { version: 1, madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], log: [] };
+  const state = {
+    version: 2, id: randomUUID(), madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], log: [],
+    accounts: demoAccounts(providers, patients), sessions: [],
+  };
 
   const book = (patientId, providerId, service, slotStart, status, askedAt) => {
     const provider = providers.find((item) => item.id === providerId);

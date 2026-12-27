@@ -132,15 +132,19 @@ const ACTIONS = {
     await store.closeSignIn();
     return { signed_in: false };
   },
+};
 
-  // The hospital desk. It sees only requests made in this same browser, so it needs no staff
-  // sign-in in the demo. Staff accounts must come first before any hospital uses it.
-  async "GET desk"({ store }) {
+/**
+ * The hospital desk: it reads and answers the requests that were made in this same browser.
+ * Only care/panels.js calls this, after it checked that the desk's account is signed in.
+ */
+const DESK = {
+  async desk({ store }) {
     await store.log("opened the hospital desk");
     return { requests: await store.deskRequests() };
   },
 
-  async "POST answer"({ store, body }) {
+  async answer({ store, body }) {
     const item = (await store.deskRequests()).find((one) => one.id === body.id);
     if (!item || item.status !== "waiting") throw new Refusal("This request is not waiting any more.", 409);
     if (body.answer === "declined") await store.answer(item, { status: "declined" });
@@ -159,6 +163,26 @@ function connect(env) {
   return shared;
 }
 
+/** The cookies that hold the sign-in and, without a database, the requests. */
+async function openStore(request, env) {
+  const { vault, pool } = await connect(env);
+  const secure = (request.headers.get("x-forwarded-proto") ?? new URL(request.url).protocol).startsWith("https");
+  const Store = pool ? DatabaseStore : CookieStore;
+  return new Store({ vault, pool, demo: DEMO, cookies: request.headers.get("cookie") ?? "", secure, life: BROWSER_LIFE, newToken: () => randomBytes(32).toString("base64url") });
+}
+
+/** Returns { ok, requests, cookies }, or { ok: false, reason, cookies }. */
+export async function desk(request, env, action, body) {
+  const store = await openStore(request, env);
+  try {
+    const { requests } = await DESK[action]({ store, body });
+    return { ok: true, requests, cookies: store.setCookies() };
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    return { ok: false, reason: error.message, cookies: store.setCookies() };
+  }
+}
+
 export async function patients(request, env = process.env, now = Date.now()) {
   const url = new URL(request.url);
   const run = ACTIONS[`${request.method} ${url.searchParams.get("do")}`];
@@ -171,10 +195,8 @@ export async function patients(request, env = process.env, now = Date.now()) {
     return response;
   };
   try {
-    const { vault, pool } = await connect(env);
-    const secure = (request.headers.get("x-forwarded-proto") ?? url.protocol).startsWith("https");
-    const Store = pool ? DatabaseStore : CookieStore;
-    store = new Store({ vault, pool, demo: DEMO, cookies: request.headers.get("cookie") ?? "", secure, life: BROWSER_LIFE, newToken: () => randomBytes(32).toString("base64url") });
+    store = await openStore(request, env);
+    const { vault } = store;
     let body = {};
     if (request.method === "POST") {
       const sent = await request.text();

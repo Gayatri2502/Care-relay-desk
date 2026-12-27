@@ -89,7 +89,7 @@ def context(chrome, db):
 
 
 def inside(page):
-    """The page in the open pop-up: the clinic's own page, or the hospital desk."""
+    """The page in the open pop-up: the clinic's own page."""
     return page.locator("dialog.clinic-frame[open] iframe").content_frame
 
 
@@ -101,6 +101,20 @@ def reach(page, button):
             return
         page.wait_for_timeout(100)
     raise AssertionError("The pointer never reached the frame")
+
+
+DEMO = {"index": "patient-demo", "partner": "provider-demo", "hq": "hq-demo-2027"}
+
+
+def sign_in(page, panel, user, password=None, site=CARE):
+    """Opens a panel and signs in with its own form."""
+    page.goto(f"{site}/{panel}.html")
+    if panel == "index":
+        page.locator(".plan button").first.click()
+    form = page.locator("form", has=page.locator("[name=password]"))
+    form.locator("[name=user]").fill(user)
+    form.locator("[name=password]").fill(password or DEMO[panel])
+    form.locator("[type=submit]").click()
 
 
 class Visitor:

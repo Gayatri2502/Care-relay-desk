@@ -28,8 +28,9 @@ The one-time code changes each time. For these patients, the page shows it.
    box shows only when the server has an AI key.
 4. **Ask for a visit.** Choose **Ask for a visit**, then **Send request**. It says
    **Waiting for the hospital**.
-5. **Answer as the hospital.** Choose **Open the hospital desk**, pick a time, and choose
-   **Accept**. The first page then shows **Booked at** that time.
+5. **Answer as the hospital.** In the same browser, open `partner.html` and sign in as `hospital-desk`
+   with the password `provider-demo`. Pick a time and choose **Accept**. The patient's page then shows
+   **Booked at** that time.
 6. **Try mistakes.** Change one digit of an ID, type a wrong code, use PIN code 999999, or write
    "severe chest pain" in the note. The last one opens the 112 panel and sends nothing.
 7. **Sign out.** Everything about the patient leaves the page, and the chat too.

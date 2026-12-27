@@ -1,12 +1,14 @@
 # Care relay desk
 
-Two linked open agentic websites. The care site has three panels that share one demo network:
+Two linked open agentic websites. The care site has three separate panels, each with its own accounts:
 
 | Panel | Page | For |
 | --- | --- | --- |
 | Patient | `index.html` | Register, use the live location, find who can see you soonest, book, move or cancel |
 | Provider | `partner.html` | Hospitals, clinics and freelance doctors: requests, times, patients, notes, follow-ups |
 | Headquarters | `hq.html` | Create, check, pause and remove providers. Figures, cover, matching and history |
+
+The panels don't link to each other. Their demo accounts are on their sign-in pages, and in `docs/submission.md`.
 
 The patient page also has two older parts:
 
@@ -89,12 +91,32 @@ The rules are in `web/care/js/network/matching.js`. They are fixed code, not AI:
 
 HQ also has a simulation: nearest first against a group method (the Hungarian algorithm), on the same invented patients.
 
-- **Data stays in one browser** (`localStorage`). A phone and a laptop do not share it. To share it, replace
-  the reading and writing in `network/store.js` with calls to a server.
-- **No real sign-in.** Anyone in the browser can open every panel. Add accounts before real use.
+## Accounts and access
+
+The rules are in `server/care/`, and `tests/panels.test.mjs` tries to break them.
+
+- **Three separate sign-ins.** `/api/care/patient`, `/api/care/partner` and `/api/care/hq` each have their own accounts and
+  their own cookie. The browser sends a cookie to its own address only, and no script can read it.
+- **The server decides who is asking,** from the cookie and never from the request. A provider gets its own visits and
+  patients only. HQ gets every provider and visit, but no patient's name and no text of a note.
+- **Passwords** are kept as scrypt hashes. HQ gives a new provider a first password, which must be changed at once. Five wrong
+  tries lock an account for five minutes. A session ends after 30 minutes without use.
+- **The records are encrypted** (AES-256-GCM) and kept in the visitor's own browser, which cannot read or change them. Each visitor has
+  a private demo, and a phone and a laptop do not share it.
+
+Before real use:
+
+- **Keep the records in a shared database.** Until then a visitor can put back an older copy of their own demo, which also undoes
+  a lock or a sign-out in that copy.
+- **Give each panel its own web address.** They share one now, so a harmful script on one page could call another panel's address while
+  the same person is signed in there. The strict script rules in `vercel.json` make that hard, not impossible.
+- **Remove the demo accounts,** whose passwords are public, and check identities and phone numbers.
+
+## Location and tabs
+
 - **Live location** needs the visitor's yes. It is rounded to about 100 metres, stays in the tab, and never goes to the
-  assistant, a provider or our server. The map service sees which part of the map is on the screen. Outside
-  the demo's area, the visitor can move the invented providers around them.
+  assistant or a provider. The map service sees which part of the map is on the screen. Outside the demo's area, the visitor can
+  move the invented providers around them. Only then does our server get the place, to about one kilometre.
 - **One tab.** Every action works in the page or in a pop-up. A test fails if our code opens a tab or window. Links to other
   websites ask first, then open in the same tab.
 
@@ -138,22 +160,26 @@ it slows misuse down and cannot stop all of it.
 Set `BOOKING_API_URL`, such as `https://your-service.vercel.app/`, in both projects. Bookings
 then go to the service in `service/`.
 
-### Patients and their data
+### The sign-in key
 
-Sign-in works at once on every deployment, for the ten demo patients in `docs/test-patients.md`.
-Without a database, their visit requests stay in an encrypted cookie in the visitor's browser. To
-keep them in PostgreSQL, set both of these in the **care** project:
+The three panels need this in the **care** project, once for Development and once for Production. Without it they
+say that sign-in is not set up:
 
 | Variable | What it holds |
 | --- | --- |
-| `DATABASE_URL` | The PostgreSQL address, with its password. Keep it secret |
-| `PATIENT_DATA_KEY` | 32 random bytes in base64. Keep it secret, and keep a safe copy: without it, nobody can open the records again |
+| `PATIENT_DATA_KEY` | 32 random bytes in base64. Mark it as Sensitive. A new key starts every demo again, and records in a database can't be opened without the old one |
 
 Make the key on your own computer, and paste it only into Vercel:
 
 ```
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
+
+### Patients and their data
+
+The Hospitals tab has its own older sign-in, for the ten demo patients in `docs/test-patients.md`. Without a
+database, their visit requests stay in an encrypted cookie in the visitor's browser. To keep them in
+PostgreSQL, also set `DATABASE_URL` in the **care** project. It holds the address with its password, so keep it secret.
 
 How the data is protected:
 

@@ -119,9 +119,8 @@ const SCREENS = {
     ${who(visit)}
     ${loose(visit)}
     <ul class="rows">${items.map((item) => visitCard(visit, item)).join("") || '<li class="card">You have no visits yet.</li>'}</ul>
-    <div class="actions">${button("Find a hospital", "back", { value: "list", kind: "button primary" })}
-      ${button("Open the hospital desk", "openDesk")}</div>
-    <p class="small">This is a demo, so no hospital gets these requests. On the hospital desk you can answer them yourself. To see a doctor, please call the hospital.</p>`;
+    <div class="actions">${button("Find a hospital", "back", { value: "list", kind: "button primary" })}</div>
+    <p class="small">This is a demo, so no real hospital gets these requests. The demo's hospital desk answers them, on the provider side, with its own sign-in. To see a doctor, please call the hospital.</p>`;
   },
 };
 
