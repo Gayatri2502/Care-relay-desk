@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "care20"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

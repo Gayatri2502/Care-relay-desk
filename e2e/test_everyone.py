@@ -1,0 +1,153 @@
+"""Can everybody use it? Accessibility rules, other browsers, and 112 when things fail."""
+
+import io
+import re
+
+import pytest
+from axe_playwright_python.sync_playwright import Axe
+from PIL import Image
+from playwright.sync_api import expect, sync_playwright
+
+from conftest import CARE, CLINIC, ScriptedModel, Visitor
+
+STATES = {
+    "home": lambda page: None,
+    "answer": lambda page: (page.click("text=Find my clinic"), expect(page.locator("#view h1")).to_contain_text("Clinic B")),
+    "no clinic": lambda page: (page.click("label:has-text('Medha')"), page.click("text=Find my clinic"), expect(page.locator("#view h1")).to_contain_text("No clinic")),
+    "not asked": lambda page: page.click("text=Show clinics without asking"),
+    "hospitals": lambda page: (page.click("#tab-hospitals"), page.wait_for_selector("[data-hospital]")),
+    "112": lambda page: page.click("text=Get help"),
+    "assistant": lambda page: page.click("#assistant-open"),
+}
+
+
+def problems(page):
+    result = Axe().run(page, options={"runOnly": ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]}).response
+    found = result["violations"]
+    return [f"{v['id']}: {n['target']} {n['failureSummary'].splitlines()[1:2]}" for v in found for n in v["nodes"]]
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("state", STATES)
+def test_no_accessibility_rule_is_broken(chrome, db, scheme, width, state):
+    # More contrast gives solid panels. The checker cannot judge text on glass, so the next
+    # test measures that from the pixels.
+    context = chrome.new_context(viewport={"width": width, "height": 860}, color_scheme=scheme, bypass_csp=True, reduced_motion="reduce", contrast="more")
+    page = Visitor(context).open().page
+    STATES[state](page)
+    page.wait_for_timeout(300)
+    assert problems(page) == []
+    context.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("path", ["/", "/book.html?slot=B-1035&code=AAAAAA", "/find.html?ref=X&code=AAAAAA"])
+def test_no_accessibility_rule_is_broken_on_the_clinics_site(chrome, db, scheme, path):
+    context = chrome.new_context(color_scheme=scheme, bypass_csp=True, reduced_motion="reduce", contrast="more")
+    page = context.new_page()
+    page.goto(CLINIC + path)
+    page.wait_for_timeout(1200)
+    assert problems(page) == []
+    context.close()
+
+
+def luminance(rgb):
+    parts = [(c / 255) / 12.92 if c / 255 <= 0.04045 else ((c / 255 + 0.055) / 1.055) ** 2.4 for c in rgb]
+    return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("state", ["home", "answer", "hospitals", "assistant"])
+def test_text_on_glass_is_readable_over_the_map(chrome, db, scheme, width, state):
+    """Hides the text, then compares its colour with the worst pixel behind it."""
+    context = chrome.new_context(viewport={"width": width, "height": 860}, color_scheme=scheme, reduced_motion="reduce")
+    page = Visitor(context).open().page
+    STATES[state](page)
+    page.wait_for_timeout(900)
+    # Each visible line of text, inside the pane that it sits on.
+    found = page.evaluate("""() => [...document.querySelectorAll('#panel, #assistant, .bar, .sos')].flatMap((glass) => {
+      const pane = glass.getBoundingClientRect(), walk = document.createTreeWalker(glass, NodeFilter.SHOW_TEXT), lines = [];
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const el = node.parentElement, style = getComputedStyle(el), range = document.createRange();
+        if (!node.textContent.trim() || el.closest('button, .sr') || !el.checkVisibility()) continue;
+        range.selectNodeContents(node);
+        for (const box of range.getClientRects()) {
+          const inside = box.width > 4 && box.top > pane.top + 4 && box.bottom < Math.min(pane.bottom, innerHeight) - 4 && box.top >= 0;
+          const seen = inside && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+          if (seen) lines.push({ text: node.textContent.trim().slice(0, 40), color: style.color, box: [box.x, box.y, box.width, box.height], big: parseFloat(style.fontSize) >= 24 });
+        }
+      }
+      return lines;
+    })""")
+    assert len(found) >= 4
+    page.add_style_tag(content="* { color: transparent !important; caret-color: transparent !important }")
+    shot = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+    worst = []
+    for item in found:
+        x, y, w, h = item["box"]
+        text = luminance([float(n) for n in re.findall(r"[\d.]+", item["color"])[:3]])
+        behind = [luminance(p) for _, p in shot.crop((int(x), int(y), int(x + w), int(y + h))).getcolors(1 << 24)]
+        contrast = min((max(text, b) + 0.05) / (min(text, b) + 0.05) for b in (min(behind), max(behind)))
+        worst.append((round(contrast, 2), item["text"], 3 if item["big"] else 4.5))
+    assert [w for w in worst if w[0] < w[2]] == []
+    context.close()
+
+
+@pytest.mark.parametrize("name", ["firefox", "webkit"])
+def test_the_whole_journey_works_in_firefox_and_in_safaris_engine(name, db):
+    import os
+    import subprocess
+    import sys
+
+    # Playwright's sync API runs once in a process, and the other tests already use it.
+    code = f'''
+import re
+from playwright.sync_api import expect, sync_playwright
+with sync_playwright() as p:
+    browser = p.{name}.launch()
+    page = browser.new_page(viewport={{"width": 1280, "height": 860}})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto("{CARE}")
+    expect(page.locator("body")).to_have_class(re.compile("can-ask"), timeout=20000)
+    page.click("text=Find my clinic")
+    expect(page.locator("#view h1")).to_have_text("Clinic B can see you at 10:35")
+    with page.expect_popup() as popup:
+        page.click("text=Book 10:35 at Clinic B")
+    window = popup.value
+    window.fill("#name", "Test Visitor")
+    window.click("text=Confirm booking")
+    reference = window.locator(".reference").text_content()
+    window.click("text=Go back")
+    expect(page.locator("#view")).to_contain_text(reference)
+    assert page.locator("#map .route").first.get_attribute("d").startswith("M")
+    page.click("#tab-hospitals")
+    expect(page.locator("#view h1")).to_have_text("Hospitals near Satara")
+    page.click("text=Get help")
+    expect(page.locator("#sos-title")).to_be_visible()
+    assert errors == [], errors
+    browser.close()
+'''
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=os.environ)
+    assert run.returncode == 0, run.stderr[-1500:]
+
+
+def test_112_works_with_no_script_and_when_the_connection_is_lost(chrome, visitor):
+    context = chrome.new_context(java_script_enabled=False)
+    page = context.new_page()
+    page.goto(CARE)
+    expect(page.locator(".sos")).to_contain_text("Call 112 now")
+    page.click("text=Get help")
+    for line in ("Call 112 now", "आत्ताच 112", "अभी 112"):
+        expect(page.locator("#sos-sheet")).to_contain_text(line)
+    expect(page.locator("#sos-title")).to_be_visible()
+    context.close()
+
+    page = visitor.open().page
+    visitor.context.set_offline(True)
+    page.click("text=Find my clinic")
+    expect(page.locator("#view h1")).to_have_text("The clinics aren't answering", timeout=20_000)
+    page.click("text=Get help")
+    expect(page.locator("#sos-title")).to_be_visible()

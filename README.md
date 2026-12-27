@@ -1,22 +1,60 @@
 # Care relay desk
 
-Two linked demo sites that answer one question: which clinic can see this patient before
-the doctor's deadline? The nearest clinic is not always the right one.
+Two linked open agentic websites that answer one question: which clinic can see this patient
+before the doctor's deadline? The nearest clinic is not always the right one.
 
-**Every person, clinic, time and booking is fictional. This is not a medical service.**
+**This is a demo, not a medical service. The map, roads, towns, drive times and hospitals
+around Satara are actual. The patient, doctor, four clinics and their times are invented.**
 
 ## Run it
 
-You need Node.js 22 or newer. There is nothing to install.
+You need Node.js 22 or newer. There is nothing to install for the two sites.
 
 ```
-npm start      # care site: http://localhost:4173   clinic site: http://localhost:4174
-npm test       # reachability rules and booking rules
-npm run build  # makes dist/care, dist/clinic and dist/preview
+npm start         # care site: http://127.0.0.1:4173   clinic site: http://localhost:4174
+npm test          # rules, format, agent files, safety and map data
+npm run agents    # builds the published agent files after a change to a .hocon file
+npm run build     # makes dist/care, dist/clinic and dist/preview
 ```
 
-The two addresses matter. The browser treats them as two separate websites, as they will
-be when published.
+The two host names differ on purpose, so the browser treats them as two websites.
+
+To switch the assistant on, give the server an AI key. Patients never need one:
+
+```
+MODEL_KEY=... npm start
+```
+
+Without `MODEL_KEY`, the assistant stays hidden and every step works with the buttons.
+
+With the booking service and its database (needs Docker):
+
+```
+docker compose up --build
+BOOKING_API_URL=http://localhost:4175/ npm start
+```
+
+Without `BOOKING_API_URL`, bookings are kept in the visitor's browser, and everything still works.
+
+## The agents
+
+| Site | Agent | Job | Can use |
+| --- | --- | --- | --- |
+| Care | `care_guide` | Talks to the visitor | The visit's state, and the two agents below |
+| Care | `access_finder` | Finds slots that can be reached. The only agent that can contact the clinics | `find_slots`, `find_hospitals`, the clinics' network |
+| Care | `booking_desk` | The only agent that can book or ask for a callback | `find_slots`, `book_slot`, `request_callback` |
+| Clinic | `slot_desk` | Says which slots are open and what they cost, to people and to other sites | `list_open_slots` |
+
+The rules are in code, not in the instructions, so a model cannot change them:
+
+- Nothing reaches the clinics' site before the visitor agrees.
+- This site works out which slots can be reached. An invented, unreachable or outdated slot is
+  refused before any question or window opens.
+- A booking needs a yes on the care site and another in the clinic's own window.
+- A request that names the patient, her area, her doctor or her demo code is never sent.
+- A message with common emergency words opens the 112 panel and goes to no model. This is a
+  short word list, not a medical check.
+- If a reply is lost, the page says that the result is unknown, and only looks it up.
 
 ## Environments
 
@@ -36,35 +74,104 @@ test stops the release.
 Vercel projects (Settings, Environment Variables). To change an address, change it in both
 projects and deploy again.
 
-## What works now
+### The assistant's AI key
 
-| Part | State |
+The website pays for the assistant. The key lives on the server, in `server/model.js`, and the
+page only calls its own `/api` address. Set these in both Vercel projects, then deploy again:
+
+| Variable | What it holds |
 | --- | --- |
-| Care site: area, doctor's instruction, clinic comparison, receipt | Works |
-| Clinic site: slots, 90-second booking window, booking lookup | Works |
-| Black and light themes, phone and desktop, keyboard | Works |
-| Reachability rules | Works, with tests |
-| Bookings | Saved in this browser only. A booking service replaces this in Module 4 |
-| Assistant and agent files | Not started (Modules 1, 6 and 7) |
+| `MODEL_KEY` | The AI provider's key. Mark it as Sensitive. Never put it in the code |
+| `MODEL_URL` | Optional: an OpenAI-compatible address. Default: hosted Otari |
+| `MODEL_NAME` | Optional: the model. Default: `alibaba/qwen3.8-flash` |
+
+**Set a spending limit on the key at the provider.** That is the only hard cap. The code also
+limits each visitor to 250 model calls a day (about 30 questions), but it counts in memory, so
+it slows misuse down and cannot stop all of it.
+
+**When a clinic pays later,** put the clinic's key in `MODEL_KEY`. Nothing else changes.
+
+### Optional: the booking service's address
+
+Set `BOOKING_API_URL`, such as `https://your-service.vercel.app/`, in both projects. Bookings
+then go to the service in `service/`.
+
+### The booking service
+
+Make a third Vercel project with the Root Directory `service`, or run `service/Dockerfile`
+anywhere. It creates its own tables.
+
+| Variable | What it holds |
+| --- | --- |
+| `DATABASE_URL` | The PostgreSQL address, with its password. Keep it secret |
+| `SITE_ORIGINS` | The two sites, separated by a comma, with no "/" at the end |
+
+## Tests
+
+```
+pip install -r service/requirements-dev.txt
+export TEST_DATABASE_URL=postgresql://...    # an empty test database: its rows are deleted
+playwright install firefox webkit            # once
+npm test                                     # rules, data, agent files, the AI key and the build
+python3 -m pytest service/tests              # the race for one slot, expiry, lost replies, 120 visitors at once
+python3 -m pytest e2e                        # both sites in Chrome, Firefox and WebKit: the journey, a scripted
+                                             # model, accessibility and text contrast
+```
+
+`e2e/model_suite.py` holds 29 conversations with a real model, on the site's key. It checks the
+facts in each answer, and `--report result.md` saves the answers to read. Run it after every change
+to the agents' instructions, and before you change `MODEL_NAME`.
+
+The official check, from a copy of
+[agentic-web](https://github.com/cognizant-ai-labs/agentic-web):
+
+```
+node conformance/check_site.mjs http://127.0.0.1:4173/ --local-site
+node conformance/check_site.mjs https://clinic-journey-care.vercel.app/
+```
+
+## Use the open availability format
+
+`web/shared/availability.schema.json` is a small JSON Schema that any clinic can publish.
+`web/shared/examples/` has a valid and an invalid file. The format has no patient data and no
+free text, so a file cannot carry instructions to an AI agent. `web/shared/check-schema.js`
+checks a file with no other packages.
+
+## The map
+
+`web/care/data/satara.json` holds the roads, rivers and 108 hospitals around Satara,
+Maharashtra. The whole site uses it. The four demo clinics stand at road points where the
+plan's example is true on actual roads: Clinic A is the nearest, 3.3 km away, but 16 minutes
+by road. The data is © OpenStreetMap contributors, under the
+[Open Database License](https://www.openstreetmap.org/copyright). To update it, run the two
+scripts in `scripts/real-map/`. Drive times are estimates with no traffic. Nobody has checked
+the list with the hospitals, so the site shows no slots, hours or services for them.
 
 ## Where things are
 
 | Path | What it holds |
 | --- | --- |
-| `web/shared/config.js` | Names and local addresses. Change the project's name here |
-| `vercel.json` | Build steps and response headers for both Vercel projects |
-| `web/shared/glass.css`, `glass.js` | The liquid glass design system and its lens effect |
-| `web/care/js/page.js` | The page object. Buttons use it now, and agent actions will use it later |
+| `web/care/care20.hocon`, `web/clinic/clinic_slots.hocon` | The agents and their instructions |
+| `web/*/site-actions.js` | The functions that agents can call |
+| `web/*/site.js`, `web/shared/assistant.js` | Start the assistant and ask the visitor |
+| `web/care/js/page.js` | The page object. Buttons and agents use the same methods |
 | `web/care/js/reachability.js` | Decides which slots the patient can reach |
-| `web/care/js/clinic-link.js` | All contact with the clinic's site |
-| `web/clinic/js/booking-store.js` | Booking rules, with the same four operations as the planned service |
+| `web/care/js/safety.js` | Emergency words and private details |
+| `web/clinic/js/booking-store.js` | Bookings, in the service or in this browser |
+| `web/clinic/bridge/bridge-actions.js` | What other agent sites may read |
+| `web/shared/config.js` | The project's names |
+| `web/shared/glass.css`, `glass.js` | The Liquid Glass look and its lens effect, for both sites |
+| `server/model.js`, `api/` | The assistant's model, paid for by the site |
+| `service/` | FastAPI and PostgreSQL booking service |
+| `vendor/agentify-website/` | The official browser runtime and build script, unchanged |
+| `docs/submission.md` | Devpost text, test steps, video plan and checklist |
+| `THIRD_PARTY.md` | Licences of everything we did not write |
 
-## How the glass works
+## For developers and judges
 
-`backdrop-filter` blurs what is behind a panel, and a bright rim shows its edge. In Chrome
-and Edge, `glass.js` also bends the background near the edge, like a lens. Safari and
-Firefox show the same glass without the bend. People who ask their system for less
-transparency or more contrast get solid panels.
+Add `?inspect=1` to either address, or choose **For developers** at the foot of the page. It
+shows the agents at work, each message between them, and the settings for your own AI key.
+Patients never see these.
 
-The Inter font is included under the SIL Open Font License
-(`web/shared/fonts/INTER-LICENSE.txt`). No licence has been chosen for this project yet.
+No licence has been chosen for this project yet. See `THIRD_PARTY.md` for the parts we did not
+write.

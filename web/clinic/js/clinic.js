@@ -1,5 +1,5 @@
-import { CLINIC_OPENS_IN, SITES } from "../../shared/config.js";
-import { BookingStore } from "./booking-store.js";
+import { BOOKING_API, CLINIC_OPENS_IN, SITES } from "../../shared/config.js";
+import { BookingStore, ServiceStore } from "./booking-store.js";
 
 const read = (path) => fetch(path).then((response) => {
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);
@@ -14,7 +14,10 @@ export async function openClinic() {
       slotId: slot.slot_id, clinicId: file.clinic_id, slotStart: Date.parse(slot.start), clinic: clinics[file.clinic_id],
     })))
     .sort((a, b) => a.slotStart - b.slotStart);
-  return { slots, store: new BookingStore({ storage: safeStorage(), slots }) };
+  // With a booking service, there is no silent fallback: a booking kept only in this
+  // browser would look real.
+  const store = BOOKING_API ? new ServiceStore({ base: BOOKING_API, slots }) : new BookingStore({ storage: safeStorage(), slots });
+  return { files, clinics, slots, store };
 }
 
 /** Browser storage, or this page's memory when the browser blocks it. */

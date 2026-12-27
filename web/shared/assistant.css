@@ -1,0 +1,61 @@
+/* The assistant on glass. The official runtime brings its own light styles and technical
+   controls. This file gives it the site's look and keeps those controls for ?inspect=1. */
+.assistant { display: flex; flex-direction: column; overflow: hidden; }
+.assistant-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 14px 2px 22px; }
+.assistant-top h2:focus { outline: none; }
+.assistant > .small { padding: 0 22px 8px; }
+#agent-app {
+  --ns-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "Segoe UI", sans-serif; --ns-bg: transparent; --ns-fg: var(--ink); --ns-primary: var(--accent); --ns-accent: var(--accent);
+  --ns-border: var(--line); --ns-panelbg: var(--fill); --ns-msgbg: var(--fill-strong); --ns-muted: var(--ink-2);
+  display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0;
+}
+#agent-app button { margin: 0; min-height: 48px; font: inherit; font-weight: 600; }
+#agent-app a { color: var(--accent-ink) !important; }
+#agent-app :is(input, textarea, select) { background: var(--fill-strong); color: var(--ink); border-color: var(--line); font: inherit; }
+#agent-app :is(input[type="checkbox"], input[type="radio"]) { width: auto; }
+#agent-app [data-ns-slot="chat"] { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#agent-app .ns-chat { flex: 1; min-height: 0; border: 0; border-radius: 0; background: none; }
+#agent-app .ns-msgs { padding: 16px 22px; gap: 12px; }
+#agent-app .ns-msg { max-width: 88%; padding: 11px 16px; border-radius: 20px; font-size: 16px; line-height: 1.45; overflow-wrap: break-word; }
+#agent-app .ns-msg.user { background: var(--accent); color: #fff; }
+#agent-app .ns-msg :is(p, ul, ol, table) + * { margin-top: 8px; }
+#agent-app .ns-msg :is(ul, ol) { list-style: disc; padding-left: 20px; }
+#agent-app .ns-inputbar { padding: 12px 16px 16px; gap: 8px; border-color: var(--line); flex-wrap: wrap; }
+#agent-app .ns-inputbar input { flex: 1 1 200px; min-height: 52px; padding: 8px 16px; border-radius: 99px; }
+#agent-app .ns-inputbar button { border-radius: 99px; padding-inline: 20px; }
+#agent-app #ns-newchat { flex: 1 0 100%; min-height: 32px; padding: 0; border: 0 !important; font-weight: 400; font-size: 16px; color: var(--ink-2) !important; }
+
+/* The card that asks before another site is contacted */
+#agent-app .ns-consent { max-width: 100%; padding: 18px; background: light-dark(#fff3d6, #33270a); border: 0; color: var(--ink); }
+#agent-app .ns-consent-title { font-size: 18px; font-weight: 700; line-height: 1.25; margin: 0; }
+#agent-app .ns-consent-title:focus { outline: none; }
+#agent-app :is(.ns-consent-sub, .ns-consent-req) { font: inherit; font-size: 16px; color: var(--ink-2); margin: 4px 0 0; }
+#agent-app .ns-consent-note { margin: 8px 0 14px; font-size: 17px; }
+#agent-app .ns-consent-actions { flex-wrap: wrap; }
+#agent-app .ns-consent-actions button { padding: 8px 20px; border-radius: 99px; font-size: 16px; white-space: nowrap; }
+#agent-app .ns-consent-actions button.ghost { background: var(--fill-strong); color: var(--ink); border: 1px solid var(--line); }
+#agent-app .ns-consent-done { color: var(--accent-ink); }
+#agent-app .ns-msgs:has(.ns-consent-actions) > .ns-turn-status { display: none; }
+
+#agent-app .ns-widget { background: var(--fill); color: var(--ink); border-top-width: 1px; }
+#agent-app .ns-w-choice { background: var(--fill-strong); color: var(--ink); border-width: 2px; }
+#agent-app :is(.ns-w-ctitle, .ns-w-head) { font-size: 18px; }
+#agent-app :is(.ns-w-csub, .ns-w-cmeta, .ns-w-desc) { font-size: 16px; }
+
+/* For patients: no settings, no agent names, no technical progress lines. */
+body:not(.inspect) :is([data-ns-slot="header"], [data-ns-slot="settings"], .ns-action-status, .assistant-agents) { display: none !important; }
+body:not(.inspect) .ns-turn-status { font-size: 0 !important; }
+body:not(.inspect) .ns-turn-status::after { content: "One moment…"; font-size: 17px; }
+
+/* For developers and judges: ?inspect=1 */
+.inspect .assistant { overflow-y: auto; }
+.inspect.home .assistant { height: auto; }
+.inspect #agent-app { flex: none; padding: 0 16px 16px; font-size: 15px; }
+.inspect #agent-app [data-ns-slot="chat"] { flex: none; height: 460px; }
+.inspect #agent-app .ns-chat { border: 1px solid var(--line); border-radius: 14px; }
+.inspect #agent-app :is(.ns-anode, .ns-tbox, .ns-row, .ns-row pre, .ns-mact, .ns-modal-card) { background: var(--fill-strong); color: var(--ink); }
+.inspect #agent-app .ns-modal-card { background: var(--solid) !important; }
+.inspect #agent-app .ns-modal-card pre { background: var(--fill); }
+.inspect #agent-app .ns-devtoggle:not(.on) { color: var(--ink-2); }
+.assistant-agents > summary, .review summary { min-height: 40px; cursor: pointer; font-size: 16px; color: var(--ink-2); }
+.review pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }

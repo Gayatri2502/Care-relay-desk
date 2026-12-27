@@ -1,3 +1,4 @@
+import { availabilityProblems } from "../../shared/check-schema.js";
 import { CLINIC_OPENS_IN, SITES } from "../../shared/config.js";
 import { firstAnswer } from "./first-answer.js";
 
@@ -5,11 +6,21 @@ const base = new URL(SITES.clinic, document.baseURI);
 // A page inside a sandboxed preview has the origin "null", which cannot be a target.
 const sameOrigin = CLINIC_OPENS_IN === "frame";
 
+/** Our own copy of the format, so a clinic cannot change the rules that check its file. */
+let schema = null;
+const readSchema = () => (schema ??= fetch(new URL("../../shared/availability.schema.json", import.meta.url))
+  .then((response) => response.json())
+  .catch((error) => { schema = null; throw error; }));
+
 /** Everything the care site knows about talking to the clinic's site. */
 export const clinicLink = {
   home: base.href,
+  host: base.host,
 
-  /** Reads the clinic's published open slots. Throws when the clinic cannot be reached. */
+  /**
+   * Reads the clinic's published open slots. Throws when the clinic cannot be reached or
+   * when its file does not match the format, so no part of a wrong file is ever used.
+   */
   async openSlots(serviceCode) {
     const files = await firstAnswer(async (signal) => {
       const response = await fetch(new URL("data/availability.json", base), {
@@ -19,11 +30,16 @@ export const clinicLink = {
       if (!response.ok) throw new Error(`Clinic answered ${response.status}`);
       return response.json();
     });
+    const problems = availabilityProblems(await readSchema(), files);
+    if (problems.length) throw new Error(`The clinic's file does not match the format: ${problems[0]}`);
     return files
-      .filter((file) => file.version === 1 && file.service_code === serviceCode)
+      .filter((file) => file.service_code === serviceCode)
       .flatMap((file) => file.slots
         .filter((slot) => slot.state === "open")
-        .map((slot) => ({ slotId: slot.slot_id, clinicId: file.clinic_id, slotStart: Date.parse(slot.start) })));
+        .map((slot) => ({
+          slotId: slot.slot_id, clinicId: file.clinic_id, slotStart: Date.parse(slot.start),
+          generatedAt: Date.parse(file.generated_at),
+        })));
   },
 
   /**

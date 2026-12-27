@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "clinic_slots",
+      "front_man": "slot_desk",
+      "aliases": [
+        "clinic_slots",
+        "slot_desk"
+      ],
+      "url": "clinic_slots"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

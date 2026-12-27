@@ -1,0 +1,148 @@
+"""Browser tests: both sites on two addresses in real Chrome, with the real booking service
+on a real PostgreSQL, and a scripted stand-in for the AI model.
+
+    TEST_DATABASE_URL=postgresql://... python3 -m pytest e2e
+"""
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import psycopg
+import pytest
+from playwright.sync_api import expect, sync_playwright
+
+ROOT = Path(__file__).parents[1]
+CARE, CLINIC, SERVICE = "http://127.0.0.1:4183", "http://localhost:4184", "http://localhost:4185"
+DATABASE = os.environ.get("TEST_DATABASE_URL") or pytest.exit("Set TEST_DATABASE_URL to an empty test database first.", 2)
+
+
+def wait_for(url, process):
+    for _ in range(100):
+        try:
+            return urllib.request.urlopen(url, timeout=1)
+        except OSError:
+            assert process.poll() is None, f"{url} stopped"
+            time.sleep(0.1)
+    raise TimeoutError(url)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def servers():
+    for port in (4183, 4184, 4185):
+        with socket.socket() as probe:
+            assert probe.connect_ex(("127.0.0.1", port)), f"Port {port} is in use"
+    service = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "main:app", "--port", "4185", "--log-level", "warning"], cwd=ROOT / "service",
+        env=os.environ | {"DATABASE_URL": DATABASE, "SITE_ORIGINS": f"{CARE},{CLINIC}"})
+    sites = subprocess.Popen(
+        ["node", "scripts/serve.mjs"], cwd=ROOT, stdout=subprocess.DEVNULL,
+        env=os.environ | {"CARE_PORT": "4183", "CLINIC_PORT": "4184", "BOOKING_API_URL": f"{SERVICE}/", "MODEL_KEY": "e2e-site-key"})
+    wait_for(f"{SERVICE}/health", service)
+    wait_for(CARE, sites)
+    yield
+    service.terminate()
+    sites.terminate()
+
+
+@pytest.fixture(scope="session")
+def chrome():
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROME"), channel=None if os.environ.get("CHROME") else "chrome")
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def db():
+    with psycopg.connect(DATABASE, autocommit=True) as connection:
+        connection.execute("TRUNCATE bookings")
+        yield connection
+
+
+@pytest.fixture
+def context(chrome, db):
+    context = chrome.new_context(viewport={"width": 1440, "height": 900})
+    context.set_default_timeout(10_000)
+    yield context
+    context.close()
+
+
+class Visitor:
+    """One care-site tab, what it asked other sites, and its problems in the console."""
+
+    def __init__(self, context):
+        self.context, self.requests, self.problems = context, [], []
+        context.on("request", lambda r: self.requests.append(r))
+        self.page = context.new_page()
+        self.page.on("console", lambda m: m.type == "error" and self.problems.append(m.text))
+        self.page.on("pageerror", lambda e: self.problems.append(str(e)))
+
+    def open(self, url=CARE):
+        self.page.goto(url)
+        expect(self.page.locator("body")).to_have_class(re.compile("can-ask"), timeout=20_000)
+        return self
+
+    def to(self, origin):
+        return [r for r in self.requests if r.url.startswith(origin)]
+
+    def use_model(self, model):
+        """Every model request goes to the script instead of the site's server."""
+        self.model = model
+        self.context.route("**/api/chat/completions", model.answer)
+        return self
+
+    def say(self, text):
+        if self.page.locator("#assistant-open").is_visible():
+            self.page.click("#assistant-open")
+        self.page.fill("#ns-input", text)
+        self.page.keyboard.press("Enter")
+
+    def replies(self):
+        return self.page.locator("#ns-msgs .ns-msg.bot")
+
+
+@pytest.fixture
+def visitor(context):
+    return Visitor(context)
+
+
+class ScriptedModel:
+    """Plays the model for every agent: each agent has a list of steps to take in order.
+
+    A step is a tool call (name, arguments) or a text. A callable step gets the tool results
+    that this agent has read so far. This tests our site and the runtime, not a real model.
+    """
+
+    def __init__(self, **agents):
+        self.steps = {name: list(steps) for name, steps in agents.items()}
+        self.requests = []
+
+    AGENTS = {"You are the guide": "guide", "You find reachable": "finder", "You book clinic": "desk", "You are the slot desk": "clinic"}
+
+    def answer(self, route):
+        request = route.request
+        assert "authorization" not in request.headers, "the page must never hold a key"
+        body = json.loads(request.post_data)
+        self.requests.append(body)
+        system = body["messages"][0]["content"]
+        agent = next(name for start, name in self.AGENTS.items() if start in system)
+        results = [json.loads(m["content"]) if m["content"][:1] in "{[" else m["content"] for m in body["messages"] if m["role"] == "tool"]
+        step = self.steps[agent].pop(0)
+        step = step(results) if callable(step) else step
+        if isinstance(step, str):
+            delta, reason = {"role": "assistant", "content": step}, "stop"
+        else:
+            offered = [tool["function"]["name"] for tool in body.get("tools", [])]
+            assert step[0] in offered, f"{agent} is not offered {step[0]}, only {offered}"
+            call = {"index": 0, "id": f"call_{len(self.requests)}", "type": "function", "function": {"name": step[0], "arguments": json.dumps(step[1])}}
+            delta, reason = {"role": "assistant", "tool_calls": [call]}, "tool_calls"
+        parts = [{"choices": [{"index": 0, "delta": delta, "finish_reason": None}]}, {"choices": [{"index": 0, "delta": {}, "finish_reason": reason}]}]
+        stream = "".join(f"data: {json.dumps(part)}\n\n" for part in parts) + "data: [DONE]\n\n"
+        route.fulfill(body=stream, headers={"Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*"})

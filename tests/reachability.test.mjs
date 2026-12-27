@@ -26,26 +26,26 @@ function resultsFor(areaId, now = "10:10") {
 }
 const summary = (results) => results.map((r) => `${r.clinic.id}:${r.ok ? "ok" : r.reason}`);
 
-test("the plan's worked example", () => {
-  const results = resultsFor("nadipur");
+test("the plan's worked example, on actual roads around Satara", () => {
+  const results = resultsFor("satara");
   assert.deepEqual(summary(results), ["B:ok", "C:ok", "A:too_late", "D:outside_area"]);
-  assert.deepEqual(results.map((r) => r.clinic.distanceM), [6400, 9000, 2100, 20100]);
+  assert.deepEqual(results.map((r) => (r.clinic.distanceM / 1000).toFixed(1)), ["6.4", "9.0", "3.3", "20.1"]);
   assert.equal(results[0].readyBy, at("10:27"));
   assert.equal(results[2].readyBy, at("10:31"));
   assert.match(explain(results[2]), /10:31, 6 minutes after/);
 });
 
 test("the farthest clinic can be the right one", () => {
-  assert.equal(summary(resultsFor("mogra"))[0], "D:ok");
+  assert.equal(summary(resultsFor("koregaon"))[0], "D:ok");
 });
 
 test("no clinic is reachable from the hill village", () => {
-  assert.ok(resultsFor("tekdi").every((r) => !r.ok));
+  assert.ok(resultsFor("medha").every((r) => !r.ok));
 });
 
 test("leaving later changes the answer", () => {
-  assert.equal(summary(resultsFor("nadipur", "10:20"))[0], "C:ok");
-  assert.ok(resultsFor("nadipur", "10:30").every((r) => !r.ok));
+  assert.equal(summary(resultsFor("satara", "10:20"))[0], "C:ok");
+  assert.ok(resultsFor("satara", "10:30").every((r) => !r.ok));
 });
 
 test("distance, deadline and unknown travel limits", () => {

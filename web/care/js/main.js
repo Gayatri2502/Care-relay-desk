@@ -1,17 +1,14 @@
-import { BRAND } from "../../shared/config.js";
+import { BRAND, CLINIC_OPENS_IN } from "../../shared/config.js";
 import { startGlass } from "../../shared/glass.js";
 import { esc, fillBrand } from "../../shared/html.js";
-import { clockText } from "../../shared/time.js";
-import { DistrictMap } from "./map.js";
-import { Page } from "./page.js";
+import { AreaMap } from "./map.js";
+import { page } from "./session.js";
 import { toneOf, views } from "./views.js";
 
 const $ = (selector) => document.querySelector(selector);
-const STEPS = [["area", "Area"], ["instruction", "Doctor"], ["compare", "Clinics"], ["receipt", "Booking"]];
+const STEPS = [["area", "Where you are"], ["compare", "Choose a clinic"], ["receipt", "Booked"]];
 
-const data = await fetch("data/clinics.json").then((response) => response.json());
-export const page = new Page(data);
-const map = new DistrictMap($("#map"), { onPick: pickFromMap });
+let map = null; // Drawn once the map data is here. The page never waits for it.
 const wide = matchMedia("(min-width: 961px)");
 
 function render({ moved = false } = {}) {
@@ -23,16 +20,15 @@ function render({ moved = false } = {}) {
 
   view.innerHTML = views[page.step](page);
   renderSteps();
-  renderClock();
+  $("#tab-find").toggleAttribute("aria-current", page.step !== "hospitals");
+  $("#tab-hospitals").toggleAttribute("aria-current", page.step === "hospitals");
   renderMap();
 
   if (moved) {
-    view.style.animation = "none";
-    void view.offsetWidth; // Restarts the arrival animation.
-    view.style.animation = "";
     $(".scroller").scrollTop = 0;
     if (!wide.matches) scrollTo({ top: 0 });
-    view.querySelector("h1")?.focus({ preventScroll: true });
+    // The assistant may have moved the page. Then focus stays in the chat.
+    if (!document.activeElement?.closest("#assistant")) view.querySelector("h1")?.focus({ preventScroll: true });
   } else if (active) {
     (view.querySelector(again) ?? view.querySelector("h1"))?.focus({ preventScroll: true });
   }
@@ -41,66 +37,123 @@ function render({ moved = false } = {}) {
 
 function renderSteps() {
   const current = STEPS.findIndex(([id]) => id === page.step);
+  $("#steps").hidden = current < 1; // The first page is a greeting, and hospitals are not a step.
   $("#steps").innerHTML = STEPS.map(([id, label], i) => {
     const back = i < current && !page.booking;
     return `<li class="${i < current ? "done" : ""}" ${i === current ? 'aria-current="step"' : ""}>${back ? `<button type="button" data-do="goTo" data-value="${id}">${esc(label)}</button>` : esc(label)}</li>`;
   }).join("");
 }
 
-function renderClock() {
-  const time = clockText(page.clock.now());
-  $("#clock-text").textContent = time;
-  $("#clock-big").textContent = time;
-  $("#clock-locked").hidden = !page.booking;
-  $("#clock-forward").disabled = Boolean(page.booking) || page.clock.now() >= page.deadline;
-  $("#clock-reset").disabled = Boolean(page.booking);
-}
-
 let mapKey = "";
 function renderMap() {
+  if (!map) return;
+  const hospitals = page.step === "hospitals";
+  const start = page.data.areas.find((area) => area.id === (hospitals ? page.placeId : page.areaId));
+  const at = { name: start.name, x: start.x / 1000, y: start.y / 1000 };
+  if (hospitals) {
+    const key = `hospitals ${start.id}`;
+    if (key !== mapKey) {
+      map.show({ start: at, hospitals: page.hospitalsNear() });
+      zoomMap(0);
+      highlight(null);
+    }
+    mapKey = key;
+    return;
+  }
   const results = page.step === "compare" && page.slotsState === "ready" ? page.results() : [];
   const chosen = page.booking?.clinicId ?? (results[0]?.ok ? results[0].clinicId : null);
   const clinics = page.data.clinics.map((clinic) => {
     const result = results.find((item) => item.clinicId === clinic.id);
     const booked = page.booking?.clinicId === clinic.id;
     return {
-      ...clinic,
+      id: clinic.id, x: clinic.x / 1000, y: clinic.y / 1000,
       tone: booked ? "good" : result ? toneOf(result) : "plain",
       slotStart: booked ? page.booking.slotStart : result?.slotStart,
-      labelLeft: clinic.id === "B" || (clinic.id === "D" && !wide.matches),
+      labelLeft: clinic.id !== "B",
     };
   });
   // Move the map only when something on it changed.
-  const key = JSON.stringify([page.areaId, clinics]);
-  if (key !== mapKey) map.show({ area: page.area, clinics });
+  const key = JSON.stringify([start.id, clinics]);
+  if (key !== mapKey) {
+    // With an answer on the page, move closer, so the drive to it is easy to follow.
+    const answer = page.booking ? page.clinicFrom(chosen) : results[0]?.ok ? results[0].clinic : null;
+    map.show({ start: at, clinics, zoom: answer && answer.distanceM < 11_000 ? 1 : 0 });
+    zoomMap(0);
+  }
   mapKey = key;
   highlight(chosen);
 }
 
+async function startMap() {
+  if (!(await page.readHospitals()).ok) return; // The panel lists the same places.
+  map = new AreaMap($("#map"), { data: page.realMap, onPick: pickFromMap });
+  $("#map-tools").hidden = false;
+  measure();
+  zoomMap(0);
+  renderMap();
+}
+
+function zoomMap(step) {
+  const can = map.changeZoom(step);
+  $("#zoom-in").disabled = !can.in;
+  $("#zoom-out").disabled = !can.out;
+}
+
 function highlight(id) {
+  if (!map) return;
+  if (page.step === "hospitals") return map.mark(id, page.hospitalsNear().find((item) => item.id === id));
   const result = page.step === "compare" ? page.results().find((item) => item.clinicId === id) : null;
-  map.route(id, result ? toneOf(result) : "good");
+  map.mark(id, { route: page.realMap.clinic_routes[page.areaId][id], tone: result ? toneOf(result) : "good" });
 }
 
 function pickFromMap(id) {
-  const card = $(`#offer-${CSS.escape(id)}`);
-  if (!card) return;
-  for (const other of document.querySelectorAll(".offer.on")) other.classList.remove("on");
-  card.classList.add("on");
-  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const hospitals = page.step === "hospitals";
+  const find = () => $(hospitals ? `[data-hospital="${CSS.escape(id)}"]` : `#offer-${CSS.escape(id)}`);
+  if (hospitals && !find()) page.listAllHospitals();
   highlight(id);
+  const item = find();
+  if (!item) return;
+  for (const other of document.querySelectorAll(".rows .on")) other.classList.remove("on");
+  item.classList.add("on");
+  item.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
-/** Tells the map which part of the screen the panel leaves free. */
+/** Tells the map which part of the screen the glass leaves free. */
 function measure() {
-  const right = wide.matches ? $("#panel").getBoundingClientRect().right : 0;
+  if (!map) return;
+  const left = wide.matches ? $("#panel").getBoundingClientRect().right : 0;
+  const assistant = $("#assistant");
+  const right = wide.matches && !assistant.hidden ? assistant.getBoundingClientRect().left : innerWidth;
+  $("#map-tools").style.right = wide.matches ? `${innerWidth - right + 20}px` : "";
   map.setFreeSpace(wide.matches
-    ? { x: right, y: 60, width: innerWidth - right, height: innerHeight - 60 }
-    : { x: 0, y: 150, width: innerWidth, height: innerHeight * 0.4 });
+    ? { x: left, y: 60, width: Math.max(right - left, 260), height: innerHeight - 60 }
+    : { x: 0, y: 142, width: innerWidth, height: innerHeight * 0.34 });
+}
+addEventListener("resize", measure);
+
+/** Opens or closes the assistant. */
+function showAssistant(open, focus = true) {
+  $("#assistant").hidden = !open;
+  $("#assistant-open").hidden = open;
+  $("#assistant-open").setAttribute("aria-expanded", String(open));
+  measure();
+  if (focus) (open ? $("#assistant-heading") : $("#assistant-open")).focus({ preventScroll: true });
 }
 
-// Every button in the view names the page method that it calls.
+/** Asks the assistant, as if the visitor had typed it there. */
+function ask(text) {
+  const box = $("#ns-input");
+  if (!box || !text.trim()) return;
+  showAssistant(true, false);
+  box.value = text.trim();
+  box.focus({ preventScroll: true });
+  $("#ns-send").click();
+}
+
+// Every button names the page method that it calls.
 document.addEventListener("click", async (event) => {
+  const question = event.target.closest("[data-question]");
+  if (question) return ask(question.textContent);
   const button = event.target.closest("[data-do]");
   if (!button) return;
   const result = await page[button.dataset.do](button.dataset.value);
@@ -110,23 +163,37 @@ document.addEventListener("click", async (event) => {
     $("#announce").textContent = result.reason;
   }
 });
+document.addEventListener("submit", (event) => {
+  if (!event.target.matches("[data-ask]")) return;
+  event.preventDefault();
+  ask(event.target.elements.text.value);
+});
 document.addEventListener("change", (event) => {
   if (event.target.name === "area") page.chooseArea(event.target.value);
+  if (event.target.name === "place") page.choosePlace(event.target.value);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !$("#assistant").hidden && !document.querySelector("dialog[open]")) showAssistant(false);
 });
 for (const type of ["pointerover", "focusin"]) {
   $("#view").addEventListener(type, (event) => {
-    const id = event.target.closest("[data-offer]")?.dataset.offer;
-    if (id) highlight(id);
+    const item = event.target.closest("[data-offer], [data-hospital]")?.dataset;
+    if (item) highlight(item.offer ?? item.hospital);
   });
 }
-$("#clock-forward").addEventListener("click", () => page.moveClock(5));
-$("#clock-reset").addEventListener("click", () => page.resetClock());
-$("#sos-call").addEventListener("click", () => { $("#sos-result").hidden = false; });
-$("#sos-sheet").addEventListener("toggle", () => { $("#sos-result").hidden = true; });
+$("#zoom-in").addEventListener("click", () => zoomMap(1));
+$("#zoom-out").addEventListener("click", () => zoomMap(-1));
+$("#sos-sheet").addEventListener("toggle", (event) => { if (event.newState === "closed") $("#sos-stopped").hidden = true; });
+$("#assistant-open").addEventListener("click", () => showAssistant(true));
+$("#assistant-close").addEventListener("click", () => showAssistant(false));
 
-page.addEventListener("change", (event) => render(event.detail));
 fillBrand(BRAND.care);
-measure();
+page.addEventListener("change", (event) => render(event.detail));
 render();
+startMap();
 startGlass();
-addEventListener("resize", measure);
+// The one-address preview shows the design only, with no assistant.
+if (new URLSearchParams(location.search).has("inspect") && CLINIC_OPENS_IN === "window") {
+  document.body.classList.add("inspect", "can-ask");
+  showAssistant(wide.matches, false);
+}

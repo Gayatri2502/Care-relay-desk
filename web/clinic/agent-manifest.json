@@ -1,0 +1,79 @@
+{
+  "brand": "Demo Clinic Network",
+  "networks": [
+    {
+      "name": "clinic_slots",
+      "front_man": "slot_desk",
+      "hocon": "./clinic_slots.network.json",
+      "description": "I list today's urgent slots at four clinics and what they charge.",
+      "tags": [
+        "agentified-website",
+        "health",
+        "india",
+        "demo"
+      ],
+      "sample_queries": [
+        "Which urgent slots are open today?",
+        "What does Clinic B charge?",
+        "Which clinic has the latest slot?",
+        "Can you give me medical advice?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "/api",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls no other site."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "clinic_slots",
+    "front_man": "slot_desk",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#0b7268"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "clinic_slots",
+        "front_man": "slot_desk",
+        "aliases": [
+          "clinic_slots",
+          "slot_desk"
+        ],
+        "url": "clinic_slots"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "list_open_slots"
+    ]
+  }
+}

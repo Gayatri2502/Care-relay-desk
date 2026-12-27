@@ -1,19 +1,27 @@
 import { DemoClock } from "../../shared/demo-clock.js";
 import { MINUTE } from "../../shared/time.js";
 import { clinicLink } from "./clinic-link.js";
-import { CHECK_IN_MIN, rankOffers } from "./reachability.js";
+import { CHECK_IN_MIN, RADIUS_M, explain, rankOffers } from "./reachability.js";
+
+const readRealMap = () => fetch(new URL("../data/satara.json", import.meta.url)).then((response) => {
+  if (!response.ok) throw new Error(`The real map answered ${response.status}`);
+  return response.json();
+});
 
 const refuse = (reason) => ({ ok: false, reason });
 const OK = { ok: true };
 
 /**
- * The page object. Buttons call these methods now, and the assistant's site actions will
- * call the same ones later, so both follow one set of rules. A refused call changes
- * nothing and returns { ok: false, reason }.
+ * The page object. The page's buttons and the assistant's site actions call the same
+ * methods, so both follow one set of rules. A refused call changes nothing and returns
+ * { ok: false, reason }.
  */
 export class Page extends EventTarget {
-  constructor(data, link = clinicLink) {
+  constructor(data, link = clinicLink, loadRealMap = readRealMap) {
     super();
+    this.loadRealMap = loadRealMap;
+    this.realMap = null; // The map and its hospitals (data/satara.json).
+    this.realMapState = "idle"; // idle | loading | ready | offline
     this.data = data;
     this.link = link;
     this.clock = new DemoClock();
@@ -27,10 +35,17 @@ export class Page extends EventTarget {
     this.demoCode = Page.newCode();
     this.slots = null;
     this.slotsState = "idle"; // idle | loading | ready | offline
+    this.clinicAccess = "unasked"; // unasked | allowed | declined: may we contact the clinics' site?
     this.booking = null; // { slotId, clinicId, slotStart, status, reference }
     this.notice = "";
     this.callback = null;
+    this.placeId = this.areaId; // Where the hospital list starts from.
+    this.allHospitals = false;
+    this.version += 1;
   }
+
+  /** Goes up when an answer about slots could change, so an old answer cannot be booked. */
+  version = 0;
 
   /** Six characters without look-alikes. It holds no personal data. */
   static newCode() {
@@ -43,7 +58,28 @@ export class Page extends EventTarget {
     return OK;
   }
 
+  /** The visitor agrees that this page contacts the clinics' site. Shows the comparison. */
+  allowClinics() {
+    if (this.booking) return refuse("There is a booking. Start again to compare clinics.");
+    this.clinicAccess = "allowed";
+    return this.goTo("compare");
+  }
+
+  /** The visitor says no. Nothing is sent, and the page shows its own directory. */
+  declineClinics() {
+    if (this.booking) return refuse("There is a booking. Start again to compare clinics.");
+    this.clinicAccess = "declined";
+    this.slots = null;
+    this.slotsState = "idle";
+    this.step = "compare";
+    this.notice = "";
+    this.version += 1;
+    return this.#changed(true);
+  }
+
   get area() { return this.data.areas.find((area) => area.id === this.areaId); }
+  /** The clinics' own site, showing the same demo time. */
+  get clinicsUrl() { return `${this.link.home}?now=${this.clock.now()}`; }
   get deadline() { return Date.parse(this.data.instruction.deadline); }
 
   /** Clinic facts as seen from the chosen area. The distance is a straight line. */
@@ -68,11 +104,19 @@ export class Page extends EventTarget {
   leaveBy(slotStart, clinic) { return slotStart - (clinic.travelMin + CHECK_IN_MIN) * MINUTE; }
 
   goTo(step) {
-    if (!["area", "instruction", "compare"].includes(step)) return refuse("That step does not exist.");
+    if (!["area", "compare"].includes(step)) return refuse("That step does not exist.");
     if (this.booking) return refuse("There is a booking. Start again to change earlier steps.");
+    if (step === "compare" && this.clinicAccess !== "allowed") return refuse("The visitor has not agreed to contact the clinics' site.");
     this.step = step;
     this.notice = "";
     if (step === "compare") this.loadSlots();
+    return this.#changed(true);
+  }
+
+  /** The first tab: back to the booking if there is one, or to the start. */
+  home() {
+    this.step = this.booking ? "receipt" : "area";
+    this.notice = "";
     return this.#changed(true);
   }
 
@@ -80,21 +124,79 @@ export class Page extends EventTarget {
     if (!this.data.areas.some((area) => area.id === id)) return refuse("That area is not in the demo.");
     if (this.booking) return refuse("There is a booking. Start again to change the area.");
     this.areaId = id;
+    this.placeId = id;
     this.callback = null;
+    this.version += 1;
     return this.#changed();
   }
 
+  /** Open times older than a minute are read again before anyone relies on them. */
+  static FRESH_MS = 60_000;
+  get slotsAreFresh() { return this.slotsState === "ready" && Date.now() - this.slotsReadAt < Page.FRESH_MS; }
+
+  /** Hospitals from OpenStreetMap. They are for reading only: no slots, no booking. */
+  async showHospitals() {
+    this.step = "hospitals";
+    this.notice = "";
+    this.#changed(true);
+    await this.readHospitals();
+    return this.step === "hospitals" ? this.#changed(true) : OK;
+  }
+
+  /** Reads the map and its hospitals once. A failed read can be tried again. */
+  async readHospitals() {
+    if (this.realMap) return OK;
+    this.realMapState = "loading";
+    try {
+      this.realMap = await (this.mapRequest ??= this.loadRealMap()); // The map and the list share one request.
+      this.realMapState = "ready";
+      return OK;
+    } catch (error) {
+      console.error("The map could not be read", error);
+      this.mapRequest = null;
+      this.realMapState = "offline";
+      return refuse("The hospital list could not be read. Try again.");
+    }
+  }
+
+  choosePlace(id) {
+    if (!this.data.areas.some((area) => area.id === id)) return refuse("That place is not on the map.");
+    this.placeId = id;
+    this.allHospitals = false;
+    return this.#changed();
+  }
+
+  listAllHospitals() {
+    this.allHospitals = true;
+    return this.#changed();
+  }
+
+  /** Real hospitals within 20 km of a place in a straight line, shortest drive first. */
+  hospitalsNear(placeId = this.placeId) {
+    return (this.realMap?.hospitals ?? [])
+      .filter((hospital) => hospital.from[placeId]?.straight_m <= RADIUS_M)
+      .map((hospital) => ({ ...hospital, ...hospital.from[placeId] }))
+      .sort((a, b) => (a.drive_min ?? Infinity) - (b.drive_min ?? Infinity) || a.straight_m - b.straight_m);
+  }
+
   async loadSlots() {
+    if (this.clinicAccess !== "allowed") return refuse("The visitor has not agreed to contact the clinics' site.");
     this.slotsState = "loading";
     this.#changed();
+    // Two requests at once share one answer.
+    this.loading ??= this.link.openSlots(this.data.instruction.service_code).finally(() => { this.loading = null; });
+    let slots = null;
     try {
-      this.slots = await this.link.openSlots(this.data.instruction.service_code);
-      this.slotsState = "ready";
+      slots = await this.loading;
     } catch (error) {
       console.error("The clinic's slots could not be read", error);
-      this.slots = null;
-      this.slotsState = "offline";
     }
+    // The visitor may have started again while we waited.
+    if (this.clinicAccess !== "allowed") return refuse("The visitor has not agreed to contact the clinics' site.");
+    this.slots = slots;
+    this.slotsReadAt = Date.now();
+    this.slotsState = slots ? "ready" : "offline";
+    this.version += 1;
     return this.#changed();
   }
 
@@ -102,40 +204,77 @@ export class Page extends EventTarget {
     if (this.booking) return refuse("There is a booking. Start again to move the clock.");
     if (!(minutes > 0)) return refuse("The clock moves forward only. Use reset to go back.");
     this.clock.advance(minutes);
+    this.version += 1;
+    return this.#changed();
+  }
+
+  /** Leaving now (0) or some minutes later. Every answer on the page follows. */
+  leaveIn(minutes) {
+    if (this.booking) return refuse("There is a booking. Start again to change when you leave.");
+    this.clock.reset();
+    this.clock.advance(Number(minutes));
+    this.version += 1;
     return this.#changed();
   }
 
   resetClock() {
     if (this.booking) return refuse("There is a booking. Start again to reset the clock.");
     this.clock.reset();
+    this.version += 1;
     return this.#changed();
   }
 
-  /** Opens the clinic's booking window. Only the slot, demo code and demo time are sent. */
-  book(slotId) {
+  /**
+   * Checks a booking and changes nothing. The assistant passes the version of the answer
+   * it read, so a booking never goes ahead on facts that have changed since.
+   */
+  checkOffer(slotId, version = this.version) {
     if (this.booking) return refuse("There is already a booking.");
     const offer = this.results().find((item) => item.slotId === slotId);
     if (!offer) return refuse("That slot does not exist.");
-    if (!offer.ok) return refuse("That slot can no longer be reached in time.");
+    if (version !== this.version) return refuse("The time, the area or the slots changed after that answer. Find the slots again.");
+    if (!offer.ok) return refuse(`That slot cannot be booked. ${explain(offer)}`);
+    return { ok: true, offer };
+  }
+
+  /**
+   * Opens the clinic's booking window. Only the slot, demo code and demo time are sent.
+   * "done" resolves with the clinic's answer: confirmed, taken, expired, cancelled or
+   * unknown.
+   */
+  book(slotId, version) {
+    const check = this.checkOffer(slotId, version);
+    if (!check.ok) return check;
+    const { offer } = check;
 
     let outcome = null;
+    let finish;
+    const done = new Promise((resolve) => { finish = resolve; });
     const opened = this.link.open("book.html", { slot: slotId, code: this.demoCode, now: this.clock.now() }, {
       onMessage: (message) => {
         if (message.slotId !== slotId) return;
         outcome = message.type;
         if (outcome === "confirmed") this.#record(offer, "reported", String(message.reference));
-        if (outcome === "taken") this.slots = this.slots.filter((slot) => slot.slotId !== slotId);
+        if (outcome === "taken") {
+          this.slots = this.slots?.filter((slot) => slot.slotId !== slotId) ?? null;
+          this.version += 1;
+        }
+        if (outcome !== "sending") finish(outcome);
       },
       onClose: () => {
         if (outcome === "confirmed") return;
-        if (outcome === "sending") return this.#record(offer, "unknown", null);
+        if (outcome === "sending") {
+          this.#record(offer, "unknown", null);
+          return finish("unknown");
+        }
+        finish(outcome ?? "cancelled");
         this.notice = outcome === "taken"
-          ? "The clinic says that slot is taken. Here are the remaining choices."
-          : "Nothing was booked. You can choose again.";
+          ? "Sorry, that time has just been taken. Here is what is still open."
+          : "Nothing was booked. You can choose again whenever you are ready.";
         this.#changed();
       },
     });
-    return opened ? OK : refuse("Your browser blocked the clinic's window. Allow pop-ups for this page, then try again.");
+    return opened ? { ok: true, done } : refuse("Your browser blocked the clinic's window. Please allow pop-ups for this page and try again.");
   }
 
   #record(offer, status, reference) {
@@ -144,6 +283,7 @@ export class Page extends EventTarget {
     };
     this.step = "receipt";
     this.notice = "";
+    this.version += 1;
     this.#changed(true);
   }
 
@@ -151,7 +291,7 @@ export class Page extends EventTarget {
   checkBooking() {
     if (!this.booking) return refuse("There is no booking to check.");
     const { slotId, reference } = this.booking;
-    const params = { code: this.demoCode, slot: slotId, ...(reference && { ref: reference }) };
+    const params = { code: this.demoCode, slot: slotId, now: this.clock.now(), ...(reference && { ref: reference }) };
     const opened = this.link.open("find.html", params, {
       onMessage: (message) => {
         if (message.slotId !== slotId || !this.booking) return;
@@ -161,7 +301,7 @@ export class Page extends EventTarget {
       },
       onClose: () => {},
     });
-    return opened ? OK : refuse("Your browser blocked the clinic's window. Allow pop-ups for this page, then try again.");
+    return opened ? OK : refuse("Your browser blocked the clinic's window. Please allow pop-ups for this page and try again.");
   }
 
   requestCallback() {

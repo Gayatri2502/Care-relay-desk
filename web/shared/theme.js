@@ -11,7 +11,7 @@
 
   function label() {
     for (const button of document.querySelectorAll("[data-theme-toggle]")) {
-      button.setAttribute("aria-label", isDark() ? "Switch to light theme" : "Switch to black theme");
+      button.setAttribute("aria-label", isDark() ? "Switch to light theme" : "Switch to dark theme");
     }
   }
 
