@@ -1,6 +1,14 @@
 # Care relay desk
 
-Two linked open agentic websites with two jobs:
+Two linked open agentic websites. The care site has three panels that share one demo network:
+
+| Panel | Page | For |
+| --- | --- | --- |
+| Patient | `index.html` | Register, use the live location, find who can see you soonest, book, move or cancel |
+| Provider | `partner.html` | Hospitals, clinics and freelance doctors: requests, times, patients, notes, follow-ups |
+| Headquarters | `hq.html` | Create, check, pause and remove providers. Figures, cover, matching and history |
+
+The patient page also has two older parts:
 
 - **Clinics:** which clinic can see this patient before the doctor's deadline? The nearest one is
   not always the right one. No sign-in.
@@ -46,8 +54,9 @@ Without `BOOKING_API_URL`, bookings are kept in the visitor's browser, and every
 
 | Site | Agent | Job | Can use |
 | --- | --- | --- | --- |
-| Care | `care_guide` | Talks to the visitor | The visit's state, and the three agents below |
-| Care | `doctor_finder` | Suggests a type of doctor and nearby hospitals. The only agent that can ask a hospital for a visit | `find_doctor`, `request_visit` |
+| Care | `care_guide` | Talks to the visitor | The visit's state, and the four agents below |
+| Care | `care_matcher` | Finds who can see the patient soonest. The only agent that can ask a provider for that visit | `find_care`, `book_care` |
+| Care | `doctor_finder` | Suggests a type of doctor and lists hospitals from the map. The only agent that can ask a hospital for a visit | `find_doctor`, `request_visit` |
 | Care | `access_finder` | Finds slots that can be reached. The only agent that can contact the clinics | `find_slots`, `find_hospitals`, the clinics' network |
 | Care | `booking_desk` | The only agent that can book or ask for a callback | `find_slots`, `book_slot`, `request_callback` |
 | Clinic | `slot_desk` | Says which slots are open and what they cost, to people and to other sites | `list_open_slots` |
@@ -60,12 +69,34 @@ The rules are in code, not in the instructions, so a model cannot change them:
   health record. A message with an ID, phone or card number is not sent.
 - Nothing reaches the clinics' site before the visitor agrees.
 - This site works out which slots can be reached. An invented, unreachable or outdated slot is
-  refused before any question or window opens.
-- A booking needs a yes on the care site and another in the clinic's own window.
+  refused before any question or pop-up opens.
+- A booking needs a yes on the care site and another on the clinic's own page, in a pop-up.
 - A request that names the patient, her area, her doctor or her demo code is never sent.
 - A message with common emergency words opens the 112 panel and goes to no model. This is a
   short word list, not a medical check.
 - If a reply is lost, the page says that the result is unknown, and only looks it up.
+
+## The care network and its matching
+
+The rules are in `web/care/js/network/matching.js`. They are fixed code, not AI:
+
+1. Keep live providers that take patients, offer the care and are inside the search circle.
+2. Find the first free time that the patient can reach, with 5 minutes to check in.
+3. Add the provider's usual delay, the plain average of its last five visits.
+4. Put the soonest first. A provider that often says no or runs late moves down by up to 15 minutes, and
+   the patient sees why. Nobody can pay for a better place.
+5. After a no, or no answer in 10 minutes, offer the next best one and ask the patient again.
+
+HQ also has a simulation: nearest first against a group method (the Hungarian algorithm), on the same invented patients.
+
+- **Data stays in one browser** (`localStorage`). A phone and a laptop do not share it. To share it, replace
+  the reading and writing in `network/store.js` with calls to a server.
+- **No real sign-in.** Anyone in the browser can open every panel. Add accounts before real use.
+- **Live location** needs the visitor's yes. It is rounded to about 100 metres, stays in the tab, and never goes to the
+  assistant, a provider or our server. The map service sees which part of the map is on the screen. Outside
+  the demo's area, the visitor can move the invented providers around them.
+- **One tab.** Every action works in the page or in a pop-up. A test fails if our code opens a tab or window. Links to other
+  websites ask first, then open in the same tab.
 
 ## Environments
 
@@ -159,7 +190,7 @@ python3 -m pytest e2e                        # both sites in Chrome, Firefox and
                                              # model, accessibility and text contrast
 ```
 
-`e2e/model_suite.py` holds 40 conversations with a real model, on the site's key. It checks the
+`e2e/model_suite.py` holds 42 conversations with a real model, on the site's key. It checks the
 facts in each answer, and `--report result.md` saves the answers to read. Run it after every change
 to the agents' instructions, and before you change `MODEL_NAME`.
 
@@ -207,6 +238,11 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 | `web/*/site-actions.js` | The functions that agents can call |
 | `web/*/site.js`, `web/shared/assistant.js` | Start the assistant and ask the visitor |
 | `web/care/js/page.js` | The page object. Buttons and agents use the same methods |
+| `web/care/js/network/` | The care network: records, demo data, matching and HQ's figures |
+| `web/care/js/care-visit.js`, `care-views.js` | The Book tab |
+| `web/care/js/partner.js`, `hq.js`, `panel.js` | The provider's and the HQ's panels |
+| `web/care/js/location.js` | The live location |
+| `web/shared/sheet.js` | The pop-up that all panels use |
 | `web/care/js/reachability.js` | Decides which slots the patient can reach |
 | `web/care/js/safety.js` | Emergency words and private details |
 | `web/clinic/js/booking-store.js` | Bookings, in the service or in this browser |

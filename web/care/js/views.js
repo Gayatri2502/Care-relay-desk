@@ -1,6 +1,7 @@
 import { BRAND } from "../../shared/config.js";
 import { esc } from "../../shared/html.js";
 import { MINUTE, clockText, minutesText } from "../../shared/time.js";
+import { careView } from "./care-views.js";
 import { hospitalView } from "./hospital-views.js";
 import { CHECK_IN_MIN, RADIUS_M, explain, kmText, nearestNote } from "./reachability.js";
 
@@ -83,7 +84,7 @@ export const views = {
 
     if (["unknown", "not_found", "cancelled"].includes(booking.status)) {
       const [title, text] = {
-        unknown: ["Let's check your booking", `The clinic's window closed before it answered, so your time may or may not be booked. Please don't book again yet. Check with ${clinic.name} first.`],
+        unknown: ["Let's check your booking", `The clinic's page closed before it answered, so your time may or may not be booked. Please don't book again yet. Check with ${clinic.name} first.`],
         not_found: ["You don't have a booking yet", "We checked the clinic's records and nothing was booked. It is safe to choose a time again."],
         cancelled: ["This booking was cancelled", "You can choose another time whenever you are ready."],
       }[booking.status];
@@ -118,6 +119,7 @@ export const views = {
     </div>`;
   },
 
+  care: (page) => careView(page.care),
   hospitals: (page) => hospitalView(page.hospitals),
 };
 
@@ -144,7 +146,7 @@ const directory = (page) => `
     <p class="lead">We haven't asked them for open times, so we can't say who can see you by ${clockText(page.deadline)}.</p>
     <ul class="rows">${directoryRows(page).map((item) => `<li class="card"><h3>${esc(item.name)}, ${esc(item.place)}</h3><p class="num">${esc(item.distance)}, ${esc(item.drive)}</p></li>`).join("")}</ul>
     <div class="actions">${doButton("Ask for open times", "allowClinics", { kind: "button primary" })}
-      <a class="button" href="${esc(page.clinicsUrl)}" target="_blank" rel="noopener">Visit the clinics' website</a></div>
+      ${doButton("Visit the clinics' website", "visitClinics")}</div>
     <p class="small">List updated at ${clockText(Date.parse(page.data.updated_at))}.</p>
   </div>`;
 
@@ -163,6 +165,6 @@ const offline = (page) => `
     <h1 tabindex="-1">The clinics aren't answering</h1>
     <p class="lead">We can't see their open times right now. Nothing has been booked.</p>
     <div class="actions">${doButton("Try again", "loadSlots", { kind: "button primary" })}
-      <a class="button" href="${esc(page.clinicsUrl)}" target="_blank" rel="noopener">Visit the clinics' website</a></div>
+      ${doButton("Visit the clinics' website", "visitClinics")}</div>
     ${coordinator(page, false)}
   </div>`;

@@ -30,6 +30,11 @@ export function privateDetail(text, page) {
     [page.demoCode, "the demo code"],
     ...page.data.areas.map((area) => [area.name.split(" ")[0], "where the patient is"]),
   ];
+  // The Book tab: the chosen patient, their phone, and the PIN code they start from.
+  const { patient: chosen, place } = page.care ?? {};
+  for (const word of (chosen?.name ?? "").split(" ")) if (word.length > 2) words.push([word, "the patient's name"]);
+  if (chosen?.phone) words.push([chosen.phone, "a phone number"]);
+  if (place?.source === "pin") words.push([place.label.slice(-6), "where the patient is"]);
   const lower = text.toLowerCase();
   return words.find(([word]) => lower.includes(word.toLowerCase()))?.[1] ?? null;
 }

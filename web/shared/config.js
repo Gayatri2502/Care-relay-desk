@@ -14,7 +14,5 @@ export const SITES = {
 // The booking service (service/). Empty: bookings stay in this browser.
 export const BOOKING_API = "";
 
-// "window": the clinic's pages open in their own window, on the clinic's own site.
-// "frame": they open inside the page. scripts/build.mjs uses it for the one-address
-// preview only, where pop-up windows are blocked. That preview has no assistant.
-export const CLINIC_OPENS_IN = "window";
+// True only in the one-address preview that scripts/build.mjs makes. It has no assistant.
+export const PREVIEW = false;

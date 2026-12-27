@@ -14,7 +14,12 @@ const $ = (selector) => document.querySelector(selector);
 const channel = new BroadcastChannel("hospital-desk");
 let last = "";
 
-async function call(action, body) {
+// One question at a time. Without a database the requests live in a cookie, and a slow old
+// answer must not write over a newer one.
+let before = Promise.resolve();
+const call = (action, body) => (before = before.then(() => send(action, body)));
+
+async function send(action, body) {
   $("#desk-problem").hidden = true;
   try {
     const answer = await fetch(`/api/patient?do=${action}`, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -50,6 +55,8 @@ document.addEventListener("submit", async (event) => {
   channel.postMessage("answered");
   $("h1").focus();
 });
+// In a pop-up of the main page, Escape closes it from in here too.
+document.addEventListener("keydown", (event) => { if (event.key === "Escape") window.frameElement?.closest("dialog")?.close(); });
 const look = () => { if (document.visibilityState === "visible") call("desk"); };
 addEventListener("focus", look);
 setInterval(look, 15_000);

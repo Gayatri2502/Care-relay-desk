@@ -5,7 +5,7 @@
       "name": "care20",
       "front_man": "care_guide",
       "hocon": "./care20.network.json",
-      "description": "I suggest which type of doctor to see and hospitals near you, find a clinic you can reach before the doctor's deadline, and help you ask for a visit.",
+      "description": "I find who can see you soonest and ask them for a visit, list hospitals near you, and find a clinic you can reach before the doctor's deadline.",
       "tags": [
         "agentified-website",
         "health",
@@ -13,8 +13,11 @@
         "demo"
       ],
       "sample_queries": [
+        "Who can see my child soonest?",
+        "Ask the soonest one for a visit.",
         "Which clinic can see me before the doctor's deadline?",
-        "My knee has hurt for a week. Which doctor should I see?",
+        "My knee has hurt for a week. Who can see me first?",
+        "Which hospitals near me have an eye doctor?",
         "Ask that hospital for a visit tomorrow morning.",
         "Why can't I go to the nearest clinic?",
         "What if I leave 10 minutes later?",
@@ -81,6 +84,8 @@
     "bridge": "./bridge/action-bridge.html",
     "agentTools": [
       "get_visit_state",
+      "find_care",
+      "book_care",
       "find_slots",
       "find_hospitals",
       "find_doctor",

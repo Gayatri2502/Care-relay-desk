@@ -6,6 +6,7 @@
 // and the demo code, so none of them reaches the AI provider.
 import { MINUTE, clockText } from "../shared/time.js";
 import { session } from "./js/current.js";
+import { KINDS } from "./js/network/seed.js";
 import { explain, nearestNote, rankOffers } from "./js/reachability.js";
 import { DEPARTMENTS, departmentName } from "../shared/departments.js";
 import { whyListed } from "./js/india.js";
@@ -19,9 +20,9 @@ const bookingFacts = (page) => {
   const { clinicId, slotStart, status, reference } = page.booking;
   const clinic = page.clinicFrom(clinicId);
   const meaning = {
-    reported: "The clinic's window reported this booking.",
+    reported: "The clinic's page reported this booking.",
     verified: "The clinic's own records confirm this booking.",
-    unknown: "The clinic's window closed before it answered. It may or may not be booked. Do not book again. The visitor should press \"Check with the clinic\" on the page.",
+    unknown: "The clinic's page closed before it answered. It may or may not be booked. Do not book again. The visitor should press \"Check with the clinic\" on the page.",
     not_found: "The clinic has no booking. The visitor can press \"Start again\" on the page.",
     cancelled: "The clinic's records show that it was cancelled.",
   }[status];
@@ -29,6 +30,11 @@ const bookingFacts = (page) => {
     clinic: clinic.name, place: clinic.place, slot_time: clockText(slotStart), status, meaning,
     ...(reference && { reference, leave_home_by: clockText(page.leaveBy(slotStart, clinic)) }),
   };
+};
+
+const VISIT = {
+  requested: "waiting for the provider, not booked yet", accepted: "booked: the provider said yes", declined: "the provider said no", expired: "the provider did not answer in time",
+  cancelled: "cancelled", arrived: "the patient is there", completed: "finished", missed: "missed",
 };
 
 export function visitState(page) {
@@ -39,6 +45,8 @@ export function visitState(page) {
     service_code: page.data.instruction.service_code,
     clinics_site_contact: page.clinicAccess,
     booking: bookingFacts(page),
+    // What this visitor asked providers on the Book tab for. No name, place or type of care.
+    visits: page.care.visits.slice(0, 5).map((item) => ({ provider: page.care.network.provider(item.providerId)?.name ?? "A provider", time: page.care.when(item.slotStart), status: VISIT[item.status] })),
     callback_requested: Boolean(page.callback),
     coordinator: `${page.data.coordinator.name}, care coordinator`,
     clinics_link: page.link.home,
@@ -140,7 +148,7 @@ export function checkProposal(page, { offer_id: slotId, version, visitor_asked_f
   return page.checkOffer(slotId, version);
 }
 
-/** Opens the clinic's booking window and waits for what the clinic says. */
+/** Opens the clinic's booking page and waits for what the clinic says. */
 export async function bookSlot(page, args) {
   const { offer_id: slotId, version } = args;
   const check = checkProposal(page, args);
@@ -156,8 +164,70 @@ export async function bookSlot(page, args) {
     reason: {
       taken: "The clinic says that slot is taken. Nothing was booked. Find the slots again.",
       expired: "The clinic's 90-second hold ended. Nothing was booked.",
-      cancelled: "The visitor closed the clinic's window or pressed Cancel. Nothing was booked.",
+      cancelled: "The visitor closed the clinic's page or pressed Cancel. Nothing was booked.",
     }[outcome] ?? "Nothing was booked.",
+  };
+}
+
+/**
+ * Who can see the visitor soonest, by the same rules as the Book tab (js/network/matching.js).
+ * The model gets drive times only: never where the visitor is, and never a name.
+ */
+export function findCare(page, { department }) {
+  const { care } = page;
+  if (care.farAway) return { ok: false, reason: "The demo's providers are far from the place on the page. The visitor can press \"Find the soonest visit\" on the Book tab and move them to their own area." };
+  const child = care.patient && care.patient.age < 16 && department !== "child";
+  if (care.service !== department) care.chooseService(department);
+  const { matches } = care.search(department);
+  // Only these times can be asked for, so the visitor confirms exactly what the answer said.
+  care.offered = new Map(matches.slice(0, 4).map((item) => [item.provider.id, { slotStart: item.slotStart, service: department }]));
+  if (page.step === "care" && !care.sheet) care.find();
+  const [first] = matches;
+  return {
+    ok: true,
+    type_of_doctor: departmentName(department),
+    ...(child && { child: "The patient is a child. Call this again with department child, unless the visitor asks for someone else." }),
+    say_this: first
+      ? `${first.provider.name} can see you soonest: the visit is at ${care.when(first.slotStart)}, and you would be seen at about ${care.when(first.seenAt)}. ${care.whyFirst(matches)}`
+      : `Nobody within ${care.radiusKm} km has a time for this in the next 36 hours that you can reach.`,
+    providers: matches.slice(0, 4).map((item) => ({
+      provider_id: item.provider.id, name: item.provider.name, type: KINDS[item.provider.kind], visit_time: care.when(item.slotStart), seen_at_about: care.when(item.seenAt),
+      about_drive_minutes: item.travelMin, usual_delay_minutes: item.delayMin, fee_inr: item.provider.fee, ...(item.penalty.minutes && { placed_lower_because: `It ${item.penalty.why}.` }),
+    })),
+    patient_chosen: Boolean(care.patient),
+    advice: "This is not a diagnosis. If the patient is in danger or gets worse, call 112.",
+    demo: "These providers are invented. Say so only if the visitor asks or seems to rely on it for care.",
+    version: care.version,
+  };
+}
+
+/** Checks a proposed visit before the visitor is asked. */
+export function checkCare(page, { provider_id: id, version }) {
+  const { care } = page;
+  const offer = care.offered?.get(id);
+  if (!offer) return { ok: false, reason: "Nothing was sent. That provider_id is not in the last list. Call website_find_care again and use an id from it." };
+  // The visitor's own words count more than what the agent says about them.
+  const said = (page.lastMessage ?? "").toLowerCase();
+  const named = [...care.offered.keys()].map((key) => care.network.provider(key)).filter((item) => item && said.includes(item.name.toLowerCase()));
+  if (named.length === 1 && named[0].id !== id) return { ok: false, reason: `Nothing was sent. The visitor asked for ${named[0].name}, and this is another provider.` };
+  if (!care.patient) return { ok: false, reason: "Nothing was sent. The page does not know who the visit is for. Ask the visitor to press \"Choose or register\" on the Book tab, and then ask again." };
+  if (version !== care.version) return { ok: false, reason: "Nothing was sent. Something changed after that answer. Call website_find_care again." };
+  const item = care.search(offer.service).matches.find((one) => one.provider.id === id);
+  if (!item) return { ok: false, reason: "Nothing was sent. This provider cannot see the visitor any more. Call website_find_care again." };
+  return { ok: true, item, ...offer };
+}
+
+/** Asks the provider for the visit, after the visitor's yes. */
+export async function bookCare(page, args) {
+  const check = checkCare(page, args);
+  if (!check.ok) return check;
+  const { care } = page;
+  const sent = await care.request({ providerId: args.provider_id, slotStart: check.slotStart, service: check.service });
+  if (!sent.ok) return { ok: false, reason: sent.reason };
+  page.showCare();
+  return {
+    ok: true, status: VISIT.requested, provider: check.item.provider.name, visit_time: care.when(check.slotStart), answer_by: care.when(sent.booking.answerBy),
+    meaning: "The request was sent. It is NOT booked until the provider says yes. The page shows the answer under Your visits.",
   };
 }
 
@@ -219,7 +289,7 @@ export async function requestVisit(page, args) {
   };
 }
 
-/** The seven actions, for one page object. Tests pass their own. */
+/** The actions, for one page object. Tests pass their own. */
 export function careActions(page) {
   return [
     {
@@ -228,6 +298,33 @@ export function careActions(page) {
       description: "Read this visit: the demo time, the doctor's deadline, whether the visitor lets this page contact the clinics' site, and the booking with its status. Call it before you answer about the time, the deadline or a booking, and again in each turn that needs it. It has no slots.",
       inputSchema: NOTHING,
       execute: () => visitState(page),
+    },
+    {
+      name: "find_care",
+      effect: "read",
+      description: "For a visitor who says what is wrong, asks for a type of doctor or wants to be seen soon: ranks the providers on the Book tab by when they can see this visitor. The site works it out from drive times, free times and usual delays, so never work it out yourself. You choose the department from the visitor's words. It already knows where the visitor starts. Returns provider_id and the version for website_book_care. It shows the same answer on the page and books nothing.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["department"],
+        properties: { department: { type: "string", enum: DEPARTMENTS.map((item) => item.id), description: DEPARTMENTS.map((item) => `${item.id}: ${item.treats}`).join("; ") } },
+      },
+      execute: (args) => findCare(page, args),
+    },
+    {
+      name: "book_care",
+      effect: "irreversible",
+      description: "Ask one provider for the visit_time in the last website_find_care result, only when the visitor asks for it. First call website_find_care in this turn. The browser asks the visitor first. The result is a request that waits for the provider, never a booking.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["provider_id", "version"],
+        properties: {
+          provider_id: { type: "string", minLength: 1, maxLength: 24, description: "provider_id from website_find_care." },
+          version: { type: "integer", minimum: 0, description: "version from the same website_find_care result." },
+        },
+      },
+      execute: (args) => bookCare(page, args),
     },
     {
       name: "find_slots",
@@ -259,7 +356,7 @@ export function careActions(page) {
     {
       name: "find_doctor",
       effect: "read",
-      description: "For a visitor who says what is wrong or asks for a type of doctor: lists hospitals near the signed-in patient that may have that type of doctor. You choose the department from the visitor's words. Uses the patient's PIN code by itself. Returns hospital_id for website_request_visit. Changes nothing.",
+      description: "Only for a visitor who asks about hospitals: lists hospitals near the signed-in patient, from the map, that may have a type of doctor. You choose the department from the visitor's words. Uses the patient's PIN code by itself. Returns hospital_id for website_request_visit. Changes nothing.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -292,7 +389,7 @@ export function careActions(page) {
     {
       name: "book_slot",
       effect: "irreversible",
-      description: "Book one reachable offer, only when the visitor asks. First call website_find_slots in this turn and wait for its result. Use an offer_id with reachable true and the version from that result. The browser asks the visitor, then the clinic's own window opens, holds the slot for 90 seconds and asks for a name there, so never ask for one yourself. Returns the clinic's reference only when the clinic has confirmed.",
+      description: "Book one reachable offer, only when the visitor asks. First call website_find_slots in this turn and wait for its result. Use an offer_id with reachable true and the version from that result. The browser asks the visitor, then the clinic's own page opens in a pop-up, holds the slot for 90 seconds and asks for a name there, so never ask for one yourself. Returns the clinic's reference only when the clinic has confirmed.",
       inputSchema: {
         type: "object",
         additionalProperties: false,

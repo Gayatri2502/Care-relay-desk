@@ -14,9 +14,9 @@ function copySite(site, folder) {
   cpSync(from(site), folder, { recursive: true });
   cpSync(from("shared"), join(folder, "shared"), { recursive: true });
   // Here, shared/ sits inside the site, one level nearer than in the source.
-  for (const name of readdirSync(join(folder, "js"))) {
+  for (const name of readdirSync(join(folder, "js"), { recursive: true })) {
     const file = join(folder, "js", name);
-    if (extname(name) === ".js") writeFileSync(file, readFileSync(file, "utf8").replaceAll('"../../shared/', '"../shared/'));
+    if (extname(name) === ".js") writeFileSync(file, readFileSync(file, "utf8").replace(/"((?:\.\.\/)+)\.\.\/shared\//g, '"$1shared/'));
   }
 }
 
@@ -71,7 +71,7 @@ for (const site of ["care", "clinic"]) {
 copySite("care", to("preview"));
 copySite("clinic", to("preview", "clinic"));
 for (const config of [to("preview", "shared", "config.js"), to("preview", "clinic", "shared", "config.js")]) {
-  replaceOnce(config, 'CLINIC_OPENS_IN = "window"', 'CLINIC_OPENS_IN = "frame"');
+  replaceOnce(config, "PREVIEW = false", "PREVIEW = true");
   replaceOnce(config, /export const SITES = \{[\s\S]*?\n\};/, 'export const SITES = { care: "./", clinic: "clinic/" };');
 }
 if (!existsSync(to("care", ".well-known"))) throw new Error("The agent files are missing. Run: npm run agents");

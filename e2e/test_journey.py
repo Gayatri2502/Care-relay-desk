@@ -1,10 +1,10 @@
-"""The page itself: the journey, the clinic's window, lost replies and the real map."""
+"""The page itself: the journey, the clinic's pop-up, lost replies and the real map."""
 
 import re
 
 from playwright.sync_api import expect
 
-from conftest import CARE, CLINIC, SERVICE
+from conftest import CARE, CLINIC, CLINICS, SERVICE, inside, reach
 
 
 def compare(visitor):
@@ -16,26 +16,26 @@ def compare(visitor):
 
 def open_booking(visitor):
     page = compare(visitor)
-    with page.expect_popup() as popup:
-        page.click("text=Book 10:35 at Clinic B")
-    window = popup.value
+    page.click("text=Book 10:35 at Clinic B")
+    window = inside(page)
     expect(window.locator("h1")).to_have_text("Confirm 10:35")
+    reach(page, window.locator("text=Confirm booking"))
     return page, window
 
 
 def test_the_whole_journey_books_in_the_database(visitor, db):
     page, window = open_booking(visitor)
     assert db.execute("SELECT status FROM bookings").fetchall() == [("held",)]
-    window.fill("#name", "Test Visitor")
-    window.click("text=Confirm booking")
+    window.locator("#name").fill("Test Visitor")
+    window.locator("text=Confirm booking").click()
     expect(window.locator("h1")).to_have_text("Booked for 10:35")
     reference = window.locator(".reference").text_content()
-    window.click("text=Go back")
+    window.locator("text=Go back").click()
     expect(page.locator("#view h1")).to_have_text("You're booked at Clinic B")
     expect(page.locator("#view")).to_contain_text(reference)
     assert db.execute("SELECT status, reference FROM bookings").fetchall() == [("confirmed", reference)]
-    with page.expect_popup():
-        page.click("text=Check with the clinic")
+    page.click("text=Check with the clinic")
+    inside(page).locator("text=Go back").click()
     expect(page.locator("#view")).to_contain_text("the clinic has your booking")
     sent = " ".join(r.url + (r.post_data or "") for r in visitor.to(CLINIC) + visitor.to(SERVICE))
     assert "Asha" not in sent and "Satara" not in sent and "Test" not in sent.replace("Test%20", "Test")
@@ -53,9 +53,9 @@ def test_nothing_reaches_the_clinics_before_the_visitor_agrees(visitor):
 def test_a_reply_lost_after_the_booking_is_found_again(visitor, db):
     page, window = open_booking(visitor)
     # The service books the slot, but its answer never reaches the window.
-    window.route(f"{SERVICE}/bookings", lambda route: (route.fetch(), route.abort()))
-    window.fill("#name", "Test Visitor")
-    window.click("text=Confirm booking")
+    page.route(f"{SERVICE}/bookings", lambda route: (route.fetch(), route.abort()))
+    window.locator("#name").fill("Test Visitor")
+    window.locator("text=Confirm booking").click()
     expect(window.locator("h1")).to_have_text("Booked for 10:35")
     assert db.execute("SELECT count(*) FROM bookings WHERE status = 'confirmed'").fetchone() == (1,)
     expect(page.locator("#view h1")).to_have_text("You're booked at Clinic B")
@@ -63,21 +63,22 @@ def test_a_reply_lost_after_the_booking_is_found_again(visitor, db):
 
 def test_a_service_that_stops_gives_unknown_and_no_second_booking(visitor, db):
     page, window = open_booking(visitor)
-    window.route(re.compile(re.escape(SERVICE)), lambda route: route.abort())
-    window.fill("#name", "Test Visitor")
-    window.click("text=Confirm booking")
+    page.route(re.compile(re.escape(SERVICE)), lambda route: route.abort())
+    window.locator("#name").fill("Test Visitor")
+    window.locator("text=Confirm booking").click()
     expect(window.locator("h1")).to_have_text("We don't know yet")
-    window.close()
+    page.click(".clinic-frame >> text=Close")
+    page.unroute(re.compile(re.escape(SERVICE)))
     expect(page.locator("#view h1")).to_have_text("Let's check your booking")
     expect(page.locator("#view")).to_contain_text("Please don't book again")
-    with page.expect_popup():
-        page.click("text=Check with the clinic")
+    page.click("text=Check with the clinic")
+    inside(page).locator("text=Go back").click()
     expect(page.locator("#view h1")).to_have_text("You don't have a booking yet")
 
 
-def test_closing_the_window_frees_the_slot_at_once(visitor, db):
+def test_closing_the_pop_up_frees_the_slot_at_once(visitor, db):
     page, window = open_booking(visitor)
-    window.close(run_before_unload=False)
+    page.keyboard.press("Escape")
     expect(page.locator("#view .notice")).to_contain_text("Nothing was booked")
     page.wait_for_timeout(500)
     assert db.execute("SELECT status FROM bookings").fetchall() == [("cancelled",)]
@@ -113,10 +114,9 @@ def test_both_sites_show_the_same_time_and_now_puts_it_back(visitor):
     page = compare(visitor)
     page.click("text=In 5 min")
     expect(page.locator("#leave-5")).to_have_attribute("aria-pressed", "true")
-    with page.expect_popup() as popup:
-        page.click("text=Book 10:35 at Clinic B")
-    expect(popup.value.locator("[data-demo-time]")).to_have_text("10:15")
-    popup.value.close()
+    page.click("text=Book 10:35 at Clinic B")
+    expect(inside(page).locator("[data-demo-time]")).to_have_text("10:15")
+    page.keyboard.press("Escape")
     page.click("text=In 20 min")
     expect(page.locator("#view h1")).to_have_text("No clinic can see you before 11:00")
     page.click("#leave-0")
@@ -137,7 +137,7 @@ def test_a_patient_never_sees_a_key_or_a_technical_control(visitor):
 def test_with_no_key_on_the_server_the_page_works_without_an_assistant(visitor):
     page = visitor.page
     page.route("**/api/models", lambda route: route.fulfill(status=503, body="off"))
-    page.goto(CARE)
+    page.goto(CLINICS)
     page.click("text=Find my clinic")
     expect(page.locator("#view h1")).to_have_text("Clinic B can see you at 10:35")
     page.wait_for_timeout(1000)
@@ -170,7 +170,7 @@ def test_the_map_credit_stays_in_view_on_both_maps(visitor):
 def test_the_journey_works_by_keyboard_on_a_small_phone(chrome, db):
     context = chrome.new_context(viewport={"width": 360, "height": 640})
     page = context.new_page()
-    page.goto(CARE)
+    page.goto(CLINICS)
     page.wait_for_selector("text=Find my clinic")
     for name in ("Find my clinic", "Book 10:35 at Clinic B"):
         button = page.get_by_role("button", name=name)
@@ -182,8 +182,8 @@ def test_the_journey_works_by_keyboard_on_a_small_phone(chrome, db):
         else:
             raise AssertionError(f"Tab never reaches {name}")
         if name.startswith("Book"):
-            with page.expect_popup():
-                page.keyboard.press("Enter")
+            page.keyboard.press("Enter")
+            expect(inside(page).locator("h1")).to_have_text("Confirm 10:35")
         else:
             page.keyboard.press("Enter")
     assert page.evaluate("document.documentElement.scrollWidth") <= 360

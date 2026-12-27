@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
-from conftest import CARE, PLAIN, ScriptedModel
+from conftest import CARE, CLINICS, PLAIN, ScriptedModel, inside
 
 ASHA = "00-2026-0107-9199"
 PATIENTS = [("Asha Patil", ASHA, "415001", "Maharashtra"), ("Rohan Deshmukh", "00-2026-0215-8380", "411001", "Maharashtra"), ("Fatima Shaikh", "00-2026-0323-7571", "400001", "Maharashtra"),
@@ -127,15 +127,15 @@ def test_from_sign_in_to_the_hospitals_answer(visitor, site):
     page.click("text=Your visits (1)")
     expect(page.locator("[data-visit]")).to_contain_text("Waiting for the hospital")
 
-    with page.expect_popup() as popup:
-        page.click("text=Open the hospital desk")
-    desk = popup.value
+    page.click("text=Open the hospital desk")
+    desk = inside(page)
     expect(desk.locator("[data-visit]")).to_contain_text("Asha Patil")
     expect(desk.locator("[data-visit]")).to_contain_text("Knee pain for a week")
-    desk.select_option("select", "10:30")
+    desk.locator("select").select_option("10:30")
     desk.get_by_role("button", name="Accept").click()
     expect(desk.locator("[data-visit]")).to_contain_text("Accepted for 10:30")
     expect(page.locator("[data-visit]")).to_contain_text("Booked at 10:30")  # Without a reload.
+    page.keyboard.press("Escape")
     page.click("text=Cancel this visit")
     expect(page.locator("[data-visit]")).to_contain_text("You withdrew this")
 
@@ -224,7 +224,7 @@ def test_an_urgent_note_shows_112_and_sends_nothing(visitor):
 
 def test_a_lost_connection_is_explained_and_can_be_tried_again(visitor):
     page = visitor.page
-    page.goto(CARE)
+    page.goto(CLINICS)
     title(page, "Hello, Asha")
     visitor.context.set_offline(True)
     page.click("#tab-hospitals")

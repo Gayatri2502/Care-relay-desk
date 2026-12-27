@@ -1,10 +1,11 @@
 import { availabilityProblems } from "../../shared/check-schema.js";
-import { CLINIC_OPENS_IN, SITES } from "../../shared/config.js";
+import { PREVIEW, SITES } from "../../shared/config.js";
 import { firstAnswer } from "./first-answer.js";
+import { frameSheet } from "./frame-sheet.js";
 
 const base = new URL(SITES.clinic, document.baseURI);
 // A page inside a sandboxed preview has the origin "null", which cannot be a target.
-const sameOrigin = CLINIC_OPENS_IN === "frame";
+const sameOrigin = PREVIEW;
 
 /** Our own copy of the format, so a clinic cannot change the rules that check its file. */
 let schema = null;
@@ -46,16 +47,16 @@ export const clinicLink = {
    * Opens one of the clinic's own pages and reports what it says.
    *
    * onMessage gets the clinic's messages. onClose runs once, when the visitor leaves.
-   * Returns false when the browser blocked the window.
+   * Returns false when one of them is open already.
    */
   open(page, params, { onMessage, onClose }) {
     const url = new URL(page, base);
     url.search = new URLSearchParams(params);
-    const surface = sameOrigin ? openFrame(url) : openWindow(url);
+    const surface = openFrame(url);
     if (!surface) return false;
 
     const listen = (event) => {
-      // Trust a message only from the window we opened, on the clinic's exact origin.
+      // Trust a message only from the frame we opened, on the clinic's exact origin.
       if (event.source !== surface.target()) return;
       if (!sameOrigin && event.origin !== base.origin) return;
       if (event.data?.from !== "clinic") return;
@@ -71,35 +72,8 @@ export const clinicLink = {
   },
 };
 
-function openWindow(url) {
-  const left = Math.max(0, screenX + (outerWidth - 480) / 2);
-  const top = Math.max(0, screenY + (outerHeight - 760) / 2);
-  const popup = open(url, "clinic", `popup,width=480,height=760,left=${left},top=${top}`);
-  if (!popup) return null;
-  const closed = new Promise((resolve) => {
-    const timer = setInterval(() => {
-      if (popup.closed) { clearInterval(timer); resolve(); }
-    }, 300);
-  });
-  return { target: () => popup, close: () => popup.close(), closed };
-}
-
+/** The clinic's own page, in a pop-up inside this page. Its address keeps it apart from ours. */
 function openFrame(url) {
-  const dialog = document.createElement("dialog");
-  dialog.className = "clinic-frame";
-  dialog.setAttribute("aria-label", "The clinic's own page");
-  const frame = document.createElement("iframe");
-  frame.src = url;
-  frame.title = "The clinic's own page";
-  dialog.append(frame);
-  document.body.append(dialog);
-  dialog.showModal();
-  const closed = new Promise((resolve) => {
-    dialog.addEventListener("close", () => {
-      resolve();
-      // Removed after the last message has been read.
-      setTimeout(() => dialog.remove(), 300);
-    });
-  });
-  return { target: () => frame.contentWindow, close: () => dialog.close(), closed };
+  if (document.querySelector("dialog.clinic-frame[open]")) return null;
+  return frameSheet(url, "The clinic's own page");
 }

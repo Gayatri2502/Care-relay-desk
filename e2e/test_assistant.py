@@ -6,7 +6,7 @@ import re
 import pytest
 from playwright.sync_api import expect
 
-from conftest import CARE, CLINIC, SERVICE, ScriptedModel
+from conftest import CARE, CLINIC, SERVICE, ScriptedModel, inside
 
 SLOTS = ("website_find_slots", {"service_code": "urgent_exam"})
 ASK_CLINICS = ("clinic_slots", {"request": "Which urgent_exam slots are open, and what does each clinic charge?"})
@@ -81,11 +81,10 @@ def test_the_agent_books_only_after_two_confirmations(visitor, db):
     expect(dialog).to_contain_text("Clinic B, North of Satara")
     expect(dialog).to_contain_text("10:18")
     assert db.execute("SELECT count(*) FROM bookings").fetchone() == (0,)
-    with visitor.page.expect_popup() as popup:
-        dialog.get_by_role("button", name="Yes, open the booking").click()
-    window = popup.value
-    window.fill("#name", "Test Visitor")
-    window.click("text=Confirm booking")
+    dialog.get_by_role("button", name="Yes, open the booking").click()
+    window = inside(visitor.page)
+    window.locator("#name").fill("Test Visitor")
+    window.locator("text=Confirm booking").click()
     reference = window.locator(".reference").text_content()
     expect(visitor.replies().last).to_contain_text(reference)
     assert db.execute("SELECT status, reference FROM bookings").fetchall() == [("confirmed", reference)]

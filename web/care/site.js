@@ -1,7 +1,7 @@
 // Starts the assistant on the care site. The page works without it.
-import { checkProposal, checkRequest } from "./site-actions.js";
+import { checkCare, checkProposal, checkRequest } from "./site-actions.js";
 import { Assistant } from "./shared/assistant.js";
-import { CLINIC_OPENS_IN } from "./shared/config.js";
+import { PREVIEW } from "./shared/config.js";
 import { clockText, minutesText } from "./shared/time.js";
 import { page } from "./js/session.js";
 import { dayText } from "./js/hospital-views.js";
@@ -11,12 +11,18 @@ import { holdsLongNumber, privateDetail, soundsLikeEmergency } from "./js/safety
 const isClinics = (info) => info.peerOrigin === page.link.host;
 
 const options = {
-  greeting: "Hello. Tell me what is wrong, and I can suggest which type of doctor to see and hospitals near you. I can also help you book a clinic. How can I help?",
+  greeting: "Hello. Tell me what is wrong, and I will look for who can see you soonest. I can also ask them for a visit, or list hospitals near you. How can I help?",
 
   dialogs: {
+    book_care: {
+      title: "Ask for this visit?",
+      sentence: "They see your name, age and language, but not where you are. The visit is booked only when they say yes. This is a demo, so no real provider gets it.",
+      confirm: "Yes, send the request",
+      decline: "Not now",
+    },
     book_slot: {
       title: "Shall we book this time?",
-      sentence: "The clinic's window will open and keep this time for you for 90 seconds. Nothing is booked until you confirm there.",
+      sentence: "The clinic's page will open here and keep this time for you for 90 seconds. Nothing is booked until you confirm there.",
       confirm: "Yes, open the booking",
       decline: "Not now",
     },
@@ -38,6 +44,15 @@ const options = {
     if (action === "request_callback") {
       return page.callback ? { refusal: "A callback is already requested." }
         : { Coordinator: page.data.coordinator.name, Asked: clockText(page.clock.now()) };
+    }
+    if (action === "book_care") {
+      const check = checkCare(page, args);
+      if (!check.ok) return { refusal: check.reason };
+      const { care } = page;
+      return {
+        With: check.item.provider.name, Where: check.item.provider.area, When: care.when(check.slotStart), Drive: `About ${check.item.travelMin} min`,
+        For: care.patient.name, "Type of doctor": departmentName(check.service), "Fee, paid there": `₹${check.item.provider.fee}`,
+      };
     }
     if (action === "request_visit") {
       const check = checkRequest(page, args);
@@ -90,7 +105,7 @@ const options = {
 };
 
 // The one-address preview shows the design only.
-if (CLINIC_OPENS_IN === "window") await Assistant.start(options);
+if (!PREVIEW) await Assistant.start(options);
 
 // Nothing that one patient said may stay on the screen for the next one.
-page.hospitals.onSignOut = () => document.querySelector("#ns-newchat")?.click();
+page.care.onPerson = page.hospitals.onSignOut = () => document.querySelector("#ns-newchat")?.click();
