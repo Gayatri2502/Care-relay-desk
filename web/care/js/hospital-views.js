@@ -89,7 +89,7 @@ const SCREENS = {
     </div>
     ${loose(visit)}
     <div id="hospital-rows" class="stack">${hospitalRows(visit)}</div>
-    <p class="small">Please call before you go. We don't know opening hours or free places. Names from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>, PIN code areas from DataMeet. A place may have moved or closed.</p>`,
+    <p class="small">Please call before you go. We don't know opening hours or free places. Names from <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, PIN code areas from DataMeet. A place may have moved or closed.</p>`,
 
   ask: (visit) => {
     const { chosen, draft } = visit;
@@ -119,9 +119,8 @@ const SCREENS = {
     ${who(visit)}
     ${loose(visit)}
     <ul class="rows">${items.map((item) => visitCard(visit, item)).join("") || '<li class="card">You have no visits yet.</li>'}</ul>
-    <div class="actions">${button("Find a hospital", "back", { value: "list", kind: "button primary" })}
-      <a class="button" href="desk.html" target="_blank" rel="noopener">Open the hospital desk</a></div>
-    <p class="small">This is a demo, so no hospital gets these requests. On the hospital desk you can answer them yourself. To see a doctor, please call the hospital.</p>`;
+    <div class="actions">${button("Find a hospital", "back", { value: "list", kind: "button primary" })}</div>
+    <p class="small">This is a demo, so no real hospital gets these requests. The demo's hospital desk answers them, on the provider side, with its own sign-in. To see a doctor, please call the hospital.</p>`;
   },
 };
 
@@ -156,7 +155,7 @@ export function hospitalRows(visit) {
       return `
       <li class="card" data-hospital="${esc(hospital.id)}">
         <h3>${esc(hospital.name)}</h3>
-        <p class="num">${kmText(hospital.km)} in a straight line. <a href="${osmPage(hospital.id)}" target="_blank" rel="noopener">Open map<span class="sr"> for ${esc(hospital.name)}</span></a></p>
+        <p class="num">${kmText(hospital.km)} in a straight line. <a href="${osmPage(hospital.id)}">Open map<span class="sr"> for ${esc(hospital.name)}</span></a></p>
         ${why ? `<p class="small">${esc(why)}</p>` : ""}
         <div class="actions">${button(`Ask for a visit<span class="sr"> at ${esc(hospital.name)}</span>`, "askAbout", { value: hospital.id })}${telephone(hospital.phone)}</div>
       </li>`;

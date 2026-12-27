@@ -14,7 +14,7 @@ up, free and unchanged until judging ends on 19 January 2027, 6:30 am IST.
 It is two open agentic websites on two addresses. On the care site, a guide passes the question
 to an agent that finds slots. With the visitor's permission, that agent asks the clinic site's
 own agent, whose network then runs in the visitor's browser. The care site's code, not the
-model, decides which slots can be reached. The clinic's own window holds the slot for 90 seconds
+model, decides which slots can be reached. The clinic's own page, in a pop-up, holds the slot for 90 seconds
 and confirms it.
 
 **What makes it different.** The agents can propose, but they cannot break a rule. An invented,
@@ -31,8 +31,14 @@ clinic journey needs no account, and nobody needs a key. The emergency panel is 
 **From one district to all of India.** On the Hospitals page, a patient signs in with an ID, enters
 any of 19,928 PIN codes and sees the hospitals around it, 54,180 in all. She tells the assistant what is
 wrong. It suggests a type of doctor and nearby hospitals, never a diagnosis, and asks before it
-sends a visit request. A hospital desk page accepts or declines it. ID numbers are never stored, and
+sends a visit request. A hospital desk with its own sign-in accepts or declines it. ID numbers are never stored, and
 records are encrypted.
+
+**Three panels, one network.** A patient registers, shares a live location if she wants, and sees who can
+see her soonest, with the arithmetic. A hospital, clinic or freelance doctor answers the request and keeps notes
+and follow-ups. Headquarters creates and checks every provider and sees which areas have no cover. Each panel
+has its own accounts and its own session, and the server sends it only what it may see: headquarters never gets a
+patient's name. Everything works in one tab, and the matching is fixed code that nobody can pay to change.
 
 **For others to use.** An open availability format with a JSON Schema, sample files and a small
 checker, and tests for lost replies, races for one slot and hidden instructions.
@@ -46,20 +52,33 @@ no framework, FastAPI, PostgreSQL and OpenStreetMap data.
 
 ## Test steps for a judge or a friend
 
-1. Open the care site. No key or account is needed.
+1. Open the care site and choose **Clinics** at the top. No key or account is needed.
 2. Every step works with the buttons. To see the agents, choose **For developers** at the foot of
    the page.
 3. Choose the question **Which clinic can see me in time?**
 4. A card asks: May we ask the clinics for you? Choose **Yes, ask them**.
 5. The answer is Clinic B at 10:35. Clinic A's slot starts at 10:25, but you would be ready at 10:31.
 6. Ask: **Book the earliest slot I can reach.** Choose **Yes, open the booking**.
-7. In the clinic's window, type any made-up name and choose **Confirm booking**.
+7. On the clinic's page, type any made-up name and choose **Confirm booking**.
 8. The care site shows the reference and "Leave by 10:18". Choose **Check with the clinic** to
    confirm it in the clinic's own records.
 9. Choose **Start again**, ask the first question again, and choose **No, thanks**. Nothing is sent,
    and the page shows its own list of clinics.
 
 For the Hospitals page, use any ID in `docs/test-patients.md` and follow its seven steps.
+
+For the three panels:
+
+The panels don't link to each other, so open each address yourself. Each sign-in page can fill in its demo account.
+
+1. Open `hq.html` and sign in as `hq` with `hq-demo-2027`. Choose **Providers**, then **Add a provider**. Note the
+   sign-in name and the first password, and take the provider through the checks until it is live.
+2. Open the care site. Find the soonest visit for the type of care that you gave it, and ask for it. The page asks you to
+   sign in: choose a demo patient (password `patient-demo`), or register.
+3. Open `partner.html`. Sign in with the provider's first password, choose a new one, and accept the request.
+4. Go back to the care site: the visit is booked. Headquarters shows it under Bookings and History, without the name.
+
+Use one browser for all three. Its records are private to it.
 
 ## Video, under two minutes
 
@@ -70,7 +89,7 @@ You must speak yourself and show the running site. Use no music and no logos.
 | 0–15 s | The 112 button, then the greeting with 11:00 | Emergencies skip everything. For the rest, the doctor sets a deadline that nobody can move |
 | 15–45 s | Ask the question, then the card, then Yes, ask them | The care agent asks before it contacts another website. Then the clinic's agent runs here, in my browser |
 | 45–65 s | The comparison: A is too late, B fits | The nearest clinic is not the answer. The site's code decides, not the model |
-| 65–90 s | Book, the 90-second window, the receipt | Two confirmations. The clinic keeps the record, and the care site gets only a reference |
+| 65–90 s | Book, the clinic's page with 90 seconds, the receipt | Two confirmations. The clinic keeps the record, and the care site gets only a reference |
 | 90–105 s | Decline on a new visit | If I say no, nothing is sent, and I still get help |
 | 105–115 s | The Hospitals page map, zoomed out | These hospitals exist. They could join by publishing one small file |
 
@@ -81,6 +100,7 @@ picture: do not mark a hospital on the map, and do not scroll the list.
 
 - [ ] Push to `development`, then run the official check on both Development addresses
 - [ ] Set `MODEL_KEY` in both Vercel projects, with a spending limit at the provider
+- [ ] Set a new `PATIENT_DATA_KEY` for Production in the care project. Without it nobody can sign in
 - [ ] Run `e2e/model_suite.py`: every conversation passes, and Clinic B five times out of five
 - [ ] A friend completes the test steps above with no help
 - [ ] Choose the project's name and a licence, then add `LICENSE`

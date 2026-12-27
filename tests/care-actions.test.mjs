@@ -130,7 +130,7 @@ test("a booking counts only when the clinic says so", async () => {
   calls.windows[0].say("confirmed", { reference: "DEMO-B1035-K7P" });
   assert.deepEqual((await result).booking, {
     clinic: "Clinic B", place: "North of Satara", slot_time: "10:35", status: "reported",
-    meaning: "The clinic's window reported this booking.", reference: "DEMO-B1035-K7P", leave_home_by: "10:18",
+    meaning: "The clinic's page reported this booking.", reference: "DEMO-B1035-K7P", leave_home_by: "10:18",
   });
   assert.match((await run("book_slot", { visitor_asked_for: "earliest", offer_id: "C-1050", version: page.version })).reason, /already a booking/);
 });
@@ -211,7 +211,7 @@ test("starting again takes back the permission", async () => {
 test("actions that cannot be undone are marked, so the browser asks first", () => {
   const { actions } = setUp();
   assert.deepEqual(Object.values(actions).map(({ name, effect }) => [name, effect]), [
-    ["get_visit_state", "read"], ["find_slots", "read"], ["find_hospitals", "read"], ["find_doctor", "read"], ["request_visit", "irreversible"], ["book_slot", "irreversible"], ["request_callback", "irreversible"],
+    ["get_visit_state", "read"], ["find_care", "read"], ["book_care", "irreversible"], ["find_slots", "read"], ["find_hospitals", "read"], ["find_doctor", "read"], ["request_visit", "irreversible"], ["book_slot", "irreversible"], ["request_callback", "irreversible"],
   ]);
 });
 

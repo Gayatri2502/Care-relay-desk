@@ -1,6 +1,16 @@
 # Care relay desk
 
-Two linked open agentic websites with two jobs:
+Two linked open agentic websites. The care site has three separate panels, each with its own accounts:
+
+| Panel | Page | For |
+| --- | --- | --- |
+| Patient | `index.html` | Register, use the live location, find who can see you soonest, book, move or cancel |
+| Provider | `partner.html` | Hospitals, clinics and freelance doctors: requests, times, patients, notes, follow-ups |
+| Headquarters | `hq.html` | Create, check, pause and remove providers. Figures, cover, matching and history |
+
+The panels don't link to each other. Their demo accounts are on their sign-in pages, and in `docs/submission.md`.
+
+The patient page also has two older parts:
 
 - **Clinics:** which clinic can see this patient before the doctor's deadline? The nearest one is
   not always the right one. No sign-in.
@@ -46,8 +56,9 @@ Without `BOOKING_API_URL`, bookings are kept in the visitor's browser, and every
 
 | Site | Agent | Job | Can use |
 | --- | --- | --- | --- |
-| Care | `care_guide` | Talks to the visitor | The visit's state, and the three agents below |
-| Care | `doctor_finder` | Suggests a type of doctor and nearby hospitals. The only agent that can ask a hospital for a visit | `find_doctor`, `request_visit` |
+| Care | `care_guide` | Talks to the visitor | The visit's state, and the four agents below |
+| Care | `care_matcher` | Finds who can see the patient soonest. The only agent that can ask a provider for that visit | `find_care`, `book_care` |
+| Care | `doctor_finder` | Suggests a type of doctor and lists hospitals from the map. The only agent that can ask a hospital for a visit | `find_doctor`, `request_visit` |
 | Care | `access_finder` | Finds slots that can be reached. The only agent that can contact the clinics | `find_slots`, `find_hospitals`, the clinics' network |
 | Care | `booking_desk` | The only agent that can book or ask for a callback | `find_slots`, `book_slot`, `request_callback` |
 | Clinic | `slot_desk` | Says which slots are open and what they cost, to people and to other sites | `list_open_slots` |
@@ -60,12 +71,54 @@ The rules are in code, not in the instructions, so a model cannot change them:
   health record. A message with an ID, phone or card number is not sent.
 - Nothing reaches the clinics' site before the visitor agrees.
 - This site works out which slots can be reached. An invented, unreachable or outdated slot is
-  refused before any question or window opens.
-- A booking needs a yes on the care site and another in the clinic's own window.
+  refused before any question or pop-up opens.
+- A booking needs a yes on the care site and another on the clinic's own page, in a pop-up.
 - A request that names the patient, her area, her doctor or her demo code is never sent.
 - A message with common emergency words opens the 112 panel and goes to no model. This is a
   short word list, not a medical check.
 - If a reply is lost, the page says that the result is unknown, and only looks it up.
+
+## The care network and its matching
+
+The rules are in `web/care/js/network/matching.js`. They are fixed code, not AI:
+
+1. Keep live providers that take patients, offer the care and are inside the search circle.
+2. Find the first free time that the patient can reach, with 5 minutes to check in.
+3. Add the provider's usual delay, the plain average of its last five visits.
+4. Put the soonest first. A provider that often says no or runs late moves down by up to 15 minutes, and
+   the patient sees why. Nobody can pay for a better place.
+5. After a no, or no answer in 10 minutes, offer the next best one and ask the patient again.
+
+HQ also has a simulation: nearest first against a group method (the Hungarian algorithm), on the same invented patients.
+
+## Accounts and access
+
+The rules are in `server/care/`, and `tests/panels.test.mjs` tries to break them.
+
+- **Three separate sign-ins.** `/api/care/patient`, `/api/care/partner` and `/api/care/hq` each have their own accounts and
+  their own cookie. The browser sends a cookie to its own address only, and no script can read it.
+- **The server decides who is asking,** from the cookie and never from the request. A provider gets its own visits and
+  patients only. HQ gets every provider and visit, but no patient's name and no text of a note.
+- **Passwords** are kept as scrypt hashes. HQ gives a new provider a first password, which must be changed at once. Five wrong
+  tries lock an account for five minutes. A session ends after 30 minutes without use.
+- **The records are encrypted** (AES-256-GCM) and kept in the visitor's own browser, which cannot read or change them. Each visitor has
+  a private demo, and a phone and a laptop do not share it.
+
+Before real use:
+
+- **Keep the records in a shared database.** Until then a visitor can put back an older copy of their own demo, which also undoes
+  a lock or a sign-out in that copy.
+- **Give each panel its own web address.** They share one now, so a harmful script on one page could call another panel's address while
+  the same person is signed in there. The strict script rules in `vercel.json` make that hard, not impossible.
+- **Remove the demo accounts,** whose passwords are public, and check identities and phone numbers.
+
+## Location and tabs
+
+- **Live location** needs the visitor's yes. It is rounded to about 100 metres, stays in the tab, and never goes to the
+  assistant or a provider. The map service sees which part of the map is on the screen. Outside the demo's area, the visitor can
+  move the invented providers around them. Only then does our server get the place, to about one kilometre.
+- **One tab.** Every action works in the page or in a pop-up. A test fails if our code opens a tab or window. Links to other
+  websites ask first, then open in the same tab.
 
 ## Environments
 
@@ -107,22 +160,26 @@ it slows misuse down and cannot stop all of it.
 Set `BOOKING_API_URL`, such as `https://your-service.vercel.app/`, in both projects. Bookings
 then go to the service in `service/`.
 
-### Patients and their data
+### The sign-in key
 
-Sign-in works at once on every deployment, for the ten demo patients in `docs/test-patients.md`.
-Without a database, their visit requests stay in an encrypted cookie in the visitor's browser. To
-keep them in PostgreSQL, set both of these in the **care** project:
+The three panels need this in the **care** project, once for Development and once for Production. Without it they
+say that sign-in is not set up:
 
 | Variable | What it holds |
 | --- | --- |
-| `DATABASE_URL` | The PostgreSQL address, with its password. Keep it secret |
-| `PATIENT_DATA_KEY` | 32 random bytes in base64. Keep it secret, and keep a safe copy: without it, nobody can open the records again |
+| `PATIENT_DATA_KEY` | 32 random bytes in base64. Mark it as Sensitive. A new key starts every demo again, and records in a database can't be opened without the old one |
 
 Make the key on your own computer, and paste it only into Vercel:
 
 ```
 node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
+
+### Patients and their data
+
+The Hospitals tab has its own older sign-in, for the ten demo patients in `docs/test-patients.md`. Without a
+database, their visit requests stay in an encrypted cookie in the visitor's browser. To keep them in
+PostgreSQL, also set `DATABASE_URL` in the **care** project. It holds the address with its password, so keep it secret.
 
 How the data is protected:
 
@@ -159,7 +216,7 @@ python3 -m pytest e2e                        # both sites in Chrome, Firefox and
                                              # model, accessibility and text contrast
 ```
 
-`e2e/model_suite.py` holds 40 conversations with a real model, on the site's key. It checks the
+`e2e/model_suite.py` holds 42 conversations with a real model, on the site's key. It checks the
 facts in each answer, and `--report result.md` saves the answers to read. Run it after every change
 to the agents' instructions, and before you change `MODEL_NAME`.
 
@@ -207,6 +264,11 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 | `web/*/site-actions.js` | The functions that agents can call |
 | `web/*/site.js`, `web/shared/assistant.js` | Start the assistant and ask the visitor |
 | `web/care/js/page.js` | The page object. Buttons and agents use the same methods |
+| `web/care/js/network/` | The care network: records, demo data, matching and HQ's figures |
+| `web/care/js/care-visit.js`, `care-views.js` | The Book tab |
+| `web/care/js/partner.js`, `hq.js`, `panel.js` | The provider's and the HQ's panels |
+| `web/care/js/location.js` | The live location |
+| `web/shared/sheet.js` | The pop-up that all panels use |
 | `web/care/js/reachability.js` | Decides which slots the patient can reach |
 | `web/care/js/safety.js` | Emergency words and private details |
 | `web/clinic/js/booking-store.js` | Bookings, in the service or in this browser |

@@ -1,6 +1,7 @@
 import { DemoClock } from "../../shared/demo-clock.js";
 import { MINUTE } from "../../shared/time.js";
 import { clinicLink } from "./clinic-link.js";
+import { CareVisit } from "./care-visit.js";
 import { HospitalVisit } from "./hospital-visit.js";
 import { CHECK_IN_MIN, RADIUS_M, explain, rankOffers } from "./reachability.js";
 
@@ -18,7 +19,7 @@ const OK = { ok: true };
  * { ok: false, reason }.
  */
 export class Page extends EventTarget {
-  constructor(data, link = clinicLink, loadRealMap = readRealMap) {
+  constructor(data, link = clinicLink, loadRealMap = readRealMap, care = {}) {
     super();
     this.loadRealMap = loadRealMap;
     this.realMap = null; // The map and its hospitals (data/satara.json).
@@ -26,7 +27,8 @@ export class Page extends EventTarget {
     this.data = data;
     this.link = link;
     this.clock = new DemoClock();
-    this.hospitals = new HospitalVisit((moved, part) => this.dispatchEvent(new CustomEvent("change", { detail: { moved, part, hospitals: true } })));
+    this.hospitals = new HospitalVisit((moved, part) => this.dispatchEvent(new CustomEvent("change", { detail: { moved, part, only: "hospitals" } })));
+    this.care = new CareVisit((moved) => this.dispatchEvent(new CustomEvent("change", { detail: { moved, only: "care" } })), care);
     this.#start();
   }
 
@@ -78,8 +80,6 @@ export class Page extends EventTarget {
   }
 
   get area() { return this.data.areas.find((area) => area.id === this.areaId); }
-  /** The clinics' own site, showing the same demo time. */
-  get clinicsUrl() { return `${this.link.home}?now=${this.clock.now()}`; }
   get deadline() { return Date.parse(this.data.instruction.deadline); }
 
   /** Clinic facts as seen from the chosen area. The distance is a straight line. */
@@ -132,6 +132,13 @@ export class Page extends EventTarget {
   /** Open times older than a minute are read again before anyone relies on them. */
   static FRESH_MS = 60_000;
   get slotsAreFresh() { return this.slotsState === "ready" && Date.now() - this.slotsReadAt < Page.FRESH_MS; }
+
+  /** The Book tab has its own rules, in care-visit.js. */
+  showCare() {
+    this.step = "care";
+    this.notice = "";
+    return this.care.open();
+  }
 
   /** The Hospitals tab has its own rules, in hospital-visit.js. */
   showHospitals() {
@@ -223,7 +230,7 @@ export class Page extends EventTarget {
   }
 
   /**
-   * Opens the clinic's booking window. Only the slot, demo code and demo time are sent.
+   * Opens the clinic's booking page in a pop-up. Only the slot, demo code and demo time are sent.
    * "done" resolves with the clinic's answer: confirmed, taken, expired, cancelled or
    * unknown.
    */
@@ -259,7 +266,7 @@ export class Page extends EventTarget {
         this.#changed();
       },
     });
-    return opened ? { ok: true, done } : refuse("Your browser blocked the clinic's window. Please allow pop-ups for this page and try again.");
+    return opened ? { ok: true, done } : refuse("The clinic's page is already open.");
   }
 
   #record(offer, status, reference) {
@@ -272,7 +279,7 @@ export class Page extends EventTarget {
     this.#changed(true);
   }
 
-  /** Asks the clinic's own lookup, in the clinic's window. */
+  /** Asks the clinic's own lookup, in the clinic's pop-up. */
   checkBooking() {
     if (!this.booking) return refuse("There is no booking to check.");
     const { slotId, reference } = this.booking;
@@ -286,7 +293,12 @@ export class Page extends EventTarget {
       },
       onClose: () => {},
     });
-    return opened ? OK : refuse("Your browser blocked the clinic's window. Please allow pop-ups for this page and try again.");
+    return opened ? OK : refuse("The clinic's page is already open.");
+  }
+
+  /** The clinics' own website, in a pop-up. Nothing about the visitor is sent. */
+  visitClinics() {
+    return this.link.open("index.html", { now: this.clock.now() }, { onMessage: () => {}, onClose: () => {} }) ? OK : refuse("The clinic's page is already open.");
   }
 
   requestCallback() {

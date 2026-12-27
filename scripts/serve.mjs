@@ -4,12 +4,14 @@
 //
 // The two host names differ on purpose. On a local address the official runtime also keeps
 // a visitor's AI key in a cookie, and one host name would send it to the other site too.
+import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chat, models } from "../server/model.js";
+import { panel } from "../server/care/panels.js";
 import { patients } from "../server/patients.js";
 import { fillAddresses, holdsAddresses } from "./addresses.mjs";
 
@@ -51,8 +53,12 @@ function fileFor(site, path) {
 }
 
 /** The functions in api/, as Vercel runs them. Set MODEL_KEY to switch the assistant on. */
+const care = Object.fromEntries(["patient", "partner", "hq"].map((role) => [`POST /api/care/${role}`, panel(role)]));
+// On this computer a new key each time is enough. Every sign-in and demo record ends with it.
+if (!process.env.PATIENT_DATA_KEY && !process.env.DATABASE_URL) process.env.PATIENT_DATA_KEY = randomBytes(32).toString("base64");
+
 async function serveApi(request, response) {
-  const handler = { "GET /api/models": models, "POST /api/chat/completions": chat, "GET /api/patient": patients, "POST /api/patient": patients }[`${request.method} ${request.url.split("?")[0]}`];
+  const handler = { "GET /api/models": models, "POST /api/chat/completions": chat, "GET /api/patient": patients, "POST /api/patient": patients, ...care }[`${request.method} ${request.url.split("?")[0]}`];
   if (!handler) return response.writeHead(404).end("Not found");
   const answer = await handler(new Request(`http://${request.headers.host}${request.url}`, {
     method: request.method, headers: request.headers,

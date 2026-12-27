@@ -183,3 +183,16 @@ svg.line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
+
+/* ---- Pop-ups with a form or a question (sheet.js) ---- */
+dialog.panel-sheet { width: min(520px, calc(100vw - 20px)); overscroll-behavior: contain; }
+dialog.panel-sheet:not([open]) { display: none; }
+.sheet-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sheet-top h2 { font-size: 23px; letter-spacing: -.022em; }
+.sheet-top h2:focus { outline: none; }
+.sheet-close { margin: -8px -8px -8px 0; }
+.picks { display: grid; gap: 8px; }
+.pick { display: grid; width: 100%; min-height: 56px; padding: 9px 16px; border: 0; border-radius: 16px; background: var(--fill); text-align: left; }
+.pick:hover { background: var(--fill-strong); }
+.times { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.times .button { padding-inline: 8px; }

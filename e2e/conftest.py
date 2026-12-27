@@ -20,8 +20,10 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).parents[1]
-CARE, CLINIC, SERVICE = "http://127.0.0.1:4183", "http://localhost:4184", "http://localhost:4185"
-PLAIN = "http://127.0.0.1:4186"
+PORT = int(os.environ.get("E2E_PORT", 4183))  # Another port and database for each run lets runs go side by side.
+CARE, CLINIC, SERVICE = f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT + 1}", f"http://localhost:{PORT + 2}"
+PLAIN = f"http://127.0.0.1:{PORT + 3}"
+CLINICS = f"{CARE}/?tab=clinics"  # The Clinics tab. Without "?tab" the page starts on Book.
 DATABASE = os.environ.get("TEST_DATABASE_URL") or pytest.exit("Set TEST_DATABASE_URL to an empty test database first.", 2)
 
 
@@ -37,19 +39,19 @@ def wait_for(url, process):
 
 @pytest.fixture(scope="session", autouse=True)
 def servers():
-    for port in (4183, 4184, 4185, 4186, 4187):
+    for port in range(PORT, PORT + 5):
         with socket.socket() as probe:
             assert probe.connect_ex(("127.0.0.1", port)), f"Port {port} is in use"
     service = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "main:app", "--port", "4185", "--log-level", "warning"], cwd=ROOT / "service",
+        [sys.executable, "-m", "uvicorn", "main:app", "--port", str(PORT + 2), "--log-level", "warning"], cwd=ROOT / "service",
         env=os.environ | {"DATABASE_URL": DATABASE, "SITE_ORIGINS": f"{CARE},{CLINIC}"})
     sites = subprocess.Popen(
         ["node", "scripts/serve.mjs"], cwd=ROOT, stdout=subprocess.DEVNULL,
-        env=os.environ | {"CARE_PORT": "4183", "CLINIC_PORT": "4184", "BOOKING_API_URL": f"{SERVICE}/", "MODEL_KEY": "e2e-site-key",
+        env=os.environ | {"CARE_PORT": str(PORT), "CLINIC_PORT": str(PORT + 1), "BOOKING_API_URL": f"{SERVICE}/", "MODEL_KEY": "e2e-site-key",
                           "DATABASE_URL": DATABASE, "PATIENT_DATA_KEY": base64.b64encode(bytes(range(32))).decode()})
     plain = subprocess.Popen(  # As on a new deployment: no database and no AI key.
         ["node", "scripts/serve.mjs"], cwd=ROOT, stdout=subprocess.DEVNULL,
-        env={k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "MODEL_KEY")} | {"CARE_PORT": "4186", "CLINIC_PORT": "4187"})
+        env={k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "MODEL_KEY")} | {"CARE_PORT": str(PORT + 3), "CLINIC_PORT": str(PORT + 4)})
     wait_for(f"{SERVICE}/health", service)
     wait_for(CARE, sites)
     wait_for(PLAIN, plain)
@@ -86,6 +88,35 @@ def context(chrome, db):
     context.close()
 
 
+def inside(page):
+    """The page in the open pop-up: the clinic's own page."""
+    return page.locator("dialog.clinic-frame[open] iframe").content_frame
+
+
+def reach(page, button):
+    """Waits until the pointer gets into a frame. In its first moments Chrome sends clicks to the page around it."""
+    for _ in range(50):
+        button.hover()
+        if inside(page).locator("button:hover").count():
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError("The pointer never reached the frame")
+
+
+DEMO = {"index": "patient-demo", "partner": "provider-demo", "hq": "hq-demo-2027"}
+
+
+def sign_in(page, panel, user, password=None, site=CARE):
+    """Opens a panel and signs in with its own form."""
+    page.goto(f"{site}/{panel}.html")
+    if panel == "index":
+        page.locator(".plan button").first.click()
+    form = page.locator("form", has=page.locator("[name=password]"))
+    form.locator("[name=user]").fill(user)
+    form.locator("[name=password]").fill(password or DEMO[panel])
+    form.locator("[type=submit]").click()
+
+
 class Visitor:
     """One care-site tab, what it asked other sites, and its problems in the console."""
 
@@ -96,7 +127,7 @@ class Visitor:
         self.page.on("console", lambda m: m.type == "error" and self.problems.append(m.text))
         self.page.on("pageerror", lambda e: self.problems.append(str(e)))
 
-    def open(self, url=CARE):
+    def open(self, url=CLINICS):
         self.page.goto(url)
         expect(self.page.locator("body")).to_have_class(re.compile("can-ask"), timeout=20_000)
         return self
@@ -111,6 +142,7 @@ class Visitor:
         return self
 
     def say(self, text):
+        expect(self.page.locator("body")).to_have_class(re.compile("can-ask"), timeout=20_000)
         if self.page.locator("#assistant-open").is_visible():
             self.page.click("#assistant-open")
         self.page.fill("#ns-input", text)
@@ -136,7 +168,7 @@ class ScriptedModel:
         self.steps = {name: list(steps) for name, steps in agents.items()}
         self.requests = []
 
-    AGENTS = {"You are the guide": "guide", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic"}
+    AGENTS = {"You are the guide": "guide", "You find the soonest visit": "matcher", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic"}
 
     def answer(self, route):
         request = route.request

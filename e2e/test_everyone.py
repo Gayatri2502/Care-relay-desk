@@ -8,7 +8,7 @@ from axe_playwright_python.sync_playwright import Axe
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-from conftest import CARE, CLINIC, ScriptedModel, Visitor
+from conftest import CARE, CLINIC, CLINICS, ScriptedModel, Visitor
 
 def hospital(page, until):
     """Walks through the Hospitals tab up to one screen."""
@@ -39,6 +39,10 @@ STATES = {
     "doctor type": lambda page: (hospital(page, "list"), page.select_option("#department", "eyes"), page.wait_for_selector("text=matches: eye doctor")),
     "ask": lambda page: hospital(page, "ask"),
     "visits": lambda page: hospital(page, "visits"),
+    "book": lambda page: page.click("#tab-book"),
+    "matches": lambda page: (page.click("#tab-book"), page.click("text=Find the soonest visit"), page.wait_for_selector("[data-provider]")),
+    "register": lambda page: (page.click("#tab-book"), page.click(".plan button"), page.click("dialog >> text=Register"), page.click("dialog button[type=submit]"), page.wait_for_selector("#sheet-problem")),
+    "place": lambda page: (page.click("#tab-book"), page.click(".plan button >> nth=1"), page.wait_for_selector("dialog[open]")),
     "112": lambda page: page.click("text=Get help"),
     "assistant": lambda page: page.click("#assistant-open"),
 }
@@ -81,19 +85,8 @@ def luminance(rgb):
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_no_accessibility_rule_is_broken_on_the_hospital_desk(chrome, db, scheme):
-    context = chrome.new_context(color_scheme=scheme, bypass_csp=True, reduced_motion="reduce", contrast="more")
-    page = Visitor(context).open().page
-    hospital(page, "visits")
-    page.goto(CARE + "/desk.html")
-    page.wait_for_selector("[data-visit]")
-    assert problems(page) == []
-    context.close()
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("state", ["home", "answer", "sign in", "pin code", "hospitals", "ask", "visits", "assistant"])
+@pytest.mark.parametrize("state", ["home", "book", "matches", "answer", "sign in", "pin code", "hospitals", "ask", "visits", "assistant"])
 def test_text_on_glass_is_readable_over_the_map(chrome, db, scheme, width, state):
     """Hides the text, then compares its colour with the worst pixel behind it."""
     context = chrome.new_context(viewport={"width": width, "height": 860}, color_scheme=scheme, reduced_motion="reduce")
@@ -117,6 +110,7 @@ def test_text_on_glass_is_readable_over_the_map(chrome, db, scheme, width, state
     })""")
     assert len(found) >= 4
     page.add_style_tag(content="* { color: transparent !important; caret-color: transparent !important }")
+    page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 150))))")  # The hidden text is off the screen now.
     shot = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
     worst = []
     for item in found:
@@ -144,17 +138,16 @@ with sync_playwright() as p:
     page = browser.new_page(viewport={{"width": 1280, "height": 860}})
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
-    page.goto("{CARE}")
+    page.goto("{CLINICS}")
     expect(page.locator("body")).to_have_class(re.compile("can-ask"), timeout=20000)
     page.click("text=Find my clinic")
     expect(page.locator("#view h1")).to_have_text("Clinic B can see you at 10:35")
-    with page.expect_popup() as popup:
-        page.click("text=Book 10:35 at Clinic B")
-    window = popup.value
-    window.fill("#name", "Test Visitor")
-    window.click("text=Confirm booking")
+    page.click("text=Book 10:35 at Clinic B")
+    window = page.locator("dialog.clinic-frame iframe").content_frame
+    window.locator("#name").fill("Test Visitor")
+    window.locator("text=Confirm booking").click()
     reference = window.locator(".reference").text_content()
-    window.click("text=Go back")
+    window.locator("text=Go back").click()
     expect(page.locator("#view")).to_contain_text(reference)
     assert page.locator("#map .route").first.get_attribute("d").startswith("M")
     page.click("#tab-hospitals")
