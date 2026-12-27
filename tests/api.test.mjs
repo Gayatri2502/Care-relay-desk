@@ -15,7 +15,8 @@ test("every address reads its settings from the server, also when Vercel passes 
   const before = { ...process.env };
   t.after(() => { process.env = before; });
   Object.assign(process.env, { PATIENT_DATA_KEY: randomBytes(32).toString("base64"), MODEL_KEY: "test" });
-  delete process.env.DATABASE_URL;
+  // Vercel runs the tests with the project's settings. No test may reach the real database.
+  for (const name of Object.keys(process.env)) if (name.endsWith("DATABASE_URL")) delete process.env[name];
 
   assert.equal(files.length, 6, "a new file needs a line below");
   assert.equal((await (await load("models.js")).GET(new Request(`${SITE}/api/models`), context)).status, 200);
