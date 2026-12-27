@@ -8,6 +8,8 @@
 // /api is public, so this file limits every request. The counts are kept in memory for each
 // running copy of the function, so they slow abuse down but are not a hard cap. The hard cap
 // is the spending limit on the key, which you set at the AI provider.
+import { fromThisSite, plain } from "./http.js";
+
 const MAX_BODY = 200_000;
 const MAX_ANSWER = 4000; // Some models think first, and that counts too.
 const DAY = 86_400_000;
@@ -16,9 +18,6 @@ const LIMITS = { visitor: 250, everyone: 3000 }; // Model calls in a day. One qu
 const KEEP = ["messages", "tools", "tool_choice", "temperature"];
 const BY_HAND = "You can still find and book a clinic with the buttons on this page.";
 
-const plain = (text, status) => new Response(text, {
-  status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
-});
 const setup = (env) => ({
   key: env.MODEL_KEY,
   url: (env.MODEL_URL || "https://api.otari.ai/api/v1").replace(/\/$/, ""),
@@ -35,16 +34,6 @@ function overLimit(who, most, now) {
   }
   seen.calls += 1;
   return seen.calls > most;
-}
-
-/** Only this site's own pages may use the key. */
-function fromThisSite(request) {
-  try {
-    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-    return new URL(request.headers.get("origin")).host === host;
-  } catch {
-    return false;
-  }
 }
 
 /** GET /api/models: says whether the assistant can answer. The page asks this first. */

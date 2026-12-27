@@ -5,7 +5,7 @@
       "name": "care20",
       "front_man": "care_guide",
       "hocon": "./care20.network.json",
-      "description": "I find a clinic you can reach before the doctor's deadline, explain the choice and open the booking.",
+      "description": "I suggest which type of doctor to see and hospitals near you, find a clinic you can reach before the doctor's deadline, and help you ask for a visit.",
       "tags": [
         "agentified-website",
         "health",
@@ -14,6 +14,8 @@
       ],
       "sample_queries": [
         "Which clinic can see me before the doctor's deadline?",
+        "My knee has hurt for a week. Which doctor should I see?",
+        "Ask that hospital for a visit tomorrow morning.",
         "Why can't I go to the nearest clinic?",
         "What if I leave 10 minutes later?",
         "What do the clinics charge for an urgent examination?",
@@ -81,6 +83,8 @@
       "get_visit_state",
       "find_slots",
       "find_hospitals",
+      "find_doctor",
+      "request_visit",
       "book_slot",
       "request_callback"
     ]

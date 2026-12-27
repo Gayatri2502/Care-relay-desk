@@ -4,6 +4,7 @@ on a real PostgreSQL, and a scripted stand-in for the AI model.
     TEST_DATABASE_URL=postgresql://... python3 -m pytest e2e
 """
 
+import base64
 import json
 import os
 import re
@@ -20,6 +21,7 @@ from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).parents[1]
 CARE, CLINIC, SERVICE = "http://127.0.0.1:4183", "http://localhost:4184", "http://localhost:4185"
+PLAIN = "http://127.0.0.1:4186"
 DATABASE = os.environ.get("TEST_DATABASE_URL") or pytest.exit("Set TEST_DATABASE_URL to an empty test database first.", 2)
 
 
@@ -35,7 +37,7 @@ def wait_for(url, process):
 
 @pytest.fixture(scope="session", autouse=True)
 def servers():
-    for port in (4183, 4184, 4185):
+    for port in (4183, 4184, 4185, 4186, 4187):
         with socket.socket() as probe:
             assert probe.connect_ex(("127.0.0.1", port)), f"Port {port} is in use"
     service = subprocess.Popen(
@@ -43,18 +45,25 @@ def servers():
         env=os.environ | {"DATABASE_URL": DATABASE, "SITE_ORIGINS": f"{CARE},{CLINIC}"})
     sites = subprocess.Popen(
         ["node", "scripts/serve.mjs"], cwd=ROOT, stdout=subprocess.DEVNULL,
-        env=os.environ | {"CARE_PORT": "4183", "CLINIC_PORT": "4184", "BOOKING_API_URL": f"{SERVICE}/", "MODEL_KEY": "e2e-site-key"})
+        env=os.environ | {"CARE_PORT": "4183", "CLINIC_PORT": "4184", "BOOKING_API_URL": f"{SERVICE}/", "MODEL_KEY": "e2e-site-key",
+                          "DATABASE_URL": DATABASE, "PATIENT_DATA_KEY": base64.b64encode(bytes(range(32))).decode()})
+    plain = subprocess.Popen(  # As on a new deployment: no database and no AI key.
+        ["node", "scripts/serve.mjs"], cwd=ROOT, stdout=subprocess.DEVNULL,
+        env={k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "MODEL_KEY")} | {"CARE_PORT": "4186", "CLINIC_PORT": "4187"})
     wait_for(f"{SERVICE}/health", service)
     wait_for(CARE, sites)
+    wait_for(PLAIN, plain)
     yield
     service.terminate()
     sites.terminate()
+    plain.terminate()
 
 
 @pytest.fixture(scope="session")
 def chrome():
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("CHROME"), channel=None if os.environ.get("CHROME") else "chrome")
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROME"), channel=None if os.environ.get("CHROME") else "chrome",
+                                    args=["--enable-unsafe-swiftshader"])  # Draws the India map without a graphics card.
         yield browser
         browser.close()
 
@@ -63,6 +72,8 @@ def chrome():
 def db():
     with psycopg.connect(DATABASE, autocommit=True) as connection:
         connection.execute("TRUNCATE bookings")
+        if connection.execute("SELECT to_regclass('attempts')").fetchone()[0]:
+            connection.execute("TRUNCATE attempts, sign_ins, visit_requests")
         yield connection
 
 
@@ -70,6 +81,7 @@ def db():
 def context(chrome, db):
     context = chrome.new_context(viewport={"width": 1440, "height": 900})
     context.set_default_timeout(10_000)
+    context.route("https://tiles.openfreemap.org/**", lambda route: route.abort())  # The pins must show without the tiles.
     yield context
     context.close()
 
@@ -124,7 +136,7 @@ class ScriptedModel:
         self.steps = {name: list(steps) for name, steps in agents.items()}
         self.requests = []
 
-    AGENTS = {"You are the guide": "guide", "You find reachable": "finder", "You book clinic": "desk", "You are the slot desk": "clinic"}
+    AGENTS = {"You are the guide": "guide", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic"}
 
     def answer(self, route):
         request = route.request

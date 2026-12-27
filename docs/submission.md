@@ -25,13 +25,20 @@ or AI key. If a reply is lost, the page says "unknown" and never books twice.
 hospitals from OpenStreetMap. None of them publishes slots in this format yet, so the site books
 none. It shows what the network could cover if they did.
 
-**Made for a worried patient.** One question, one answer and one large time to leave by. No
-account, no key and no technical words. The emergency panel is in English, Marathi and Hindi.
+**Made for a worried patient.** One question, one answer and one large time to leave by. The
+clinic journey needs no account, and nobody needs a key. The emergency panel is in English, Marathi and Hindi.
+
+**From one district to all of India.** On the Hospitals page, a patient signs in with an ID, enters
+any of 19,928 PIN codes and sees the hospitals around it, 54,180 in all. She tells the assistant what is
+wrong. It suggests a type of doctor and nearby hospitals, never a diagnosis, and asks before it
+sends a visit request. A hospital desk page accepts or declines it. ID numbers are never stored, and
+records are encrypted.
 
 **For others to use.** An open availability format with a JSON Schema, sample files and a small
 checker, and tests for lost replies, races for one slot and hidden instructions.
 
-**What is invented for the demo.** The patient, doctor, four clinics, times, fees and callbacks.
+**What is invented for the demo.** The patients, their IDs, the doctor, four clinics, times, fees and
+callbacks. No hospital gets the visit requests.
 It is not a medical service.
 
 **Built with.** The Agentic Web browser runtime, HOCON and JSON agent networks, JavaScript with
@@ -51,6 +58,8 @@ no framework, FastAPI, PostgreSQL and OpenStreetMap data.
    confirm it in the clinic's own records.
 9. Choose **Start again**, ask the first question again, and choose **No, thanks**. Nothing is sent,
    and the page shows its own list of clinics.
+
+For the Hospitals page, use any ID in `docs/test-patients.md` and follow its seven steps.
 
 ## Video, under two minutes
 

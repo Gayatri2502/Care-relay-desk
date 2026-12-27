@@ -46,8 +46,7 @@ test("the map's source and licence travel with the data", () => {
 
 test("real hospitals never carry a slot, and never enter the demo's answer", async () => {
   const page = newPage();
-  await page.showHospitals();
-  assert.equal(page.step, "hospitals");
+  await page.readHospitals();
   const list = page.hospitalsNear("medha");
   assert.match(list[0].name, /Medha/);
   assert.deepEqual(list.map((h) => h.drive_min), list.map((h) => h.drive_min).toSorted((a, b) => a - b));
@@ -62,9 +61,9 @@ test("a map that does not load says so, and can be tried again", async (t) => {
   t.mock.method(console, "error", () => {});
   let up = false;
   const page = new Page(json("web/care/data/clinics.json"), { home: "", host: "" }, async () => { if (!up) throw new Error("offline"); return data; });
-  await page.showHospitals();
+  await page.readHospitals();
   assert.equal(page.realMapState, "offline");
   up = true;
-  await page.showHospitals();
-  assert.equal(page.hospitalsNear().length, 85);
+  await page.readHospitals();
+  assert.equal(page.hospitalsNear("satara").length, 85);
 });

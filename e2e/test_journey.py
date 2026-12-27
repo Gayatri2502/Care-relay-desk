@@ -144,29 +144,27 @@ def test_with_no_key_on_the_server_the_page_works_without_an_assistant(visitor):
     assert not page.locator("#assistant-open").is_visible()
 
 
-def test_the_real_map_lists_real_hospitals_and_books_none(visitor):
+def test_the_map_credit_stays_in_view_on_both_maps(visitor):
+    """The licences need it, with the assistant open or closed."""
     page = visitor.open().page
-    page.click("#tab-hospitals")
-    expect(page.locator("#view h1")).to_have_text("Hospitals near Satara")
-    expect(page.locator("#view h2")).to_have_text("85 within 20 km, shortest drive first")
-    page.click("label:has-text('Medha')")
-    expect(page.locator("#view h1")).to_have_text("Hospitals near Medha")
-    first = page.locator("[data-hospital]").first
-    expect(first).to_contain_text("Rural Hospital, Medha")
-    page.locator("[data-hospital]").nth(5).hover()
-    assert page.locator("#map .route").get_attribute("d").startswith("M")
-    for _ in range(2):  # The licence needs the credit in view, with the assistant open or closed.
-        on_top = page.evaluate("""() => { const c = document.querySelector("#map-tools .credit"), b = c.getBoundingClientRect();
-            return document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === c; }""")
-        assert on_top
-        page.click("#assistant-close") if page.locator("#assistant").is_visible() else page.click("#assistant-open")
-    page.click("#zoom-in")
-    page.click("text=Show all 21")
-    assert page.locator("[data-hospital]").count() == 21
-    assert page.locator("#view [data-do=book]").count() == 0
-    page.click("#tab-find")
-    expect(page.locator("#view h1")).to_have_text("Hello, Asha")
-    assert visitor.to(CLINIC) == [] and visitor.problems == []
+
+    def credit_is_on_top():
+        return page.evaluate("""() => [...document.querySelectorAll("#map-tools .credit a")].filter((a) => a.checkVisibility()).map((a) => {
+            const box = a.getBoundingClientRect();
+            return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === a && a.textContent; })""")
+
+    osm = "© OpenStreetMap contributors"
+    for expected in ([osm], ["OpenFreeMap", "© OpenMapTiles", osm]):
+        for _ in range(2):
+            assert credit_is_on_top() == expected
+            page.click("#assistant-close") if page.locator("#assistant").is_visible() else page.click("#assistant-open")
+        if expected == [osm]:
+            page.click("#tab-hospitals")
+            page.click("text=Asha Patil")
+            page.click("text=Use this code")
+            page.click("text=Show hospitals")
+            page.wait_for_selector("[data-hospital]")
+    assert visitor.to(CLINIC) == []
 
 
 def test_the_journey_works_by_keyboard_on_a_small_phone(chrome, db):

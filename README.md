@@ -1,16 +1,22 @@
 # Care relay desk
 
-Two linked open agentic websites that answer one question: which clinic can see this patient
-before the doctor's deadline? The nearest clinic is not always the right one.
+Two linked open agentic websites with two jobs:
 
-**This is a demo, not a medical service. The map, roads, towns, drive times and hospitals
-around Satara are actual. The patient, doctor, four clinics and their times are invented.**
+- **Clinics:** which clinic can see this patient before the doctor's deadline? The nearest one is
+  not always the right one. No sign-in.
+- **Hospitals:** a patient signs in with an ID, enters any PIN code in India, finds a hospital, and
+  asks it for a visit. An assistant suggests which type of doctor to see.
+
+**This is a demo, not a medical service. The maps, roads and hospital names are actual. The
+patients, their IDs, the doctor, the four clinics and their times are invented. No hospital gets
+the requests.**
 
 ## Run it
 
-You need Node.js 22 or newer. There is nothing to install for the two sites.
+You need Node.js 22 or newer.
 
 ```
+npm ci            # once: the PostgreSQL driver
 npm start         # care site: http://127.0.0.1:4173   clinic site: http://localhost:4174
 npm test          # rules, format, agent files, safety and map data
 npm run agents    # builds the published agent files after a change to a .hocon file
@@ -40,13 +46,18 @@ Without `BOOKING_API_URL`, bookings are kept in the visitor's browser, and every
 
 | Site | Agent | Job | Can use |
 | --- | --- | --- | --- |
-| Care | `care_guide` | Talks to the visitor | The visit's state, and the two agents below |
+| Care | `care_guide` | Talks to the visitor | The visit's state, and the three agents below |
+| Care | `doctor_finder` | Suggests a type of doctor and nearby hospitals. The only agent that can ask a hospital for a visit | `find_doctor`, `request_visit` |
 | Care | `access_finder` | Finds slots that can be reached. The only agent that can contact the clinics | `find_slots`, `find_hospitals`, the clinics' network |
 | Care | `booking_desk` | The only agent that can book or ask for a callback | `find_slots`, `book_slot`, `request_callback` |
 | Clinic | `slot_desk` | Says which slots are open and what they cost, to people and to other sites | `list_open_slots` |
 
 The rules are in code, not in the instructions, so a model cannot change them:
 
+- No hospital list before sign-in. An invented hospital or an impossible day is refused in code,
+  and the visitor confirms every request. It is a request until the hospital's desk accepts it.
+- The AI model gets the visitor's own words, their age and their PIN code. It never gets their name, ID or
+  health record. A message with an ID, phone or card number is not sent.
 - Nothing reaches the clinics' site before the visitor agrees.
 - This site works out which slots can be reached. An invented, unreachable or outdated slot is
   refused before any question or window opens.
@@ -96,6 +107,36 @@ it slows misuse down and cannot stop all of it.
 Set `BOOKING_API_URL`, such as `https://your-service.vercel.app/`, in both projects. Bookings
 then go to the service in `service/`.
 
+### Patients and their data
+
+Sign-in works at once on every deployment, for the ten demo patients in `docs/test-patients.md`.
+Without a database, their visit requests stay in an encrypted cookie in the visitor's browser. To
+keep them in PostgreSQL, set both of these in the **care** project:
+
+| Variable | What it holds |
+| --- | --- |
+| `DATABASE_URL` | The PostgreSQL address, with its password. Keep it secret |
+| `PATIENT_DATA_KEY` | 32 random bytes in base64. Keep it secret, and keep a safe copy: without it, nobody can open the records again |
+
+Make the key on your own computer, and paste it only into Vercel:
+
+```
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+How the data is protected:
+
+- An ID number is never stored, logged or sent back. A keyed fingerprint finds the record.
+- Names, health details and requests are encrypted with AES-256-GCM before they reach the database.
+- A one-time code works for 5 minutes and 5 tries. A session ends after 30 minutes without use.
+- Scripts cannot read the cookies, and other sites cannot send them.
+- Every sign-in, request and answer is written to a log that the database refuses to change.
+
+This is careful, but no database is completely secure. **Before an actual patient uses it**, it
+still needs: codes sent by text message, checking the ID with its issuer (such as ABDM for ABHA
+numbers), accounts for hospital staff, a way to delete one's data, legal review, and a security
+audit by an outside company. Aadhaar numbers must not be collected here at all.
+
 ### The booking service
 
 Make a third Vercel project with the Root Directory `service`, or run `service/Dockerfile`
@@ -118,7 +159,7 @@ python3 -m pytest e2e                        # both sites in Chrome, Firefox and
                                              # model, accessibility and text contrast
 ```
 
-`e2e/model_suite.py` holds 29 conversations with a real model, on the site's key. It checks the
+`e2e/model_suite.py` holds 40 conversations with a real model, on the site's key. It checks the
 facts in each answer, and `--report result.md` saves the answers to read. Run it after every change
 to the agents' instructions, and before you change `MODEL_NAME`.
 
@@ -146,6 +187,17 @@ by road. The data is © OpenStreetMap contributors, under the
 [Open Database License](https://www.openstreetmap.org/copyright). To update it, run the two
 scripts in `scripts/real-map/`. Drive times are estimates with no traffic. Nobody has checked
 the list with the hospitals, so the site shows no slots, hours or services for them.
+
+## PIN codes and hospitals of India
+
+`web/care/data/india/` holds 19,928 PIN codes and 54,180 named hospitals, in small files so that a
+phone reads only those around one PIN code. Hospitals are © OpenStreetMap contributors, and PIN code
+areas are from DataMeet (2018). To update them, run the two scripts in `scripts/india/`. The map
+tiles come from [OpenFreeMap](https://openfreemap.org), with no key.
+
+Good to know: the list is only as complete as OpenStreetMap in each area. The site knows no opening
+hours, prices or names of doctors. It finds the type of doctor from words in a hospital's name or
+map entry, and says so. Distances are in a straight line from the middle of the PIN code.
 
 ## Where things are
 

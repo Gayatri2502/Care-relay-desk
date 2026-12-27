@@ -10,12 +10,35 @@ from playwright.sync_api import expect, sync_playwright
 
 from conftest import CARE, CLINIC, ScriptedModel, Visitor
 
+def hospital(page, until):
+    """Walks through the Hospitals tab up to one screen."""
+    steps = {
+        "id": lambda: page.click("#tab-hospitals") or page.wait_for_selector(".demo-ids"),
+        "code": lambda: page.click("text=Asha Patil"),
+        "pin": lambda: page.click("text=Use this code"),
+        "list": lambda: page.click("text=Show hospitals") or page.wait_for_selector("[data-hospital]"),
+        "ask": lambda: page.locator("[data-hospital] .button").first.click(),
+        "visits": lambda: page.click("text=Send request") or page.wait_for_selector("[data-visit]"),
+    }
+    for name, step in steps.items():
+        step()
+        if name == until:
+            return
+
+
 STATES = {
     "home": lambda page: None,
     "answer": lambda page: (page.click("text=Find my clinic"), expect(page.locator("#view h1")).to_contain_text("Clinic B")),
     "no clinic": lambda page: (page.click("label:has-text('Medha')"), page.click("text=Find my clinic"), expect(page.locator("#view h1")).to_contain_text("No clinic")),
     "not asked": lambda page: page.click("text=Show clinics without asking"),
-    "hospitals": lambda page: (page.click("#tab-hospitals"), page.wait_for_selector("[data-hospital]")),
+    "sign in": lambda page: hospital(page, "id"),
+    "wrong id": lambda page: (hospital(page, "id"), page.fill("#patient-id", "123"), page.click("text=Continue"), page.wait_for_selector("#patient-id-problem")),
+    "code": lambda page: hospital(page, "code"),
+    "pin code": lambda page: (hospital(page, "pin"), page.click("text=Your details")),
+    "hospitals": lambda page: hospital(page, "list"),
+    "doctor type": lambda page: (hospital(page, "list"), page.select_option("#department", "eyes"), page.wait_for_selector("text=matches: eye doctor")),
+    "ask": lambda page: hospital(page, "ask"),
+    "visits": lambda page: hospital(page, "visits"),
     "112": lambda page: page.click("text=Get help"),
     "assistant": lambda page: page.click("#assistant-open"),
 }
@@ -58,8 +81,19 @@ def luminance(rgb):
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_no_accessibility_rule_is_broken_on_the_hospital_desk(chrome, db, scheme):
+    context = chrome.new_context(color_scheme=scheme, bypass_csp=True, reduced_motion="reduce", contrast="more")
+    page = Visitor(context).open().page
+    hospital(page, "visits")
+    page.goto(CARE + "/desk.html")
+    page.wait_for_selector("[data-visit]")
+    assert problems(page) == []
+    context.close()
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("width", [1440, 390])
-@pytest.mark.parametrize("state", ["home", "answer", "hospitals", "assistant"])
+@pytest.mark.parametrize("state", ["home", "answer", "sign in", "pin code", "hospitals", "ask", "visits", "assistant"])
 def test_text_on_glass_is_readable_over_the_map(chrome, db, scheme, width, state):
     """Hides the text, then compares its colour with the worst pixel behind it."""
     context = chrome.new_context(viewport={"width": width, "height": 860}, color_scheme=scheme, reduced_motion="reduce")
@@ -124,7 +158,13 @@ with sync_playwright() as p:
     expect(page.locator("#view")).to_contain_text(reference)
     assert page.locator("#map .route").first.get_attribute("d").startswith("M")
     page.click("#tab-hospitals")
-    expect(page.locator("#view h1")).to_have_text("Hospitals near Satara")
+    page.click("text=Harpreet Singh")
+    page.click("text=Use this code")
+    page.click("text=Show hospitals")
+    expect(page.locator("#view h1")).to_have_text("Hospitals near 143001")
+    page.locator("[data-hospital] .button").first.click()
+    page.click("text=Send request")
+    expect(page.locator("#view h1")).to_have_text("Your request is waiting")
     page.click("text=Get help")
     expect(page.locator("#sos-title")).to_be_visible()
     assert errors == [], errors

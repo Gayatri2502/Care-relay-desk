@@ -1,21 +1,29 @@
 // Starts the assistant on the care site. The page works without it.
-import { checkProposal } from "./site-actions.js";
+import { checkProposal, checkRequest } from "./site-actions.js";
 import { Assistant } from "./shared/assistant.js";
 import { CLINIC_OPENS_IN } from "./shared/config.js";
 import { clockText, minutesText } from "./shared/time.js";
 import { page } from "./js/session.js";
-import { privateDetail, soundsLikeEmergency } from "./js/safety.js";
+import { dayText } from "./js/hospital-views.js";
+import { departmentName } from "./shared/departments.js";
+import { holdsLongNumber, privateDetail, soundsLikeEmergency } from "./js/safety.js";
 
 const isClinics = (info) => info.peerOrigin === page.link.host;
 
 const options = {
-  greeting: "Hello. I can find a clinic that can see you in time, tell you what a visit costs, or help you book. What would you like to know?",
+  greeting: "Hello. Tell me what is wrong, and I can suggest which type of doctor to see and hospitals near you. I can also help you book a clinic. How can I help?",
 
   dialogs: {
     book_slot: {
       title: "Shall we book this time?",
       sentence: "The clinic's window will open and keep this time for you for 90 seconds. Nothing is booked until you confirm there.",
       confirm: "Yes, open the booking",
+      decline: "Not now",
+    },
+    request_visit: {
+      title: "Send this request?",
+      sentence: "The visit is booked only when the hospital accepts. This is a demo, so the hospital does not get it.",
+      confirm: "Yes, send it",
       decline: "Not now",
     },
     request_callback: {
@@ -30,6 +38,14 @@ const options = {
     if (action === "request_callback") {
       return page.callback ? { refusal: "A callback is already requested." }
         : { Coordinator: page.data.coordinator.name, Asked: clockText(page.clock.now()) };
+    }
+    if (action === "request_visit") {
+      const check = checkRequest(page, args);
+      if (!check.ok) return { refusal: check.reason };
+      return {
+        Hospital: check.hospital.name, Distance: `About ${check.hospital.km.toFixed(1)} km`, "Type of doctor": departmentName(args.department),
+        Day: dayText(args.day, page.hospitals.today), "Time of day": args.part, ...(args.note && { Note: args.note }),
+      };
     }
     const check = checkProposal(page, args);
     if (!check.ok) return { refusal: check.reason };
@@ -62,6 +78,10 @@ const options = {
   },
 
   stopMessage(text) {
+    const number = holdsLongNumber(text);
+    document.querySelector("#assistant-stopped").hidden = !number;
+    if (number) return true;
+    page.lastMessage = text;
     if (!soundsLikeEmergency(text)) return false;
     document.querySelector("#sos-stopped").hidden = false;
     document.querySelector("#sos-sheet").showPopover();
@@ -71,3 +91,6 @@ const options = {
 
 // The one-address preview shows the design only.
 if (CLINIC_OPENS_IN === "window") await Assistant.start(options);
+
+// Nothing that one patient said may stay on the screen for the next one.
+page.hospitals.onSignOut = () => document.querySelector("#ns-newchat")?.click();

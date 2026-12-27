@@ -1,6 +1,7 @@
 import { BRAND } from "../../shared/config.js";
 import { esc } from "../../shared/html.js";
 import { MINUTE, clockText, minutesText } from "../../shared/time.js";
+import { hospitalView } from "./hospital-views.js";
 import { CHECK_IN_MIN, RADIUS_M, explain, kmText, nearestNote } from "./reachability.js";
 
 export const toneOf = (result) => (result.ok ? "good" : "off");
@@ -11,8 +12,6 @@ const LEAVE = [[0, "Now"], [5, "In 5 min"], [10, "In 10 min"], [20, "In 20 min"]
 
 const doButton = (label, action, { value = "", kind = "" } = {}) =>
   `<button class="${kind || "button"}" type="button" data-do="${action}"${value === "" ? "" : ` data-value="${esc(value)}"`}>${label}</button>`;
-const osm = (text, path) => `<a href="https://www.openstreetmap.org/${esc(path)}" target="_blank" rel="noopener">${text}</a>`;
-const shortKm = (metres) => (metres < 100 ? "under 100 m" : kmText(metres));
 
 const choice = (name, item, checked) => `
   <label class="area"><input type="radio" name="${name}" id="${name}-${esc(item.id)}" value="${esc(item.id)}" ${checked ? "checked" : ""}><span><b>${esc(item.name)}</b><span class="small">${esc(item.hint)}</span></span></label>`;
@@ -119,37 +118,9 @@ export const views = {
     </div>`;
   },
 
-  hospitals(page) {
-    if (page.realMapState === "offline") {
-      return `<div class="stack"><h1 tabindex="-1">The hospital list didn't load</h1><p class="lead">Please check your connection and try again. In an emergency, dial 112.</p>
-        <div>${doButton("Try again", "showHospitals", { kind: "button primary" })}</div></div>`;
-    }
-    if (!page.realMap) return '<div class="stack"><h1 tabindex="-1">Finding hospitals</h1><div class="loading"></div></div>';
-    const { areas } = page.data;
-    const { map_date: date } = page.realMap;
-    const all = page.hospitalsNear();
-    const shown = page.allHospitals ? all : all.slice(0, 8);
-    const place = areas.find((item) => item.id === page.placeId);
-    return `
-    <div class="stack">
-      <h1 tabindex="-1">Hospitals near ${esc(place.name)}</h1>
-      <p class="lead">Please call before you go. We don't know their opening hours or services, and you can't book them here.</p>
-      <fieldset class="areas across"><legend>Start from</legend>
-        ${areas.map((item) => choice("place", { ...item, hint: "" }, item.id === page.placeId)).join("")}
-      </fieldset>
-      <h2>${all.length} within 20 km, shortest drive first</h2>
-      <ul class="rows">${shown.map((hospital) => `
-        <li class="card" data-hospital="${esc(hospital.id)}" id="hospital-${esc(hospital.id.replace("/", "-"))}">
-          <h3>${esc(hospital.name)}</h3>
-          <p class="num">${hospital.drive_min == null ? "Drive time unknown" : `About ${hospital.drive_min} min drive, ${shortKm(hospital.road_m)}`}. ${osm(`Open map<span class="sr"> for ${esc(hospital.name)}</span>`, hospital.id)}</p>
-        </li>`).join("")}</ul>
-      ${shown.length < all.length ? doButton(`Show all ${all.length}`, "listAllHospitals", { kind: "button wide" }) : ""}
-      <p class="small">Places from ${osm("© OpenStreetMap contributors", "copyright")}, ${esc(date)}. A place may have moved or closed. Drive times are estimates without traffic.</p>
-    </div>`;
-  },
+  hospitals: (page) => hospitalView(page.hospitals),
 };
 
-/** Says why the nearest clinic is not the answer, when it is not. */
 const row = (result) => `
   <li class="card ${result.ok ? "" : "off"}" id="offer-${esc(result.clinic.id)}" data-offer="${esc(result.clinic.id)}">
     <header><h3>${esc(result.clinic.name)}, ${esc(result.clinic.place)}</h3><span class="time num">${clockText(result.slotStart)}</span></header>

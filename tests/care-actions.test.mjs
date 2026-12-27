@@ -110,6 +110,17 @@ test("an agent cannot book another clinic than the one the visitor named", async
   assert.equal(calls.windows.length, 0);
 });
 
+test("the visitor's own words win over what an agent says about them", async () => {
+  const { page, calls, run, find } = await allowed();
+  const { version } = await find();
+  const book = () => run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version });
+  page.lastMessage = "Book Clinic A at 10:25 for me.";
+  assert.match((await book()).reason, /Clinic A cannot be booked/);
+  page.lastMessage = "please book clinic c";
+  assert.match((await book()).reason, /asked for Clinic C/);
+  assert.equal(calls.windows.length, 0);
+});
+
 test("a booking counts only when the clinic says so", async () => {
   const { page, calls, run } = await allowed();
   const result = run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
@@ -200,7 +211,7 @@ test("starting again takes back the permission", async () => {
 test("actions that cannot be undone are marked, so the browser asks first", () => {
   const { actions } = setUp();
   assert.deepEqual(Object.values(actions).map(({ name, effect }) => [name, effect]), [
-    ["get_visit_state", "read"], ["find_slots", "read"], ["find_hospitals", "read"], ["book_slot", "irreversible"], ["request_callback", "irreversible"],
+    ["get_visit_state", "read"], ["find_slots", "read"], ["find_hospitals", "read"], ["find_doctor", "read"], ["request_visit", "irreversible"], ["book_slot", "irreversible"], ["request_callback", "irreversible"],
   ]);
 });
 

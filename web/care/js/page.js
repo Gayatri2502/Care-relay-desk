@@ -1,6 +1,7 @@
 import { DemoClock } from "../../shared/demo-clock.js";
 import { MINUTE } from "../../shared/time.js";
 import { clinicLink } from "./clinic-link.js";
+import { HospitalVisit } from "./hospital-visit.js";
 import { CHECK_IN_MIN, RADIUS_M, explain, rankOffers } from "./reachability.js";
 
 const readRealMap = () => fetch(new URL("../data/satara.json", import.meta.url)).then((response) => {
@@ -25,6 +26,7 @@ export class Page extends EventTarget {
     this.data = data;
     this.link = link;
     this.clock = new DemoClock();
+    this.hospitals = new HospitalVisit((moved, part) => this.dispatchEvent(new CustomEvent("change", { detail: { moved, part, hospitals: true } })));
     this.#start();
   }
 
@@ -39,8 +41,6 @@ export class Page extends EventTarget {
     this.booking = null; // { slotId, clinicId, slotStart, status, reference }
     this.notice = "";
     this.callback = null;
-    this.placeId = this.areaId; // Where the hospital list starts from.
-    this.allHospitals = false;
     this.version += 1;
   }
 
@@ -124,7 +124,6 @@ export class Page extends EventTarget {
     if (!this.data.areas.some((area) => area.id === id)) return refuse("That area is not in the demo.");
     if (this.booking) return refuse("There is a booking. Start again to change the area.");
     this.areaId = id;
-    this.placeId = id;
     this.callback = null;
     this.version += 1;
     return this.#changed();
@@ -134,13 +133,11 @@ export class Page extends EventTarget {
   static FRESH_MS = 60_000;
   get slotsAreFresh() { return this.slotsState === "ready" && Date.now() - this.slotsReadAt < Page.FRESH_MS; }
 
-  /** Hospitals from OpenStreetMap. They are for reading only: no slots, no booking. */
-  async showHospitals() {
+  /** The Hospitals tab has its own rules, in hospital-visit.js. */
+  showHospitals() {
     this.step = "hospitals";
     this.notice = "";
-    this.#changed(true);
-    await this.readHospitals();
-    return this.step === "hospitals" ? this.#changed(true) : OK;
+    return this.hospitals.open();
   }
 
   /** Reads the map and its hospitals once. A failed read can be tried again. */
@@ -159,20 +156,8 @@ export class Page extends EventTarget {
     }
   }
 
-  choosePlace(id) {
-    if (!this.data.areas.some((area) => area.id === id)) return refuse("That place is not on the map.");
-    this.placeId = id;
-    this.allHospitals = false;
-    return this.#changed();
-  }
-
-  listAllHospitals() {
-    this.allHospitals = true;
-    return this.#changed();
-  }
-
-  /** Real hospitals within 20 km of a place in a straight line, shortest drive first. */
-  hospitalsNear(placeId = this.placeId) {
+  /** Hospitals within 20 km of a place near Satara in a straight line, shortest drive first. */
+  hospitalsNear(placeId) {
     return (this.realMap?.hospitals ?? [])
       .filter((hospital) => hospital.from[placeId]?.straight_m <= RADIUS_M)
       .map((hospital) => ({ ...hospital, ...hospital.from[placeId] }))

@@ -14,6 +14,9 @@ const EMERGENCY = new RegExp([
 /** True when a message sounds like an emergency. The page then shows 112 and sends nothing. */
 export const soundsLikeEmergency = (text) => EMERGENCY.test(text);
 
+/** True when a message holds a long number, such as an ID, phone or card number. */
+export const holdsLongNumber = (text) => /\d(?:[\s-]?\d){8,}/.test(text);
+
 /**
  * Finds a private word in a request to another site: who the patient is, where she is, her
  * demo code or her doctor. Returns what it is, or null.

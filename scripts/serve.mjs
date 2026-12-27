@@ -10,6 +10,7 @@ import { Readable } from "node:stream";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chat, models } from "../server/model.js";
+import { patients } from "../server/patients.js";
 import { fillAddresses, holdsAddresses } from "./addresses.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -51,13 +52,13 @@ function fileFor(site, path) {
 
 /** The functions in api/, as Vercel runs them. Set MODEL_KEY to switch the assistant on. */
 async function serveApi(request, response) {
-  const handler = { "GET /api/models": models, "POST /api/chat/completions": chat }[`${request.method} ${request.url}`];
+  const handler = { "GET /api/models": models, "POST /api/chat/completions": chat, "GET /api/patient": patients, "POST /api/patient": patients }[`${request.method} ${request.url.split("?")[0]}`];
   if (!handler) return response.writeHead(404).end("Not found");
   const answer = await handler(new Request(`http://${request.headers.host}${request.url}`, {
     method: request.method, headers: request.headers,
     ...(request.method === "POST" && { body: Readable.toWeb(request), duplex: "half" }),
   }));
-  response.writeHead(answer.status, Object.fromEntries(answer.headers));
+  response.writeHead(answer.status, { ...Object.fromEntries(answer.headers), "set-cookie": answer.headers.getSetCookie() });
   if (answer.body) Readable.fromWeb(answer.body).on("error", () => response.destroy()).pipe(response);
   else response.end();
 }
