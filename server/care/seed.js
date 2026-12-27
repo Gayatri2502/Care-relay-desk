@@ -1,69 +1,134 @@
-// The invented network that every visitor starts with. No provider or patient here is real.
+// The invented network that every visitor starts with. No provider, doctor or patient here is real.
 import { randomUUID } from "node:crypto";
 import { MINUTE } from "../../web/shared/time.js";
-import { freeTimes, usualDelay } from "../../web/care/js/network/matching.js";
+import { ALL_DAYS, DAY, dayNumber, minuteOfDay, numbersFrom, openTimes, readTime, usualDelay } from "../../web/care/js/network/matching.js";
 import { HOME } from "../../web/care/js/network/records.js";
 import { demoAccounts } from "./accounts.js";
 
+export const VERSION = 4; // Goes up when the shape of the records changes. Older demos start new.
+const HOUR = 60 * MINUTE;
+const WEEKDAYS = [1, 2, 3, 4, 5, 6];
 
-/** [id, kind, name, place, east, north, services, fee, opens, closes, minutes for one visit, notice, yes, no, delays, stage] */
+/** [id, kind, name, place, east, north, services, fee, opens, closes, minutes for one visit, notice, yes, no, delays, stage, doctors] */
 const PROVIDERS = [
-  ["p01", "clinic", "Banyan Lane Clinic", "Old market", 0.7, 0.4, ["general", "child"], 300, "08:00", "21:00", 15, 90, 41, 4, [10, 15, 5, 20, 10], "live"],
-  ["p02", "clinic", "Blue Kite Clinic", "Station road", 2.6, -1.8, ["general", "skin", "ear_nose_throat"], 400, "08:00", "22:00", 15, 10, 58, 3, [5, 0, 5, 10, 0], "live"],
-  ["p03", "hospital", "Lantern Hill Hospital", "Ring road", -3.9, 2.7, ["general", "heart", "bones", "child", "women", "kidney"], 600, "00:00", "00:00", 20, 15, 122, 9, [20, 10, 15, 10, 20], "live"],
+  ["p01", "clinic", "Banyan Lane Clinic", "Old market", 0.7, 0.4, ["general", "child"], 300, "08:00", "21:00", 15, 90, 41, 4, [10, 15, 5, 20, 10], "live",
+    [["Dr. Meera Sample", ["general"], ALL_DAYS, "08:00", "15:00"], ["Dr. Arjun Example", ["general", "child"], ALL_DAYS, "14:00", "21:00"]]],
+  ["p02", "clinic", "Blue Kite Clinic", "Station road", 2.6, -1.8, ["general", "skin", "ear_nose_throat"], 400, "08:00", "22:00", 15, 10, 58, 3, [5, 0, 5, 10, 0], "live",
+    [["Dr. Sana Sample", ["general", "skin"], ALL_DAYS, "08:00", "22:00"], ["Dr. Neel Example", ["general", "ear_nose_throat"], WEEKDAYS, "10:00", "19:00"], ["Dr. Tara Specimen", ["skin"], WEEKDAYS, "11:00", "20:00"]]],
+  ["p03", "hospital", "Lantern Hill Hospital", "Ring road", -3.9, 2.7, ["general", "heart", "bones", "child", "women", "kidney"], 600, "00:00", "00:00", 20, 15, 122, 9, [20, 10, 15, 10, 20], "live",
+    [["Dr. Pia Placeholder", ["general", "child"], ALL_DAYS, "00:00", "00:00"], ["Dr. Rohit Sample", ["heart", "general"], WEEKDAYS, "08:00", "20:00"], ["Dr. Leela Example", ["women"], ALL_DAYS, "09:00", "21:00"], ["Dr. Omar Specimen", ["bones"], WEEKDAYS, "09:00", "18:00"], ["Dr. Dev Placeholder", ["kidney"], [1, 3, 5, 6], "10:00", "17:00"]]],
   ["p04", "doctor", "Dr. Ira Sample", "Visits at the Lake road room", 1.4, 2.2, ["general", "women"], 500, "07:00", "20:00", 30, 20, 27, 1, [0, 5, 0, 0, 5], "live"],
-  ["p05", "clinic", "Paper Boat Children's Clinic", "Garden colony", -1.9, -2.4, ["child"], 450, "09:00", "20:00", 15, 15, 36, 2, [5, 10, 5, 5, 0], "live"],
+  ["p05", "clinic", "Paper Boat Children's Clinic", "Garden colony", -1.9, -2.4, ["child"], 450, "09:00", "20:00", 15, 15, 36, 2, [5, 10, 5, 5, 0], "live",
+    [["Dr. Rhea Example", ["child"], ALL_DAYS, "09:00", "15:00"], ["Dr. Jai Sample", ["child"], ALL_DAYS, "13:00", "20:00"]]],
   ["p06", "doctor", "Dr. Kabir Example", "Visits at the Fort view room", 0.9, -0.8, ["bones", "general"], 550, "08:00", "21:00", 30, 15, 11, 9, [25, 20, 5, 30, 10], "live"],
-  ["p07", "hospital", "Marigold Valley Hospital", "Highway east", 7.8, 3.1, ["general", "eyes", "teeth", "nerves", "cancer", "bones"], 700, "00:00", "00:00", 20, 10, 96, 6, [5, 10, 10, 5, 10], "live"],
-  ["p08", "clinic", "Clear Pond Eye Clinic", "Temple square", -0.6, 1.5, ["eyes"], 350, "09:00", "19:00", 15, 30, 33, 3, [10, 5, 15, 10, 5], "live"],
+  ["p07", "hospital", "Marigold Valley Hospital", "Highway east", 7.8, 3.1, ["general", "eyes", "teeth", "nerves", "cancer", "bones"], 700, "00:00", "00:00", 20, 10, 96, 6, [5, 10, 10, 5, 10], "live",
+    [["Dr. Uma Specimen", ["general", "bones"], ALL_DAYS, "00:00", "00:00"], ["Dr. Kiran Sample", ["eyes"], WEEKDAYS, "09:00", "18:00"], ["Dr. Farid Example", ["teeth"], WEEKDAYS, "09:00", "19:00"], ["Dr. Nina Placeholder", ["nerves", "cancer"], WEEKDAYS, "10:00", "18:00"]]],
+  ["p08", "clinic", "Clear Pond Eye Clinic", "Temple square", -0.6, 1.5, ["eyes"], 350, "09:00", "19:00", 15, 30, 33, 3, [10, 5, 15, 10, 5], "live",
+    [["Dr. Zoya Sample", ["eyes"], ALL_DAYS, "09:00", "19:00"]]],
   ["p09", "doctor", "Dr. Nila Placeholder", "Visits at the Riverside room", -5.2, -4.4, ["mind", "nerves"], 800, "10:00", "20:00", 30, 60, 19, 2, [0, 0, 5, 0, 0], "live"],
-  ["p10", "clinic", "Two Bridges Dental", "South end", 3.3, -5.6, ["teeth"], 400, "09:00", "20:00", 30, 20, 24, 2, [5, 5, 0, 10, 5], "live"],
-  ["p11", "clinic", "Quiet Orchard Clinic", "North end", 2.1, 8.4, ["general", "women"], 350, "09:00", "18:00", 15, 15, 0, 0, [], "verified"],
+  ["p10", "clinic", "Two Bridges Dental", "South end", 3.3, -5.6, ["teeth"], 400, "09:00", "20:00", 30, 20, 24, 2, [5, 5, 0, 10, 5], "live",
+    [["Dr. Aman Example", ["teeth"], ALL_DAYS, "09:00", "20:00"], ["Dr. Ela Specimen", ["teeth"], WEEKDAYS, "11:00", "18:00"]]],
+  ["p11", "clinic", "Quiet Orchard Clinic", "North end", 2.1, 8.4, ["general", "women"], 350, "09:00", "18:00", 15, 15, 0, 0, [], "verified",
+    [["Dr. Mira Sample", ["general", "women"], WEEKDAYS, "09:00", "18:00"]]],
   ["p12", "doctor", "Dr. Omkar Specimen", "Visits at the Hillside room", -7.4, 5.9, ["skin"], 450, "10:00", "18:00", 30, 30, 0, 0, [], "checking"],
   ["p13", "hospital", "Copper Bell Hospital", "Highway west", -9.6, -1.2, ["general", "bones", "women"], 650, "00:00", "00:00", 20, 20, 0, 0, [], "applied"],
 ];
+/** Lantern Hill answers each request itself. The others confirm a free time at once. */
+const ANSWERS_ITSELF = ["p03"];
 
 const PATIENTS = [
-  ["u01", "Asha Demo", 34, "Marathi"], ["u02", "Rohan Demo", 52, "Hindi"], ["u03", "Fatima Demo", 28, "Urdu"],
-  ["u04", "Kavya Demo", 41, "English"], ["u05", "Vihaan Demo", 9, "Kannada"],
+  ["u01", "Asha Demo", 34, "Marathi"], ["u02", "Rohan Demo", 52, "Hindi"], ["u03", "Fatima Demo", 28, "Urdu"], ["u04", "Kavya Demo", 41, "English"],
+  ["u05", "Vihaan Demo", 9, "Kannada"], ["u06", "Imran Demo", 61, "Hindi"], ["u07", "Leena Demo", 24, "Marathi"], ["u08", "Joseph Demo", 47, "Malayalam"],
+  ["u09", "Tanvi Demo", 6, "Marathi"], ["u10", "Harish Demo", 70, "Kannada"], ["u11", "Noor Demo", 36, "Urdu"], ["u12", "Prakash Demo", 55, "Marathi"],
 ];
 
-/** A new state. Its past visits and waiting requests are worked out from the time it is made. */
+/** Today's visits, by the clock at the providers' place: [patient, provider, service, time, a different ending]. */
+const TODAY = [
+  ["u02", "p03", "general", "09:20"], ["u07", "p02", "general", "09:45"], ["u05", "p03", "child", "10:40"], ["u03", "p02", "skin", "11:15"],
+  ["u12", "p03", "general", "12:20", "missed"], ["u08", "p02", "general", "13:30"], ["u04", "p03", "women", "14:40"], ["u10", "p02", "general", "15:45"],
+  ["u09", "p05", "child", "16:15"], ["u11", "p03", "general", "17:20"], ["u06", "p02", "skin", "18:30"], ["u08", "p03", "general", "19:40"], ["u03", "p02", "general", "20:45"],
+];
+/** Visits on the next days: [patient, provider, service, status, days ahead, time]. */
+const COMING = [
+  ["u01", "p02", "general", "accepted", 1, "11:00"], ["u06", "p03", "general", "requested", 1, "10:20"], ["u04", "p03", "women", "requested", 1, "12:40"],
+  ["u12", "p02", "ear_nose_throat", "accepted", 1, "12:15"], ["u05", "p05", "child", "accepted", 1, "17:00"], ["u11", "p07", "eyes", "accepted", 1, "15:00"],
+  ["u10", "p03", "kidney", "accepted", 2, "11:20"], ["u07", "p02", "skin", "accepted", 2, "10:30"], ["u02", "p03", "heart", "accepted", 3, "09:40"], ["u09", "p05", "child", "accepted", 4, "10:00"],
+];
+const PAST = 44; // Visits in the last two weeks.
+/** The past visits of the demo patient, so their history is the same in each demo: [provider, service, days ago, status]. */
+const HISTORY = [["p02", "general", 3, "completed"], ["p03", "general", 8, "completed"], ["p04", "general", 11, "cancelled"]];
+
+/** A new state. Every visit in it is at a time when that doctor works, worked out from the time it is made. */
 export function newState(now, centre = HOME) {
-  const providers = PROVIDERS.map(([id, kind, name, area, east, north, services, fee, opens, closes, slotMin, noticeMin, accepted, refused, delays, stage]) => ({
-    id, kind, name, area, east, north, services, fee, opens, closes, slotMin, noticeMin, accepted, refused, delays, stage,
-    available: true, closed: [], about: "", checks: ["verified", "live"].includes(stage) ? ["registration", "address", "services"] : [], since: now - 40 * 24 * 60 * MINUTE,
+  const providers = PROVIDERS.map(([id, kind, name, area, east, north, services, fee, opens, closes, slotMin, noticeMin, accepted, refused, delays, stage, doctors = []]) => ({
+    id, kind, name, area, east, north, services, fee, opens, closes, slotMin, noticeMin, accepted, refused, delays, stage, instant: !ANSWERS_ITSELF.includes(id),
+    available: true, closed: [], about: "", checks: ["verified", "live"].includes(stage) ? ["registration", "address", "services"] : [], since: now - 40 * DAY,
+    doctors: doctors.map(([doctor, cares, days, from, to], i) => ({ id: `${id}-d${i + 1}`, name: doctor, services: cares, days, opens: from, closes: to, active: true, closed: [] })),
   }));
-  const patients = PATIENTS.map(([id, name, age, language]) => ({ id, name, age, language, phone: "", prefer: "", since: now - 9 * 24 * 60 * MINUTE }));
+  // No phone number in India starts with 0, so nobody can call these.
+  const patients = PATIENTS.map(([id, name, age, language], i) => ({ id, name, age, language, phone: `+91 00000 000${id.slice(1)}`, prefer: "", since: now - (16 + i) * DAY }));
   const state = {
-    version: 2, id: randomUUID(), madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], log: [],
+    version: VERSION, id: randomUUID(), madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], log: [],
     accounts: demoAccounts(providers, patients), sessions: [],
   };
+  const { zone } = centre;
+  const next = numbersFrom(dayNumber(now, zone));
+  const used = new Set();
 
-  const book = (patientId, providerId, service, slotStart, status, askedAt) => {
+  /** Finds the first time from "at" when a doctor of this provider is free, and writes the visit down. */
+  const book = (patientId, providerId, service, at, status) => {
     const provider = providers.find((item) => item.id === providerId);
+    const found = openTimes(provider, { now: at - provider.noticeMin * MINUTE, zone, service, limit: 60, ahead: 4 * DAY, bookings: state.bookings })
+      .flatMap((time) => time.doctors.map((doctor) => ({ at: time.at, doctor })))
+      .find((time) => !used.has(`${time.doctor.id || providerId} ${time.at}`) && !used.has(`${patientId} ${time.at}`));
+    if (!found || (["completed", "cancelled", "missed", "declined"].includes(status) && found.at > now)) return;
+    used.add(`${found.doctor.id || providerId} ${found.at}`).add(`${patientId} ${found.at}`);
+    const askedAt = Math.min(now - 6 * MINUTE, found.at - Math.round(3 + next() * 40) * HOUR);
     state.bookings.push({
-      id: `b${String(state.bookings.length + 1).padStart(3, "0")}`, patientId, providerId, service, slotStart, status, askedAt,
-      answerBy: slotStart, travelMin: 12, delayMin: usualDelay(provider), tried: [], reason: "",
+      id: "", patientId, providerId, service, slotStart: found.at, status, askedAt, doctorId: found.doctor.id, doctorName: found.doctor.name,
+      answerBy: found.at, travelMin: 12, delayMin: usualDelay(provider), tried: [], reason: "",
+      changes: [{ at: askedAt, status: "requested" }, ...(status === "requested" ? [] : [{ at: Math.min(found.at, askedAt + 4 * MINUTE), status }])],
     });
   };
-  const hour = 60 * MINUTE;
-  const past = (hours) => Math.floor((now - hours * hour) / (15 * MINUTE)) * 15 * MINUTE;
-  [["u01", "p02", "general", 27, "completed"], ["u02", "p03", "heart", 50, "completed"], ["u03", "p04", "women", 74, "completed"], ["u05", "p05", "child", 30, "completed"],
-    ["u04", "p07", "eyes", 52, "missed"], ["u02", "p02", "skin", 98, "completed"], ["u01", "p01", "general", 122, "declined"], ["u03", "p03", "general", 26, "completed"]]
-    .forEach(([patient, provider, service, hours, status], i) => book(patient, provider, service, past(hours), status, past(hours) - (50 + 17 * i) * MINUTE));
-  // Someone is waiting for an answer in the busiest places, so no panel starts empty.
-  for (const [patientId, providerId, service, status] of [["u02", "p03", "heart", "accepted"], ["u03", "p02", "skin", "requested"], ["u04", "p03", "women", "requested"], ["u05", "p05", "child", "requested"]]) {
-    const provider = providers.find((item) => item.id === providerId);
-    const times = freeTimes(provider, { now, zone: centre.zone, bookings: state.bookings, from: now + 75 * MINUTE });
-    if (times.length) book(patientId, providerId, service, times[0], status, now - 6 * MINUTE);
+  const midnight = now - minuteOfDay(now, zone) * MINUTE;
+  const clock = (time, days = 0) => midnight + days * DAY + readTime(time) * MINUTE;
+  for (const [patient, provider, service, time, ending = "completed"] of TODAY) {
+    const at = clock(time);
+    book(patient, provider, service, at, at > now ? "accepted" : at + 30 * MINUTE > now ? "arrived" : ending);
   }
-  state.notes.push({ id: "n001", providerId: "p03", patientId: "u02", text: "Prefers a morning call before each visit.", at: now - 49 * hour });
-  state.tasks.push(
-    { id: "t001", providerId: "p03", patientId: "u02", text: "Call to book the next check-up", due: now + 26 * hour, done: false },
-    { id: "t002", providerId: "p07", patientId: "u04", text: "Ask why the visit was missed", due: now - 3 * hour, done: false },
-    { id: "t003", providerId: "p02", patientId: "u01", text: "Send the clinic's opening hours", due: now - 20 * hour, done: true },
+  for (const [patient, provider, service, status, days, time] of COMING) book(patient, provider, service, clock(time, days), status);
+  for (const [provider, service, days, status] of HISTORY) book("u01", provider, service, now - days * DAY, status);
+  const live = providers.filter((item) => item.stage === "live");
+  for (let i = 0; i < PAST; i += 1) {
+    const provider = next() < 0.5 ? live[1 + Math.floor(next() * 2)] : live[Math.floor(next() * live.length)]; // Half of them at the two demo providers.
+    const service = provider.services[Math.floor(next() * provider.services.length)];
+    const fits = patients.slice(1).filter((item) => (service === "child" ? item.age < 16 : item.age >= 16));
+    const lot = next();
+    book(fits[Math.floor(next() * fits.length)].id, provider.id, service, now - (1 + next() * 13) * DAY, lot < 0.78 ? "completed" : lot < 0.87 ? "cancelled" : lot < 0.95 ? "missed" : "declined");
+  }
+  state.bookings.sort((a, b) => a.askedAt - b.askedAt).forEach((item, i) => { item.id = `b${String(i + 1).padStart(3, "0")}`; });
+
+  state.notes.push(
+    { id: "n001", providerId: "p03", patientId: "u02", text: "Prefers a morning call before each visit.", at: now - 49 * HOUR },
+    { id: "n002", providerId: "p02", patientId: "u01", text: "Asked for the ground-floor room.", at: now - 70 * HOUR },
   );
-  state.log.push({ at: now - 5 * hour, who: "HQ", text: "Quiet Orchard Clinic passed its checks" }, { at: now - 3 * hour, who: "HQ", text: "Started checking Dr. Omkar Specimen" }, { at: now - 2 * hour, who: "Copper Bell Hospital", text: "Asked to join the network" });
+  state.tasks.push(
+    { id: "t001", providerId: "p03", patientId: "u02", text: "Call to book the next check-up", due: now + 26 * HOUR, done: false },
+    { id: "t002", providerId: "p03", patientId: "u06", text: "Ask for the earlier test report", due: now - 3 * HOUR, done: false },
+    { id: "t003", providerId: "p02", patientId: "u01", text: "Send the clinic's opening hours", due: now - 20 * HOUR, done: true },
+    { id: "t004", providerId: "p02", patientId: "u03", text: "Call after the skin visit", due: now - 2 * HOUR, done: false },
+    { id: "t005", providerId: "p02", patientId: "u12", text: "Remind about tomorrow's visit", due: now + 5 * HOUR, done: false },
+  );
+  const says = { requested: "asked for a visit at", accepted: "booked a visit at", arrived: "checked in at", completed: "finished a visit at", cancelled: "cancelled a visit at", missed: "missed a visit at", declined: "was told no by" };
+  for (const item of state.bookings) {
+    const { at, status } = item.changes.at(-1);
+    state.log.push({ at, kind: "visit", who: patients.find((one) => one.id === item.patientId).name, text: `${says[status][0].toUpperCase()}${says[status].slice(1)} ${providers.find((one) => one.id === item.providerId).name}` });
+  }
+  state.log.push(
+    { at: now - 5 * HOUR, kind: "provider", who: "HQ", text: "Quiet Orchard Clinic passed its checks" },
+    { at: now - 3 * HOUR, kind: "provider", who: "HQ", text: "Started checking Dr. Omkar Specimen" },
+    { at: now - 2 * HOUR, kind: "provider", who: "Copper Bell Hospital", text: "Asked to join the network" },
+  );
+  state.log.sort((a, b) => a.at - b.at);
   return state;
 }

@@ -28,7 +28,7 @@ export class Page extends EventTarget {
     this.link = link;
     this.clock = new DemoClock();
     this.hospitals = new HospitalVisit((moved, part) => this.dispatchEvent(new CustomEvent("change", { detail: { moved, part, only: "hospitals" } })));
-    this.care = new CareVisit((moved) => this.dispatchEvent(new CustomEvent("change", { detail: { moved, only: "care" } })), care);
+    this.care = new CareVisit((moved, part) => this.dispatchEvent(new CustomEvent("change", { detail: { moved, part, only: "care" } })), care);
     this.#start();
   }
 
@@ -139,6 +139,15 @@ export class Page extends EventTarget {
     this.notice = "";
     return this.care.open();
   }
+
+  showVisits() {
+    this.step = "care";
+    this.notice = "";
+    return this.care.showVisits();
+  }
+
+  /** The black button at the top right. The Hospitals tab has accounts of its own. */
+  sign() { return (this.step === "hospitals" ? this.hospitals : this.care).sign(); }
 
   /** The Hospitals tab has its own rules, in hospital-visit.js. */
   showHospitals() {

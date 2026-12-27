@@ -1,7 +1,8 @@
 # Ten test patients
 
 All ten people and their ID numbers are invented. Their IDs have 14 digits, like an ABHA health ID,
-and start with 00. The last digit is a check digit, so a typing mistake is noticed.
+and start with 00. The last digit is a check digit, so a typing mistake is noticed. The page itself offers Asha Patil only. The
+others work when you type their ID.
 
 | Name | ID number | Age | Home PIN code | Conditions | Allergies |
 | --- | --- | --- | --- | --- | --- |
@@ -20,7 +21,7 @@ The one-time code changes each time. For these patients, the page shows it.
 
 ## Try every flow
 
-1. **Sign in.** Open the care site, choose **Hospitals**, and type an ID or choose a name. Then
+1. **Sign in.** Open the care site, choose **Hospitals**, and type an ID or press **Asha Patil**. Then
    choose **Use this code**.
 2. **Find a hospital.** Keep the home PIN code or type any other one, such as 781001. Choose
    **Show hospitals**. Try the type of doctor, the name search, and a click on the map.
@@ -28,9 +29,9 @@ The one-time code changes each time. For these patients, the page shows it.
    box shows only when the server has an AI key.
 4. **Ask for a visit.** Choose **Ask for a visit**, then **Send request**. It says
    **Waiting for the hospital**.
-5. **Answer as the hospital.** In the same browser, open `partner.html` and sign in as `hospital-desk`
-   with the password `provider-demo`. Pick a time and choose **Accept**. The patient's page then shows
-   **Booked at** that time.
+5. **Answer for the hospital.** In the same browser, open `hq.html` and sign in as `hq` with the password
+   `hq-demo-2027`. Press **Answer** on the overview, pick a time and choose **Confirm this time**. The patient's page then
+   shows **Booked at** that time.
 6. **Try mistakes.** Change one digit of an ID, type a wrong code, use PIN code 999999, or write
    "severe chest pain" in the note. The last one opens the 112 panel and sends nothing.
 7. **Sign out.** Everything about the patient leaves the page, and the chat too.

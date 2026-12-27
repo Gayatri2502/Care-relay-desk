@@ -24,15 +24,19 @@
 </div>
 
 <!-- Plain HTML: it shows and opens without any script. -->
-<aside class="sos glass" aria-label="Emergency">
-  <p><strong>Emergency? Call 112 now.</strong> <span>Do not wait for this service.</span></p>
-  <button class="button danger" type="button" popovertarget="sos-sheet">Get help</button>
-</aside>
+<div class="corner">
+  <aside class="sos glass" aria-label="Emergency">
+    <p><strong>Emergency? Call 112 now.</strong> <span>Do not wait for this service.</span></p>
+    <button class="button danger help" type="button" popovertarget="sos-sheet">Get help</button>
+  </aside>
+  <button class="button sign" type="button" id="sign" data-do="sign">Sign in</button>
+</div>
 
 <header class="bar glass" data-lens>
   <span class="brand" data-brand></span>
   <nav class="tabs" aria-label="Main">
     <button type="button" data-do="showCare" id="tab-book">Book</button>
+    <button type="button" data-do="showVisits" id="tab-visits">My visits</button>
     <button type="button" data-do="home" id="tab-find">Clinics</button>
     <button type="button" data-do="showHospitals" id="tab-hospitals">Hospitals</button>
   </nav>

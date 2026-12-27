@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 from playwright.sync_api import expect
 
-from conftest import CARE, CLINICS, PLAIN, ScriptedModel, sign_in as panel_sign_in
+from conftest import CARE, CLINICS, PLAIN, ScriptedModel, demo_in
 
 ASHA = "00-2026-0107-9199"
 PATIENTS = [("Asha Patil", ASHA, "415001", "Maharashtra"), ("Rohan Deshmukh", "00-2026-0215-8380", "411001", "Maharashtra"), ("Fatima Shaikh", "00-2026-0323-7571", "400001", "Maharashtra"),
@@ -63,14 +63,14 @@ def test_every_demo_id_is_recognised_and_opens_that_patients_own_area(visitor, n
     assert [p for p in visitor.problems if "ERR_FAILED" not in p] == []
 
 
-def test_the_demo_list_signs_in_with_two_clicks(visitor):
+def test_the_one_demo_id_signs_in_with_two_clicks(visitor):
     page = visitor.page
     page.goto(CARE)
     page.click("#tab-hospitals")
-    expect(page.locator(".demo-ids button")).to_have_count(10)
-    page.click(".demo-ids button:has-text('Kavya Nair')")
+    expect(page.locator(".demo-ids button")).to_have_count(1)
+    page.click(".demo-ids button:has-text('Asha Patil')")
     page.click("text=Use this code")
-    title(page, "Hello, Kavya")
+    title(page, "Hello, Asha")
 
 
 @pytest.mark.parametrize("typed,problem", [("123", "14 digits"), ("00-2026-0107-9198", "One of the digits is wrong"), ("00-2026-0107-9207", "We don't know this ID"), ("2345 6789 0123", "Aadhaar")])
@@ -128,13 +128,14 @@ def test_from_sign_in_to_the_hospitals_answer(visitor, site):
     page.click("text=Your visits (1)")
     expect(page.locator("[data-visit]")).to_contain_text("Waiting for the hospital")
 
-    panel_sign_in(page, "partner", "hospital-desk", site=site)  # The hospital's side has its own sign-in.
-    desk = page.locator("[data-request]")
-    expect(desk).to_contain_text("Asha Patil")
-    expect(desk).to_contain_text("Knee pain for a week")
-    desk.locator("select").select_option("10:30")
-    desk.get_by_role("button", name="Accept").click()
-    expect(desk).to_contain_text("Accepted for 10:30")
+    demo_in(page, "hq", "hq", site=site)  # Headquarters answers for the listed hospitals.
+    page.get_by_role("button", name="Answer Asha Patil").click()
+    answer = page.locator("dialog[open]")
+    expect(answer).to_contain_text("Knee pain for a week")
+    answer.locator("select").select_option("10:30")
+    answer.get_by_role("button", name="Confirm this time").click()
+    page.locator("nav [data-do=tab]", has_text="Appointments").first.click()
+    expect(page.locator("[data-table=requests] tbody tr")).to_contain_text("10:30")
     page.goto(site)
     page.click("#tab-hospitals")
     page.click("text=Your visits (1)")
@@ -142,7 +143,7 @@ def test_from_sign_in_to_the_hospitals_answer(visitor, site):
     page.click("text=Cancel this visit")
     expect(page.locator("[data-visit]")).to_contain_text("You withdrew this")
 
-    page.click("text=Sign out")
+    page.click("#sign")
     title(page, "Find a hospital near you")
     assert "Asha Patil" not in page.locator("#view h1, .who").all_text_contents()
     page.reload()
@@ -150,16 +151,17 @@ def test_from_sign_in_to_the_hospitals_answer(visitor, site):
     title(page, "Find a hospital near you")
 
 
-def test_the_desk_can_say_no(visitor):
+def test_headquarters_can_say_no(visitor):
     page = visitor.page
     sign_in(page)
     show(page)
     ask(page)
     title(page, "Your request is waiting")
     desk = visitor.context.new_page()
-    panel_sign_in(desk, "partner", "hospital-desk")
-    desk.click("text=Say no")
-    expect(desk.locator("[data-request]")).to_contain_text("You said no")
+    demo_in(desk, "hq", "hq")
+    desk.get_by_role("button", name="Answer Asha Patil").click()
+    desk.click("dialog >> text=Decline")
+    expect(desk.locator(".toasts")).to_contain_text("Declined.")
     page.bring_to_front()
     page.evaluate("dispatchEvent(new Event('focus'))")  # What a visitor's return to the tab does.
     expect(page.locator("[data-visit]")).to_contain_text("The hospital said no")
@@ -174,8 +176,9 @@ def test_two_browsers_with_the_same_id_see_only_their_own_visits(chrome, visitor
     page = other.new_page()
     sign_in(page)
     expect(page.locator("text=Your visits (")).to_have_count(0)
-    panel_sign_in(page, "partner", "hospital-desk")
-    expect(page.locator("#view")).to_contain_text("No requests yet")
+    demo_in(page, "hq", "hq")
+    page.locator("nav [data-do=tab]", has_text="Appointments").first.click()
+    expect(page.locator("[data-table=requests]")).to_contain_text("No requests.")
     other.close()
 
 
@@ -373,6 +376,6 @@ def test_signing_out_clears_the_chat(visitor):
     visitor.say("My knee has hurt for a week")
     expect(visitor.replies().last).to_contain_text("Bones and joints")
     page.click("#assistant-close")
-    page.click("text=Sign out")
+    page.click("#sign")
     title(page, "Find a hospital near you")
     expect(page.locator("#ns-msgs")).not_to_contain_text("knee")

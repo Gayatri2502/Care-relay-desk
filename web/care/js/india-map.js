@@ -18,7 +18,7 @@ function readColours() {
   const probe = document.createElement("i");
   document.body.append(probe);
   const read = (name) => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; };
-  const colours = Object.fromEntries(["land", "wood", "water", "road", "road-edge", "accent", "ink", "ink-2", "solid"].map((name) => [name, read(`--${name}`)]));
+  const colours = Object.fromEntries(["land", "wood", "water", "road", "road-main", "road-edge", "accent", "ink", "ink-2", "solid"].map((name) => [name, read(`--${name}`)]));
   probe.remove();
   return colours;
 }
@@ -52,13 +52,13 @@ function styleFor(c) {
       road("major-edge", major, c["road-edge"], [7, 1, 12, 4.6, 18, 26]),
       road("major", major, c.road, [7, 0.6, 12, 3, 18, 22]),
       road("highway-edge", ["motorway", "trunk"], c["road-edge"], [5, 1.6, 12, 7, 18, 32]),
-      road("highway", ["motorway", "trunk"], c.road, [5, 1, 12, 5, 18, 28]),
+      road("highway", ["motorway", "trunk"], c["road-main"], [5, 1, 12, 5, 18, 28]),
       { id: "area", type: "fill", source: "area", paint: { "fill-color": c.accent, "fill-opacity": 0.07 } },
       { id: "area-edge", type: "line", source: "area", paint: { "line-color": c.accent, "line-width": 2, "line-dasharray": [1, 2.4] } },
       {
         id: "town", type: "symbol", source: "osm", "source-layer": "place",
         filter: ["match", ["get", "class"], ["city", "town", "village", "suburb"], true, false],
-        layout: { "text-field": nameOf, "text-font": BOLD, "text-size": ["match", ["get", "class"], "city", 17, "town", 15, 13], "text-max-width": 8 }, paint: label,
+        layout: { "text-field": nameOf, "text-font": BOLD, "text-size": ["match", ["get", "class"], "city", 15, "town", 14, 12], "text-max-width": 8 }, paint: label,
       },
       {
         id: "hospital-hit", type: "circle", source: "hospitals", paint: { "circle-radius": 16, "circle-opacity": 0 },
@@ -77,7 +77,7 @@ function styleFor(c) {
       },
       {
         id: "hospital-marked", type: "symbol", source: "hospitals", filter: ["==", ["get", "id"], ""],
-        layout: { "text-field": ["get", "name"], "text-font": BOLD, "text-size": 16, "text-anchor": "bottom", "text-offset": [0, -1], "text-max-width": 12, "text-allow-overlap": true, "text-ignore-placement": true },
+        layout: { "text-field": ["get", "name"], "text-font": BOLD, "text-size": 14, "text-anchor": "bottom", "text-offset": [0, -1], "text-max-width": 12, "text-allow-overlap": true, "text-ignore-placement": true },
         paint: { "text-color": c.ink, "text-halo-color": c.land, "text-halo-width": 3 },
       },
       { id: "middle-halo", type: "circle", source: "middle", paint: { "circle-radius": 18, "circle-color": c.accent, "circle-opacity": 0.2 } },

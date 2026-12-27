@@ -2,7 +2,7 @@
  * Reading the care network's records. The server uses it on all records, and each panel uses it
  * on the part that the server sent to it. Changes are made on the server only.
  */
-import { freeTimes, match } from "./matching.js";
+import { DAY, doctorOf, freeTimes, match, openTimes } from "./matching.js";
 
 export const HOME = { lat: 17.6868, lon: 74.0059, label: "Satara, Maharashtra", zone: "Asia/Kolkata", moved: false };
 export const KINDS = { hospital: "Hospital", clinic: "Clinic", doctor: "Freelance doctor" };
@@ -30,6 +30,10 @@ export class Records extends EventTarget {
   booking(id) { return this.state.bookings.find((item) => item.id === id) ?? null; }
   bookingsOf(field, id) { return this.state.bookings.filter((item) => item[field] === id).sort((a, b) => a.slotStart - b.slotStart); }
 
+  /** The doctor of a booking. A doctor who left keeps the name that the booking has. */
+  doctorName(booking) { return doctorOf(this.provider(booking.providerId), booking.doctorId)?.name ?? booking.doctorName ?? ""; }
+  providerName(booking) { return this.provider(booking.providerId)?.name ?? booking.providerName ?? "A provider that left"; }
+
   /** The patients that one provider may see: only those who asked it for a visit. */
   patientsOf(providerId) {
     const ids = new Set(this.state.bookings.filter((item) => item.providerId === providerId).map((item) => item.patientId));
@@ -40,8 +44,14 @@ export class Records extends EventTarget {
     return match({ providers: this.providers, bookings: this.state.bookings, service, from, now: this.clock(), zone: this.zone, radiusKm, prefer, tried });
   }
 
-  timesOf(providerId, { from, limit = 12, except } = {}) {
+  timesOf(providerId, { from, limit = 12, except, service, doctorId, ahead } = {}) {
     const provider = this.provider(providerId);
-    return provider ? freeTimes(provider, { now: this.clock(), zone: this.zone, bookings: this.state.bookings, from, limit, except }) : [];
+    return provider ? freeTimes(provider, { now: this.clock(), zone: this.zone, bookings: this.state.bookings, from, limit, except, service, doctorId, ahead }) : [];
+  }
+
+  /** Every free time of the next days, with the doctors who have it. */
+  calendar(providerId, { from, except, service, doctorId, days = 7 }) {
+    const provider = this.provider(providerId);
+    return provider ? openTimes(provider, { now: this.clock(), zone: this.zone, bookings: this.state.bookings, from, except, service, doctorId, ahead: days * DAY, limit: Infinity }) : [];
   }
 }

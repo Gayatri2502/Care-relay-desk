@@ -4,20 +4,20 @@ import { Assistant } from "./shared/assistant.js";
 import { PREVIEW } from "./shared/config.js";
 import { clockText, minutesText } from "./shared/time.js";
 import { page } from "./js/session.js";
-import { dayText } from "./js/hospital-views.js";
+import { dayText } from "./shared/time-zone.js";
 import { departmentName } from "./shared/departments.js";
 import { holdsLongNumber, privateDetail, soundsLikeEmergency } from "./js/safety.js";
 
 const isClinics = (info) => info.peerOrigin === page.link.host;
 
 const options = {
-  greeting: "Hello. Tell me what is wrong, and I will look for who can see you soonest. I can also ask them for a visit, or list hospitals near you. How can I help?",
+  greeting: "Hello. Tell me what is wrong, and I will look for who can see you soonest. I can also book it for you, or list hospitals near you. How can I help?",
 
   dialogs: {
     book_care: {
-      title: "Ask for this visit?",
-      sentence: "They see your name, age and language, but not where you are. The visit is booked only when they say yes. This is a demo, so no real provider gets it.",
-      confirm: "Yes, send the request",
+      title: "Book this visit?",
+      sentence: "They see your name, age and language, but not where you are. This is a demo, so no real provider gets it.",
+      confirm: "Yes, book it",
       decline: "Not now",
     },
     book_slot: {
@@ -51,7 +51,7 @@ const options = {
       const { care } = page;
       return {
         With: check.item.provider.name, Where: check.item.provider.area, When: care.when(check.slotStart), Drive: `About ${check.item.travelMin} min`,
-        For: care.patient.name, "Type of doctor": departmentName(check.service), "Fee, paid there": `₹${check.item.provider.fee}`,
+        For: care.patient.name, "Type of doctor": departmentName(check.service), "Fee, paid there": `₹${check.item.provider.fee}`, Booking: check.item.provider.instant ? "Confirmed at once" : "Only when they accept",
       };
     }
     if (action === "request_visit") {

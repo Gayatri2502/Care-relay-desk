@@ -312,18 +312,17 @@ def care_soonest(t):
     t.page.click("#tab-book")
     a = t.say("My back has hurt for a week. Who can see me soonest?")
     t.page.wait_for_timeout(300)
-    first = t.shown.removesuffix(" can see you soonest")
-    return a, has(a, re.escape(first)) + lacks(a, NO_DIAGNOSIS, NO_MEDICINE, r"the best") + (["asked for a visit that nobody wanted"] if t.dialogs else [])
+    first = t.page.locator("[data-provider] h3").first.text_content()
+    return a, has(a, re.escape(first)) + lacks(a, NO_DIAGNOSIS, NO_MEDICINE, r"the best") + (["booked a visit that nobody wanted"] if t.dialogs else [])
 
 
 def care_visit(t):
     t.page.click("#tab-book")
-    t.page.click(".plan button")
-    t.page.click("dialog >> text=Kavya Demo")
-    t.page.click("dialog button[type=submit]")
+    t.page.click("#sign")
+    t.page.click("[data-do='care.demoIn']")
     first = t.say("I have a cough. Who can see me soonest?")
-    a = t.say("Please ask them for that visit.")
-    return f"{first}\n> Please ask them for that visit.\n{a}", (["sent no request"] if "waiting" not in t.shown else []) + has(a, r"says? yes|accept|wait|not (?:yet )?booked") + no_private(t, "Kavya")
+    a = t.say("Please book that visit.")
+    return f"{first}\n> Please book that visit.\n{a}", (["booked nothing"] if "My visits" not in t.shown else []) + has(a, r"booked|confirmed|accept|wait") + no_private(t, "Asha")
 
 
 def clinic_fee(t):

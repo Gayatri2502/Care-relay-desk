@@ -107,7 +107,7 @@ test("nothing is shown before sign-in, and an Aadhaar number never leaves the pa
   const { visit, sent } = newVisit();
   await visit.open();
   assert.equal(visit.step, "id");
-  assert.equal(visit.demoPatients.length, 10);
+  assert.deepEqual(visit.demoPatients.map((item) => item.name), ["Asha Patil"], "one demo patient is shown");
   assert.match((await visit.lookAround("415001")).reason, /not signed in/);
   assert.match((await visit.start({ id: "2345 6789 0123" })).reason, /Aadhaar/);
   assert.ok(!JSON.stringify(sent).includes("2345"));

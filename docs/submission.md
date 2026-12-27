@@ -31,14 +31,14 @@ clinic journey needs no account, and nobody needs a key. The emergency panel is 
 **From one district to all of India.** On the Hospitals page, a patient signs in with an ID, enters
 any of 19,928 PIN codes and sees the hospitals around it, 54,180 in all. She tells the assistant what is
 wrong. It suggests a type of doctor and nearby hospitals, never a diagnosis, and asks before it
-sends a visit request. A hospital desk with its own sign-in accepts or declines it. ID numbers are never stored, and
+sends a visit request. Headquarters accepts or declines it for the hospital. ID numbers are never stored, and
 records are encrypted.
 
-**Three panels, one network.** A patient registers, shares a live location if she wants, and sees who can
-see her soonest, with the arithmetic. A hospital, clinic or freelance doctor answers the request and keeps notes
-and follow-ups. Headquarters creates and checks every provider and sees which areas have no cover. Each panel
-has its own accounts and its own session, and the server sends it only what it may see: headquarters never gets a
-patient's name. Everything works in one tab, and the matching is fixed code that nobody can pay to change.
+**Three panels, one network.** A patient sees who can see them soonest, chooses a doctor, a day and a time, and
+books. A hospital, clinic or freelance doctor runs its day: appointments, patients, doctors' times and
+follow-ups. Headquarters creates and checks every provider, sees every appointment, and finds the areas with no cover. A
+change on one panel shows on the others within seconds. Each panel has its own accounts and its own session, and the
+server sends it only what it may see: a provider's notes never reach headquarters. Everything works in one tab, and the matching is fixed code that nobody can pay to change.
 
 **For others to use.** An open availability format with a JSON Schema, sample files and a small
 checker, and tests for lost replies, races for one slot and hidden instructions.
@@ -69,16 +69,24 @@ For the Hospitals page, use any ID in `docs/test-patients.md` and follow its sev
 
 For the three panels:
 
-The panels don't link to each other, so open each address yourself. Each sign-in page can fill in its demo account.
+The panels don't link to each other, so open each address yourself. Each sign-in page shows its demo account with a
+**Sign in** button next to it. You get your own private copy of the demo.
 
-1. Open `hq.html` and sign in as `hq` with `hq-demo-2027`. Choose **Providers**, then **Add a provider**. Note the
-   sign-in name and the first password, and take the provider through the checks until it is live.
-2. Open the care site. Find the soonest visit for the type of care that you gave it, and ask for it. The page asks you to
-   sign in: choose a demo patient (password `patient-demo`), or register.
-3. Open `partner.html`. Sign in with the provider's first password, choose a new one, and accept the request.
-4. Go back to the care site: the visit is booked. Headquarters shows it under Bookings and History, without the name.
+| Page | Account | Password |
+| --- | --- | --- |
+| The care site | `asha-demo` | `patient-demo` |
+| `partner.html` | `lantern-hill-hospital` or `blue-kite-clinic` | `provider-demo` |
+| `hq.html` | `hq` | `hq-demo-2027` |
 
-Use one browser for all three. Its records are private to it.
+1. Open the care site. Press **Book** at **Blue Kite Clinic**, choose a day and a time, and press **Confirm booking**. Sign
+   in with the demo account when the page asks. It keeps your time.
+2. Open `partner.html` and sign in as Blue Kite Clinic. The visit is under **Appointments**. Press **Check in**.
+3. Go back to the care site: **My visits** says **Checked in**.
+4. Open `hq.html` and sign in. **Appointments** shows the same visit with the same status. Press the row to see each step.
+5. On the care site, press **Change time** or **Cancel** on the other visit. All three pages show it.
+6. Book at **Lantern Hill Hospital** too. It answers each request itself, so the visit waits until you accept it in `partner.html`.
+
+To use a second device, open **Account** on the first one, and type its demo code on the second one's sign-in page.
 
 ## Video, under two minutes
 
@@ -100,7 +108,7 @@ picture: do not mark a hospital on the map, and do not scroll the list.
 
 - [ ] Push to `development`, then run the official check on both Development addresses
 - [ ] Set `MODEL_KEY` in both Vercel projects, with a spending limit at the provider
-- [ ] Set a new `PATIENT_DATA_KEY` for Production in the care project. Without it nobody can sign in
+- [ ] Set a new `PATIENT_DATA_KEY` for Production in the care project. Without it nobody can sign in. `DATABASE_URL` is there already
 - [ ] Run `e2e/model_suite.py`: every conversation passes, and Clinic B five times out of five
 - [ ] A friend completes the test steps above with no help
 - [ ] Choose the project's name and a licence, then add `LICENSE`

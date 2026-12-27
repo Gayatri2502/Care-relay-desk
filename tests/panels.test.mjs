@@ -6,7 +6,7 @@ import { readdirSync } from "node:fs";
 import test from "node:test";
 import { DEMO_PASSWORD } from "../server/care/accounts.js";
 import { KEY } from "../web/care/js/network/panel-network.js";
-import { SITE, browser } from "./care-server.mjs";
+import { SITE, browser, inDatabase } from "./care-server.mjs";
 import { json, read } from "./helpers.mjs";
 
 const NOON = Date.parse("2026-12-28T12:00:00+05:30");
@@ -37,6 +37,11 @@ test("an account works on its own panel only", async () => {
 test("the browser sends each cookie to its own panel, and no script can read it", async () => {
   const one = browser({ now: NOON });
   for (const role of Object.keys(DEMO)) await enter(one, role);
+  // With a database, one more cookie says which demo it is. It opens no account.
+  const shared = one.jar.get("__Secure-care_demo");
+  one.jar.delete("__Secure-care_demo");
+  assert.equal(Boolean(shared), inDatabase);
+  if (shared) assert.match(shared.line, /Path=\/api\/care; HttpOnly; SameSite=Strict; Max-Age=\d+; Secure$/);
   assert.deepEqual([...one.jar].map(([name, { path }]) => [name, path]), Object.keys(DEMO).map((role) => [`__Secure-care_${role}`, `/api/care/${role}`]));
   for (const [, { line }] of one.jar) assert.match(line, /HttpOnly; SameSite=Strict; Max-Age=1800; Secure$/);
 });
@@ -61,7 +66,7 @@ test("a cookie that is moved to another panel, browser or name opens nothing", a
 });
 
 test("without a sign-in, a panel shows no people, and every change is refused", async () => {
-  const names = { patient: ["saveProfile", "request", "reschedule", "cancel", "changePassword"], partner: ["saveProfile", "setAvailable", "toggleTime", "answer", "addNote", "addTask", "setTask", "answerRequest", "changePassword"], hq: ["saveProvider", "newPassword", "setStage", "removeProvider", "reset", "changePassword"] };
+  const names = { patient: ["saveProfile", "request", "reschedule", "cancel", "changePassword"], partner: ["saveProfile", "setAvailable", "toggleTime", "saveDoctor", "setDoctor", "removeDoctor", "answer", "addNote", "addTask", "setTask", "changePassword"], hq: ["saveProvider", "newPassword", "setStage", "removeProvider", "savePatient", "cancelVisit", "answerRequest", "reset", "changePassword"] };
   for (const [role, actions] of Object.entries(names)) {
     const network = browser({ now: NOON }).network(role);
     await network.look();
@@ -74,7 +79,7 @@ test("without a sign-in, a panel shows no people, and every change is refused", 
 
 test("a panel has no address for another panel's actions", async () => {
   const one = browser({ now: NOON });
-  const wrong = { patient: ["answer", "setStage", "reset", "saveProvider", "newPassword", "addNote"], partner: ["setStage", "saveProvider", "removeProvider", "newPassword", "reset", "request", "cancel"], hq: ["answer", "addNote", "request", "cancel", "register", "join"] };
+  const wrong = { patient: ["answer", "setStage", "reset", "saveProvider", "newPassword", "addNote", "cancelVisit", "savePatient", "saveDoctor"], partner: ["setStage", "saveProvider", "removeProvider", "newPassword", "reset", "request", "cancel", "cancelVisit", "savePatient", "answerRequest"], hq: ["answer", "addNote", "request", "cancel", "register", "join", "saveDoctor"] };
   for (const [role, actions] of Object.entries(wrong)) {
     const network = await enter(one, role);
     const before = network.state;
@@ -90,7 +95,7 @@ test("each panel gets only the records that it may see", async () => {
   assert.equal((await patient.do("register", ME)).ok, true);
   assert.equal((await ask(patient)).ok, true);
   assert.deepEqual(patient.state.patients.map((item) => item.name), [ME.name]);
-  assert.deepEqual(Object.keys(patient.booking("busy-0") ?? patient.state.bookings.find((item) => item.id.startsWith("busy"))).sort(), ["id", "providerId", "slotStart", "status"], "other visits are only taken times");
+  assert.deepEqual(Object.keys(patient.booking("busy-0") ?? patient.state.bookings.find((item) => item.id.startsWith("busy"))).sort(), ["doctorId", "id", "providerId", "slotStart", "status"], "other visits are only taken times");
   assert.equal(patient.state.providers.some((item) => item.stage !== "live"), false);
 
   const asked = await enter(one, "partner");
@@ -98,14 +103,15 @@ test("each panel gets only the records that it may see", async () => {
   assert.ok(asked.state.bookings.every((item) => item.providerId === "p02" && item.travelMin === undefined && item.tried === undefined));
   assert.ok(asked.state.patients.some((item) => item.name === ME.name && item.phone === ME.phone));
 
-  const other = await enter(one, "partner", "clear-pond-eye-clinic");
-  assert.deepEqual([other.state.patients.length, other.state.bookings.length, other.state.notes.length], [0, 0, 0]);
+  const other = await enter(one, "partner", "lantern-hill-hospital");
+  assert.deepEqual(other.state.providers.map((item) => item.id), ["p03"]);
+  assert.ok(![other.state.patients, other.state.bookings, other.state.notes, other.state.tasks].flat().some((item) => item.name === ME.name || (item.providerId && item.providerId !== "p03")));
 
   const hq = await enter(one, "hq");
   assert.equal(hq.state.providers.length, 13);
+  assert.equal(hq.state.patients.find((item) => item.name === ME.name).user, ME.user, "HQ manages patient records");
   const sent = one.replies.at(-1).text;
-  for (const word of [ME.name, "Zubeida", ME.phone, "Asha", "Prefers a morning call", "hash", "sessions", "\"travelMin\""]) assert.ok(!sent.includes(word), `HQ got ${word}`);
-  assert.match(hq.state.patients.at(-1).name, /^Patient [0-9A-F]{4}$/);
+  for (const word of ["Prefers a morning call", "Call to book the next check-up", "hash", "sessions", "\"travelMin\"", "\"lat\":17.7"]) assert.ok(!sent.includes(word), `HQ got ${word}`);
 });
 
 test("nobody can act for someone else by naming them in the request", async () => {
@@ -114,13 +120,14 @@ test("nobody can act for someone else by naming them in the request", async () =
   const { id } = await ask(asha);
   await asha.do("signOut");
   assert.match((await asha.do("move", { lat: 51.5, lon: 0, label: "x", zone: "Europe/London" })).reason, /open visit/, "moving the demo would end her visit");
-  const rohan = await enter(one, "patient", "rohan-demo");
+  const rohan = one.network("patient");
+  assert.equal((await rohan.do("register", ME)).ok, true);
   assert.equal((await rohan.do("cancel", { id, patientId: "u01", who: "u01" })).ok, false);
   assert.equal((await rohan.do("reschedule", { id, patientId: "u01", slotStart: NOON + 300 * MINUTE })).ok, false);
   const other = await enter(one, "partner", "lantern-hill-hospital");
   assert.equal((await other.do("answer", { id, providerId: "p02", answer: "accepted" })).ok, false);
-  assert.equal((await other.do("addNote", { providerId: "p02", patientId: "u01", text: "x" })).ok, false);
-  await other.do("saveProfile", { ...DOCTOR, id: "p02", stage: "live", km: "0", available: false });
+  assert.equal((await other.do("addNote", { providerId: "p02", patientId: rohan.session.who, text: "x" })).ok, false, "a patient who never asked this provider");
+  await other.do("saveProfile", { ...DOCTOR, services: other.state.providers[0].services, id: "p02", stage: "live", km: "0", available: false });
   const hq = await enter(one, "hq");
   assert.equal(hq.provider("p02").name, "Blue Kite Clinic");
   assert.deepEqual([hq.provider("p03").name, hq.provider("p03").east], ["Dr. Test Person", -3.9], "its own profile, but never its place");
@@ -167,11 +174,12 @@ test("signing out, 30 quiet minutes, a removed account and a reset all end a ses
   assert.equal(patient.session, null, "looking by itself did not keep it alive");
   assert.deepEqual(patient.state.patients, [], "and nothing about the patient stays on the page");
 
-  const eyes = await enter(one, "partner", "clear-pond-eye-clinic");
   const hq = await enter(one, "hq");
-  assert.equal((await hq.do("removeProvider", { id: "p08" })).ok, true);
-  await eyes.look();
-  assert.equal(eyes.session, null);
+  const { secret } = await hq.do("saveProvider", DOCTOR);
+  const doctor = await one.signedIn("partner", secret.user, secret.password);
+  assert.equal((await hq.do("removeProvider", { id: hq.state.providers.at(-1).id })).ok, true);
+  await doctor.look();
+  assert.equal(doctor.session, null);
   assert.equal((await hq.do("reset")).ok, true);
   assert.equal(hq.session, null);
 });
@@ -199,7 +207,7 @@ test("a new account needs a free name and a real password", async () => {
   assert.equal(patient.session, null);
 });
 
-test("what the browser keeps is unreadable, and a changed copy is not accepted", async () => {
+test("what the browser keeps is unreadable, and a changed copy is not accepted", { skip: inDatabase && "the browser keeps nothing" }, async () => {
   const one = browser({ now: NOON });
   const patient = one.network("patient");
   await patient.do("register", ME);
@@ -237,7 +245,7 @@ test("two tabs that change records at once keep both changes", async () => {
   assert.deepEqual([hq.provider("p02").available, hq.provider("p11").stage], [false, "live"]);
 });
 
-test("the hospital desk needs its own account, and a provider cannot use it", async () => {
+test("requests to listed hospitals are answered at HQ, and nowhere else", async () => {
   const one = browser({ now: NOON });
   const { demo_patients: [person] } = await (await one.call("/api/patient?do=me", null, { method: "GET" })).json();
   const { demo_code: code } = await (await one.call("/api/patient?do=start", { id: person.id })).json();
@@ -247,16 +255,56 @@ test("the hospital desk needs its own account, and a provider cannot use it", as
 
   const kite = await enter(one, "partner");
   assert.equal(kite.state.desk, undefined);
-  assert.match((await kite.do("answerRequest", { id: "x", answer: "declined" })).reason, /cannot do that/);
-  const desk = await enter(one, "partner", "hospital-desk");
-  assert.deepEqual([desk.state.providers.length, desk.state.patients.length, desk.state.desk.length], [0, 0, 1]);
-  assert.match((await desk.do("setAvailable", { available: false })).reason, /cannot do that/);
-  const [{ id }] = desk.state.desk;
-  assert.equal((await desk.do("answerRequest", { id, answer: "booked", time: "9" })).ok, false);
-  assert.equal((await desk.do("answerRequest", { id, answer: "booked", time: "09:30" })).ok, true);
-  assert.equal(desk.state.desk[0].status, "booked");
+  const hq = await enter(one, "hq");
+  assert.equal(hq.state.desk.length, 1);
+  const [{ id }] = hq.state.desk;
+  assert.equal((await hq.do("answerRequest", { id, answer: "booked", time: "9" })).ok, false);
+  assert.equal((await hq.do("answerRequest", { id, answer: "booked", time: "09:30" })).ok, true);
+  assert.equal(hq.state.desk[0].status, "booked");
   const me = await (await one.call("/api/patient?do=me", null, { method: "GET" })).json();
   assert.equal(me.requests[0].time, "09:30", "the patient gets the answer");
+});
+
+test("one patient, two providers in different places and one administrator have a demo account", async () => {
+  const one = browser({ now: NOON });
+  const shown = {};
+  for (const role of Object.keys(DEMO)) {
+    const network = one.network(role);
+    await network.look();
+    shown[role] = network.demo.map((item) => item.user);
+  }
+  assert.deepEqual(shown, { patient: ["asha-demo"], partner: ["lantern-hill-hospital", "blue-kite-clinic"], hq: ["hq"] });
+  const kite = await enter(one, "partner");
+  const hill = await enter(one, "partner", "lantern-hill-hospital");
+  for (const panel of [kite, hill]) {
+    assert.ok(panel.state.bookings.length >= 10 && panel.state.patients.length >= 5 && panel.state.providers[0].doctors.length >= 2);
+    assert.ok(panel.state.bookings.every((item) => panel.patient(item.patientId)), "every visit has its patient");
+  }
+  assert.ok(kite.patientsOf("p02").some((item) => item.name === "Asha Demo") && hill.patientsOf("p03").some((item) => item.name === "Asha Demo"));
+});
+
+test("a visit from the patient's booking to HQ's figures: each panel shows the same status", async () => {
+  const one = browser({ now: NOON });
+  const asha = await enter(one, "patient");
+  const hill = await enter(one, "partner", "lantern-hill-hospital");
+  const hq = await enter(one, "hq");
+  const { id, status } = await ask(asha, "p03");
+  const everywhere = async () => { await Promise.all([asha, hill, hq].map((panel) => panel.look())); return [asha, hill, hq].map((panel) => panel.booking(id).status); };
+  assert.equal(status, "requested");
+  assert.deepEqual(await everywhere(), ["requested", "requested", "requested"]);
+  await hill.do("answer", { id, answer: "accepted" });
+  assert.deepEqual(await everywhere(), ["accepted", "accepted", "accepted"]);
+  const [, , later] = asha.timesOf("p03", { from: asha.booking(id).slotStart });
+  assert.equal((await asha.do("reschedule", { id, slotStart: later })).ok, true);
+  await everywhere();
+  assert.deepEqual([hill, hq].map((panel) => panel.booking(id).slotStart), [later, later]);
+  await asha.do("cancel", { id });
+  assert.deepEqual(await everywhere(), ["cancelled", "cancelled", "cancelled"]);
+  assert.match((await hill.do("answer", { id, answer: "accepted" })).reason, /has changed/, "nobody can accept a cancelled visit");
+  const second = await ask(asha, "p02");
+  await hq.do("cancelVisit", { id: second.id, reason: "The clinic is closed" });
+  await asha.look();
+  assert.deepEqual([asha.booking(second.id).status, asha.booking(second.id).reason], ["cancelled", "The clinic is closed"]);
 });
 
 test("no panel's page links to another panel, and only the server holds passwords and seed records", () => {

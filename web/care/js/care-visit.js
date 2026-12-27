@@ -1,39 +1,70 @@
+import { LIVE_LOCATION } from "../../shared/config.js";
 import { departmentName } from "../../shared/departments.js";
 import { timeIn, whenIn } from "../../shared/time-zone.js";
+import { MINUTE } from "../../shared/time.js";
 import { India, kmBetween } from "./india.js";
 import { LiveLocation, placeMemory } from "./location.js";
-import { RADIUS_KM, whyFirst } from "./network/matching.js";
+import { ACTIVE, BOOK_DAYS, DAY, RADIUS_KM, byDay, dayNumber, doctorsOf, roadMinutes, whyFirst } from "./network/matching.js";
 import { PanelNetwork } from "./network/panel-network.js";
+import { CHECK_IN_MIN } from "./reachability.js";
 
 const refuse = (reason, field = "") => ({ ok: false, reason, field });
 const OK = { ok: true };
 const FAR_KM = 40; // Further from the network than this, and a search finds nothing.
+const HOUR = 60 * MINUTE;
+const GONE = "This provider is not taking patients any more. Nothing was booked.";
+
+/** What somebody else did to a visit, for the small notice: [tone, words]. */
+const NEWS = {
+  accepted: (name, when) => ["good", `${name} confirmed your appointment: ${when}.`],
+  declined: (name) => ["bad", `${name} declined your appointment. You can find another time under My visits.`],
+  expired: (name) => ["bad", `${name} did not answer in time. You can find another time under My visits.`],
+  arrived: (name) => ["good", `You are checked in at ${name}.`],
+  completed: (name) => ["good", `Your appointment at ${name} is completed.`],
+  missed: (name) => ["bad", `${name} marked your appointment as missed.`],
+  cancelled: (name, when) => ["bad", `Your appointment at ${name}, ${when}, was cancelled by headquarters.`],
+};
 
 /**
- * The Book tab: who is signed in, where they are, what they need, and their visits. The page's
- * buttons and the assistant call the same methods. A pop-up is open while "sheet" is set.
+ * The Book and My visits tabs: who is signed in, where they are, what they need, and their
+ * visits. The page's buttons and the assistant call the same methods. A pop-up is open while
+ * "sheet" is set. tell(text, tone) shows a small notice.
  *
- * Anyone can search. Asking for a visit needs the patient's own sign-in, which the server checks.
+ * Anyone can search and look at times. Booking needs the patient's own sign-in, which the server
+ * checks. Nothing here says "booked" before the server did.
  */
 export class CareVisit {
-  constructor(changed, { network = new PanelNetwork("patient"), location = new LiveLocation(), india = new India(), places = placeMemory } = {}) {
-    Object.assign(this, { changed, network, location, india, places });
-    this.step = "start"; // start | matches | visits
+  constructor(changed, { network = new PanelNetwork("patient"), location = new LiveLocation(), india = new India(), places = placeMemory, live = LIVE_LOCATION, tell = () => {} } = {}) {
+    Object.assign(this, { changed, network, location, india, places, live, tell });
+    this.step = "find"; // find | visits
     this.sheet = null; // { name, ...details, problem, field }
     this.service = "general";
+    this.kind = ""; // "", hospital, clinic or doctor
+    this.words = "";
+    this.part = "upcoming"; // of My visits: upcoming | history
     this.radiusKm = RADIUS_KM;
     this.finding = false;
-    this.notice = "";
-    this.place = places.read() ?? this.#demoPlace();
+    const kept = places.read();
+    this.place = kept && (live || kept.source !== "live") ? kept : this.#demoPlace();
     this.version = 0; // Goes up when an answer could change, so the assistant cannot book on old facts.
+    this.reminded = new Set();
     let who = null;
+    let facts = "";
     network.addEventListener("change", () => {
+      this.#memo = null;
       if (this.patientId !== who) {
         if (who) this.#leave(); // Signed out here, in another tab, or by itself after 30 minutes.
         who = this.patientId;
+        this.#known = null;
       }
       if (this.place.source === "demo") this.place = this.#demoPlace();
-      this.version += 1;
+      // The page asks for news every few seconds. An answer stays good when nothing is new.
+      const { centre, providers, bookings } = network.state;
+      const now = JSON.stringify([who, centre, providers, bookings]);
+      if (now !== facts) this.version += 1;
+      facts = now;
+      this.#news();
+      this.remind();
       this.changed(false);
     });
   }
@@ -42,7 +73,7 @@ export class CareVisit {
   #leave() {
     this.location.stop();
     this.places.write(null);
-    Object.assign(this, { place: this.#demoPlace(), step: "start", sheet: null, notice: "", newest: null, tried: [], offered: null });
+    Object.assign(this, { place: this.#demoPlace(), step: "find", part: "upcoming", sheet: null, offered: null, reminded: new Set() });
     this.onPerson?.(); // The assistant forgets the chat.
   }
 
@@ -59,15 +90,15 @@ export class CareVisit {
   }
 
   #open(sheet) {
-    this.sheet = { problem: "", field: "", key: `${sheet.name} ${sheet.id ?? ""} ${sheet.slotStart ?? ""}`, ...sheet };
+    this.sheet = { problem: "", field: "", turn: 0, ...sheet };
     this.changed(false);
     return OK;
   }
 
-  /** Says a problem in the open pop-up, or on the page. */
+  /** Says a problem in the open pop-up, or in a small notice. */
   #say(answer) {
-    if (this.sheet) Object.assign(this.sheet, { problem: answer.reason, field: answer.field ?? "" });
-    else this.notice = answer.reason;
+    if (this.sheet) Object.assign(this.sheet, { problem: answer.reason, field: answer.field ?? "", turn: this.sheet.turn + 1 });
+    else this.tell(answer.reason, "bad");
     this.changed(false);
     return answer;
   }
@@ -76,71 +107,108 @@ export class CareVisit {
   get patient() { return this.network.patient(this.patientId); }
   get zone() { return this.network.zone; }
   get now() { return this.network.clock(); }
-  get visits() { return this.patientId ? this.network.bookingsOf("patientId", this.patientId).toReversed() : []; }
+  get visits() { return this.patientId ? this.network.bookingsOf("patientId", this.patientId) : []; }
+  /** Still open, soonest first. */
+  get upcoming() { return this.visits.filter((item) => ACTIVE.includes(item.status)); }
+  /** Over, newest first. */
+  get history() { return this.visits.filter((item) => !ACTIVE.includes(item.status)).toReversed(); }
   get farAway() { return kmBetween(this.place, this.network.centre) > FAR_KM; }
   when(ms) { return whenIn(ms, this.zone, this.now); }
   clock(ms) { return timeIn(ms, this.zone); }
+  leaveBy({ slotStart, travelMin = 0 }) { return slotStart - (travelMin + CHECK_IN_MIN) * MINUTE; }
 
+  /* ---- Who can see the patient ---- */
+  #memo = null; // The last search. The list, the map and the assistant share it.
   search(service = this.service, tried = []) {
-    return this.network.search({ service, from: this.place, radiusKm: this.radiusKm, prefer: this.patient?.prefer ?? "", tried });
+    const { lat, lon } = this.place;
+    const key = [service, tried, lat, lon, this.radiusKm, this.patient?.prefer, Math.floor(this.now / MINUTE)].join();
+    if (this.#memo?.key !== key) this.#memo = { key, answer: this.network.search({ service, from: this.place, radiusKm: this.radiusKm, prefer: this.patient?.prefer ?? "", tried }) };
+    return this.#memo.answer;
   }
   whyFirst(matches) { return whyFirst(matches, (ms) => this.when(ms)); }
 
-  /* ---- Moving around ---- */
-  open() { return this.#go(this.step); }
-  start() { return this.#go("start"); }
-  showVisits() { this.notice = ""; return this.patient ? this.#go("visits") : this.choosePerson(); }
-  closeSheet() { this.sheet = null; this.changed(false); return OK; }
+  /** The search as the page lists it: { soon, later, no }. "later" has no time in the next 36 hours. */
+  list() {
+    const { matches, excluded } = this.search();
+    const words = this.words.trim().toLowerCase();
+    const wanted = ({ provider }) => (!this.kind || provider.kind === this.kind)
+      && (!words || [provider.name, provider.area, ...doctorsOf(provider).map((item) => item.name)].join(" ").toLowerCase().includes(words));
+    const later = excluded.filter((item) => item.reason === "full" && wanted(item))
+      .map((item) => ({ ...item, travelMin: roadMinutes(item.km), slotStart: this.network.calendar(item.provider.id, { service: this.service, days: BOOK_DAYS })[0]?.at }));
+    return {
+      soon: matches.filter(wanted),
+      later: later.filter((item) => item.slotStart).sort((a, b) => a.slotStart - b.slotStart),
+      no: [...later.filter((item) => !item.slotStart), ...excluded.filter((item) => item.reason === "paused" && wanted(item))],
+    };
+  }
 
+  /* ---- Moving around ---- */
+  open() { return this.#go("find"); }
+  showVisits() { return this.patient ? this.#go("visits") : this.#open({ name: "signIn", then: "visits" }); }
+  showPart(part) { this.part = part; this.changed(false); return OK; }
+  closeSheet() { this.sheet = null; this.changed(false); return OK; }
   tryAgain() { return this.network.look(); }
 
   /* ---- Who ---- */
-  choosePerson() { return this.#open({ name: this.patient ? "me" : "signIn" }); }
-  /** "then" is the time that someone chose before they signed in. */
+  /** The black button at the top right. */
+  sign() { return this.network.session ? this.signOut() : this.#open({ name: "signIn" }); }
+  account() { return this.#open({ name: this.patient ? "me" : "signIn" }); }
+  /** "then" is what the visitor wanted before they had to sign in. */
   signInPage() { return this.#open({ name: "signIn", then: this.sheet?.then }); }
   register() { return this.#open({ name: "profile", then: this.sheet?.then }); }
   editProfile() { return this.patient ? this.#open({ name: "profile", id: this.patientId }) : this.register(); }
   askPassword() { return this.#open({ name: "password" }); }
 
-  /** Fills in the form with a public demo account. The visitor still presses "Sign in". */
-  fillDemo(user) {
-    const fill = this.network.demo.find((item) => item.user === user);
-    return this.#open({ name: "signIn", then: this.sheet?.then, id: user, fill });
-  }
-
   async signIn(values) { return this.#enter(await this.network.do("signIn", values)); }
+  /** One press with the public demo account. */
+  demoIn(user) { return this.signIn(this.network.demo.find((item) => item.user === user) ?? {}); }
 
   async saveProfile(values) {
     if (!this.patient) return this.#enter(await this.network.do("register", values));
     const answer = await this.network.do("saveProfile", values);
-    return answer.ok ? this.closeSheet() : this.#say(answer);
+    if (!answer.ok) return this.#say(answer);
+    this.tell("Changes saved.");
+    return this.closeSheet();
   }
 
   #enter(answer) {
     if (!answer.ok) return this.#say(answer);
-    this.notice = "";
     const { then } = this.sheet ?? {};
     this.sheet = null;
-    if (then) return this.chooseTime(then);
+    this.tell(`Welcome, ${this.network.session.name}.`);
+    if (then?.name) return this.#open({ ...then, problem: "" });
     this.onPerson?.();
+    if (then === "visits") return this.#go("visits");
     this.changed(true);
     return OK;
   }
 
   async changePassword(values) {
     const answer = await this.network.do("changePassword", values);
-    return answer.ok ? this.closeSheet() : this.#say(answer);
+    if (!answer.ok) return this.#say(answer);
+    this.tell("Your new password works from now on.");
+    return this.closeSheet();
   }
 
   async signOut() {
     const answer = await this.network.do("signOut");
-    return answer.ok ? this.#go("start") : this.#say(answer);
+    if (!answer.ok) return this.#say(answer);
+    this.tell("You are signed out.");
+    return this.#go("find");
   }
 
-  /* ---- Where ---- */
+  /** Shows the same demo as another device. */
+  async openDemo(values) {
+    const answer = await this.network.do("openDemo", values);
+    if (!answer.ok) return this.#say(answer);
+    this.tell("This page now shows the other device's demo.");
+    return OK;
+  }
+
+  /* ---- Where. Live location is off in shared/config.js for now, and nothing else depends on it. ---- */
   async useLiveLocation() {
+    if (!this.live) return refuse("Live location is switched off. Please use a PIN code.");
     this.finding = true;
-    this.notice = "";
     this.changed(false);
     const answer = await this.location.now();
     this.finding = false;
@@ -148,7 +216,7 @@ export class CareVisit {
   }
 
   follow(on) {
-    if (on) this.location.follow((place) => this.#moveTo(place, true), (reason) => this.#say(refuse(reason)));
+    if (on && this.live) this.location.follow((place) => this.#moveTo(place, true), (reason) => this.#say(refuse(reason)));
     else this.location.stop();
     this.changed(false);
     return OK;
@@ -191,86 +259,162 @@ export class CareVisit {
     const zone = this.place.source === "pin" ? "Asia/Kolkata" : Intl.DateTimeFormat().resolvedOptions().timeZone;
     const answer = await this.network.do("move", { lat, lon, label: this.place.label, zone });
     if (!answer.ok) return this.#say(answer);
-    this.sheet = null;
-    this.changed(false);
-    return OK;
+    this.tell(`The demo's providers are now around ${this.place.label}.`);
+    return this.closeSheet();
   }
 
-  /* ---- What, and with whom ---- */
+  /* ---- What ---- */
   chooseService(service) {
     this.service = service;
     this.version += 1;
     this.changed(false);
     return OK;
   }
+  chooseKind(kind) { this.kind = kind; this.changed(false, "rows"); return OK; }
+  searchFor(words) { this.words = words; this.changed(false, "rows"); return OK; }
 
+  /** The whole list again, for the assistant and after a filter found nobody. */
   find() {
+    Object.assign(this, { kind: "", words: "", radiusKm: RADIUS_KM });
     if (this.farAway) return this.#open({ name: "far" });
-    this.notice = "";
-    this.radiusKm = RADIUS_KM;
-    return this.#go("matches");
+    return this.#go("find");
   }
 
   /** Only after the visitor asks for it. */
   lookFurther() { this.radiusKm = 50; this.version += 1; this.changed(false); return OK; }
 
-  /** The question before a request is sent. value is "provider time". */
-  chooseTime(value) {
-    if (!this.patient) return this.#open({ name: "signIn", then: value });
-    const [providerId, time] = String(value).split(" ");
-    const slotStart = Number(time);
-    const item = this.search().matches.find((one) => one.provider.id === providerId);
-    if (!item) return this.#say(refuse("This provider cannot see you any more. Here is what is open now."));
-    return this.#open({ name: "confirm", id: providerId, slotStart, tried: this.tried ?? [] });
+  /* ---- Choosing a doctor, a day and a time. One pop-up does all three. ---- */
+  #reach(providerId) {
+    const provider = this.network.provider(providerId);
+    if (!provider || provider.stage !== "live" || !provider.available) return null;
+    const km = kmBetween(this.place, provider);
+    return { provider, km, travelMin: roadMinutes(km) };
   }
 
-  otherTimes(providerId) { return this.#open({ name: "times", id: providerId }); }
-
-  /** Sends the request in the open pop-up. */
-  async sendRequest() {
-    const { id, slotStart, tried } = this.sheet;
-    const answer = await this.request({ providerId: id, slotStart, service: this.service, tried });
-    return answer.ok ? answer : this.#say(answer);
+  /** Opens the times of one provider, with the soonest one chosen. */
+  chooseProvider(id) { return this.#choose({ id, service: this.service }); }
+  bookAgain(id) {
+    const { providerId, service } = this.network.booking(id) ?? {};
+    return this.#choose({ id: providerId, service });
+  }
+  askMove(id) {
+    const { providerId, service, doctorId, travelMin } = this.network.booking(id) ?? {};
+    return this.#choose({ id: providerId, service, doctorId, move: id, travelMin });
+  }
+  #choose(details) {
+    if (!this.#reach(details.id)) return this.#say(refuse(GONE));
+    this.sheet = { name: "book", turn: 0, doctorId: "", tried: [], ...details };
+    return this.#take(this.times[0]);
   }
 
-  /** The page and the assistant both book here. */
-  async request({ providerId, slotStart, service, tried = [] }) {
-    if (!this.patient) return refuse("Please sign in first. Nothing was booked.");
-    const item = this.search(service).matches.find((one) => one.provider.id === providerId);
-    if (!item) return refuse("This provider cannot see you any more. Nothing was booked.");
-    const answer = await this.network.do("request", { providerId, service, slotStart, travelMin: item.travelMin, tried });
-    if (!answer.ok) return answer;
-    this.newest = answer.id;
-    this.tried = [];
-    this.notice = "";
+  /** Every free time for the open pop-up: [{ at, doctors }]. The patient can reach all of them. */
+  get times() {
+    const { id, service, doctorId, move } = this.sheet;
+    const travelMin = this.sheet.travelMin ?? this.#reach(id)?.travelMin ?? 0;
+    return this.network.calendar(id, { from: this.now + (travelMin + CHECK_IN_MIN) * MINUTE, service, doctorId, except: move, days: BOOK_DAYS });
+  }
+
+  /** Everything that the pop-up shows. "chosen" is empty when somebody else took the time. */
+  get choice() {
+    const { id, service, at } = this.sheet;
+    const reach = this.#reach(id);
+    if (!reach) return null;
+    const days = byDay(this.times, this.zone);
+    const chosen = [...days.values()].flat().find((item) => item.at === at) ?? null;
+    const travelMin = this.sheet.travelMin ?? reach.travelMin;
+    return { ...reach, travelMin, days, chosen, doctors: doctorsOf(reach.provider).filter((item) => item.active && item.services.includes(service)) };
+  }
+
+  #take(time) {
+    Object.assign(this.sheet, { at: time?.at ?? null, day: time ? dayNumber(time.at, this.zone) : this.sheet.day, problem: "", field: "" });
+    this.changed(false);
+    return OK;
+  }
+  chooseSlot(at) { return this.#take(this.times.find((item) => item.at === Number(at))); }
+  chooseDay(day) { return this.#take(byDay(this.times, this.zone).get(Number(day))?.[0]); }
+  /** Keeps the time when this doctor is free then, or else the day. */
+  chooseDoctor(doctorId) {
+    const { at, day } = this.sheet;
+    this.sheet.doctorId = doctorId;
+    const { times } = this;
+    return this.#take(times.find((item) => item.at === at) ?? byDay(times, this.zone).get(day)?.[0] ?? times[0]);
+  }
+
+  /** The button in the pop-up. It says "booked" only after the server did. */
+  async confirmBooking() {
+    const { sheet, choice } = this;
+    if (!choice) return this.#say(refuse(GONE));
+    if (!choice.chosen) return this.#say(refuse("Please choose a time first."));
+    if (!this.patient) return this.#open({ name: "signIn", then: sheet });
+    const { id, service, doctorId, at, tried, move } = sheet;
+    const answer = move
+      ? await this.network.do("reschedule", { id: move, slotStart: at, doctorId: doctorId || choice.chosen.doctors[0].id })
+      : await this.request({ providerId: id, doctorId, slotStart: at, service, tried });
+    if (!answer.ok) return this.#say(answer);
+    this.part = "upcoming";
     this.#go("visits");
-    return { ok: true, booking: this.network.booking(answer.id) };
+    return this.#open({ name: "done", id: answer.id, what: move ? "moved" : "booked" });
+  }
+
+  /** The page and the assistant both book here. status is "accepted" or "requested". */
+  async request({ providerId, doctorId = "", slotStart, service, tried = [] }) {
+    if (!this.patient) return refuse("Please sign in first. Nothing was booked.");
+    const reach = this.#reach(providerId);
+    if (!reach) return refuse(GONE);
+    const answer = await this.network.do("request", { providerId, doctorId, service, slotStart, travelMin: reach.travelMin, tried });
+    if (!answer.ok) return answer;
+    return { ...answer, booking: this.network.booking(answer.id) };
   }
 
   /* ---- Visits ---- */
+  openVisit(id) { return this.#open({ name: "visit", id }); }
+
   /** After a no or no answer: the next best provider, and a new question to the patient. */
   nextBest(id) {
     const booking = this.network.booking(id);
     if (!["declined", "expired"].includes(booking?.status)) return this.#say(refuse("This visit does not need another provider."));
     this.service = booking.service;
-    this.tried = [...new Set([...booking.tried, booking.providerId])];
-    const [best] = this.search(booking.service, this.tried).matches;
+    const tried = [...new Set([...booking.tried, booking.providerId])];
+    const [best] = this.search(booking.service, tried).matches;
     if (!best) return this.#say(refuse(`Nobody else nearby can offer ${departmentName(booking.service).toLowerCase()} care in the next 36 hours. If you feel worse, dial 112.`));
-    return this.#open({ name: "confirm", id: best.provider.id, slotStart: best.slotStart, tried: this.tried, again: true });
+    return this.#choose({ id: best.provider.id, service: booking.service, tried, again: true });
   }
 
   askCancel(id) { return this.#open({ name: "cancel", id }); }
-  askMove(id) { return this.#open({ name: "move", id }); }
 
   async cancelVisit(id) {
     const answer = await this.network.do("cancel", { id });
     if (!answer.ok) return this.#say(answer);
-    return this.closeSheet();
+    return this.#open({ name: "done", id, what: "cancelled" });
   }
 
-  async moveVisit(value) {
-    const answer = await this.network.do("reschedule", { id: this.sheet.id, slotStart: Number(value) });
-    if (!answer.ok) return this.#say(answer);
-    return this.closeSheet();
+  /* ---- News and reminders. Only while the page is open: this demo sends no messages. ---- */
+  #known = null; // Each visit's last status, to notice what somebody else changed.
+  #news() {
+    const before = this.#known;
+    this.#known = new Map(this.visits.map((item) => [item.id, item.status]));
+    if (!before) return;
+    for (const item of this.visits) {
+      if (!before.has(item.id) || before.get(item.id) === item.status || item.changes?.at(-1)?.by === "patient") continue;
+      const [tone, words] = NEWS[item.status]?.(this.network.providerName(item), this.when(item.slotStart)) ?? [];
+      if (words) this.tell(words, tone);
+    }
+  }
+
+  #reminder(item) {
+    const left = item.slotStart - this.now;
+    const name = left < 0 || left > DAY || item.status !== "accepted" ? "" : left <= HOUR ? "hour" : "day";
+    return name && `${item.id} ${item.slotStart} ${name}`;
+  }
+  /** A day before and an hour before, once each. Not for a time that the patient chose just now. */
+  remind() {
+    for (const item of this.upcoming) {
+      const key = this.#reminder(item);
+      if (!key || this.reminded.has(key)) continue;
+      this.reminded.add(key);
+      const last = item.changes?.at(-1);
+      if (last?.by === "patient" && this.now - last.at < 5 * MINUTE) continue;
+      this.tell(`Reminder: ${this.network.providerName(item)}, ${this.when(item.slotStart)}. Leave by ${this.when(this.leaveBy(item))}.`, "time");
+    }
   }
 }

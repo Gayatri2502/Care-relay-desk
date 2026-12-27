@@ -31,9 +31,50 @@ test("a missing or wrong address stops the build, so no dead link is published",
   assert.match(build({ ...ADDRESSES, BOOKING_API_URL: "service.test" }).stderr, /BOOKING_API_URL must be/);
 });
 
+/** What Vercel adds to an address. Rules further down win. */
+const headersOf = (rules, address) => {
+  const { pathname, searchParams } = new URL(address, "https://care.test");
+  const fits = (rule) => new RegExp(`^${rule.source}$`).test(pathname) && (rule.has ?? []).every(({ type, key }) => type === "query" && searchParams.has(key));
+  return Object.assign({}, ...rules.filter(fits).map((rule) => Object.fromEntries(rule.headers.map((h) => [h.key, h.value]))));
+};
+
+test("every page names all its scripts, under addresses that change with each release", () => {
+  assert.equal(build(ADDRESSES).status, 0);
+  const pages = ["care/index.html", "care/partner.html", "care/hq.html", "clinic/index.html", "clinic/find.html", "clinic/book.html"];
+  for (const name of pages) {
+    const folder = `dist/${name.split("/")[0]}/`;
+    const html = read(`dist/${name}`);
+    const early = new Set([...html.matchAll(/<link rel="modulepreload" href="([^"]+)"/g)].map(([, href]) => href));
+    assert.ok(early.size > 5, name);
+    // Follows every static import, as a browser does, and finds each file in the page's own list.
+    const queue = [...html.matchAll(/<script type="module" src="([^"]+)"/g)].map(([, src]) => src);
+    const seen = new Set();
+    while (queue.length) {
+      const address = queue.pop();
+      if (seen.has(address)) continue;
+      seen.add(address);
+      assert.ok(early.has(address), `${name} does not name ${address}`);
+      const body = read(folder + address.split("?")[0]);
+      for (const [, next] of body.matchAll(/^(?:import|export)\b[^"]*"(\.[^"]+\.js(?:\?[^"]*)?)";/gm)) queue.push(new URL(next, `https://care.test/${address}`).href.slice("https://care.test/".length));
+    }
+    assert.equal(seen.size, early.size, name);
+    // One file must not have two addresses, or the page would hold two copies of its state.
+    assert.equal(new Set([...seen].map((address) => address.split("?")[0])).size, seen.size, name);
+  }
+});
+
+test("a browser keeps versioned files, and asks again for pages, data and the runtime's files", () => {
+  const { headers: rules, regions } = json("vercel.json");
+  assert.deepEqual(regions, ["sin1"], "next to the database");
+  const cache = (address) => headersOf(rules, address)["Cache-Control"];
+  for (const address of ["/js/main.js?v=1", "/shared/glass.css?v=1", "/shared/fonts/inter-latin-wght-normal.woff2"]) assert.match(cache(address), /max-age=31536000, immutable/, address);
+  for (const address of ["/js/main.js", "/site-actions.js", "/index.html?v=1", "/data/clinics.json?v=1", "/runtime/index.js"]) assert.equal(cache(address), undefined, address);
+  for (const address of ["/hq.html", "/partner.html?v=1"]) assert.equal(cache(address), "no-store", address);
+});
+
 test("other sites can read the public files, but not the model address", () => {
   const rules = json("vercel.json").headers;
-  const headers = (path) => Object.assign({}, ...rules.filter((rule) => new RegExp(`^${rule.source}$`).test(path)).map((rule) => Object.fromEntries(rule.headers.map((h) => [h.key, h.value]))));
+  const headers = (path) => headersOf(rules, path);
   for (const path of ["/agent-manifest.json", "/care20.network.json", "/links.json", "/.well-known/nsdeploy.json"]) {
     assert.equal(headers(path)["Access-Control-Allow-Origin"], "*", path);
   }

@@ -32,10 +32,12 @@ const TYPES = {
 const rules = JSON.parse(readFileSync(join(root, "vercel.json"), "utf8")).headers;
 
 /** The same headers as on Vercel. Locally, the pages may also reach http addresses. */
-function headersFor(path) {
-  const headers = {};
+function headersFor(path, query) {
+  // While you work on web/, a change shows after a reload.
+  const headers = { "Cache-Control": fromDist ? "public, max-age=0, must-revalidate" : "no-store" };
   for (const rule of rules) {
     if (!new RegExp(`^${rule.source}$`).test(path)) continue;
+    if (rule.has?.some(({ type, key }) => type !== "query" || !query.has(key))) continue;
     for (const { key, value } of rule.headers) {
       headers[key] = key === "Content-Security-Policy"
         ? value.replace(/(connect-src|frame-src) ([^;]*https:)/g, "$1 $2 http://localhost:* http://127.0.0.1:*") : value;
@@ -73,8 +75,11 @@ function serve(site) {
   createServer((request, response) => {
     if (request.url.startsWith("/api/")) return serveApi(request, response);
     let path;
+    let query;
     try {
-      path = normalize(decodeURIComponent(new URL(request.url, "http://x").pathname));
+      const address = new URL(request.url, "http://x");
+      query = address.searchParams;
+      path = normalize(decodeURIComponent(address.pathname));
     } catch {
       return response.writeHead(400).end("Bad address");
     }
@@ -88,9 +93,8 @@ function serve(site) {
     try { found = file.startsWith(root) && statSync(file).isFile(); } catch { /* not found */ }
     if (!found) return response.writeHead(404, { "Access-Control-Allow-Origin": "*" }).end("Not found");
     response.writeHead(200, {
-      ...headersFor(path.replaceAll(sep, "/")),
+      ...headersFor(path.replaceAll(sep, "/"), query),
       "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
-      "Cache-Control": "no-store",
     });
     const body = readFileSync(file);
     response.end(holdsAddresses(path) ? fillAddresses(body.toString("utf8"), path, addresses) : body);

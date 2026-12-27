@@ -17,6 +17,20 @@ export function whenIn(ms, zone, now) {
   return `${format(zone, { weekday: "short", day: "numeric", month: "short" }).format(ms).replace(",", "")}, ${timeIn(ms, zone)}`;
 }
 
+/** "Today", "Tomorrow" or "Fri 8 Jan". */
+export function dayIn(ms, zone, now) {
+  const day = dayOf(ms, zone);
+  if (day === dayOf(now, zone)) return "Today";
+  if (day === dayOf(now + 86_400_000, zone)) return "Tomorrow";
+  return format(zone, { weekday: "short", day: "numeric", month: "short" }).format(ms).replace(",", "");
+}
+
+/** "2027-01-05" as "Tuesday, 5 January". */
+export function dayText(day, today) {
+  const name = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+  return day === today ? `Today, ${name}` : name;
+}
+
 /** "25 min" or "2 h 5 min". */
 export function longText(minutes) {
   const whole = Math.max(0, Math.round(minutes));
