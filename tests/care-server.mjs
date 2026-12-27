@@ -33,7 +33,8 @@ export function browser({ now = Date.now(), env = ENV } = {}) {
   const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: (key) => kept.delete(key) };
   return {
     time, kept, jar, call, storage, replies,
-    network: (role) => new PanelNetwork(role, { storage, send: call, now: () => time.now }),
+    // Newer Node versions have the browser's locks too. Some tests let one person act while another one waits.
+    network: (role) => new PanelNetwork(role, { storage, send: call, now: () => time.now, locks: null }),
     async signedIn(role, user, password) {
       const network = this.network(role);
       const answer = await network.do("signIn", { user, password });

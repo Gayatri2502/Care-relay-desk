@@ -48,23 +48,24 @@ export class PanelNetwork extends Records {
   #askedAt = 0;
   #stale = false;
 
-  constructor(panel, { storage = safeStorage(), send = post, now = Date.now } = {}) {
+  constructor(panel, { storage = safeStorage(), send = post, now = Date.now, locks = globalThis.navigator?.locks } = {}) {
     super();
-    Object.assign(this, { panel, storage, send, now });
+    Object.assign(this, { panel, storage, send, now, locks });
     this.clock = () => this.now() + this.#ahead;
     this.#recall();
   }
 
   /**
-   * Asks the server for a change, or for a look. One question at a time, even with two tabs open,
-   * so the answers arrive in order. "guess" gets the records, and shows the likely result at once.
+   * Asks the server for a change, or for a look. One question at a time, so the answers arrive in
+   * order. Tabs wait for each other only while the browser itself keeps the records. "guess" gets the records, and shows the likely result at once.
    */
   do(name, details = {}, guess = null) {
     if (guess) { this.#guesses.add(guess); this.#show(); }
     this.#asking += 1;
     const run = () => this.#ask(name, details, guess).finally(() => { this.#asking -= 1; });
-    if (globalThis.navigator?.locks) return navigator.locks.request(KEY, run);
-    return (this.#turn = this.#turn.then(run));
+    const answer = this.#turn.then(() => (this.locks && !this.code ? this.locks.request(KEY, run) : run()));
+    this.#turn = answer.catch(() => {});
+    return answer;
   }
   look() { return this.do("look"); }
 
