@@ -80,20 +80,10 @@
 /* Home */
 .hello { display: grid; gap: 8px; }
 .hello .lead b { color: var(--ink); }
-.areas { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; }
-.areas legend { padding: 0; margin-bottom: 10px; font-weight: 650; }
-.area { display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 7px 14px; border-radius: var(--r-card); background: var(--fill); cursor: pointer; }
-.area:hover { background: var(--fill-strong); }
-.area input { appearance: none; flex: none; width: 20px; height: 20px; margin: 0; border: 2px solid var(--ink-2); border-radius: 50%; }
-.area input:checked { border: 6px solid var(--accent); background: #fff; }
-.area:has(:checked) { background: var(--fill-strong); }
-.area b { display: block; font-weight: 650; line-height: 1.3; }
+#map.can-move { cursor: crosshair; }
 .person { display: flex; align-items: center; gap: 10px; }
 .avatar { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 16px; }
 
-.areas.across { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.areas.across .area { padding: 8px 12px; gap: 9px; min-height: 54px; }
-.area .small:empty { display: none; }
 
 /* Ask in your own words. Shown only when the assistant can answer. */
 .ask-box { display: none; }
@@ -172,7 +162,6 @@
   .sos .button { padding-inline: 11px; font-size: 13.5px; }
   .credit { max-width: calc(100% - 100px); font-size: 11px; line-height: 1.3; }
 }
-@media (max-width: 430px) { .areas.across { grid-template-columns: 1fr; } }
 
 /* ---- Hospitals tab ---- */
 #india-map { position: fixed; inset: 0; visibility: hidden; background: var(--land); }

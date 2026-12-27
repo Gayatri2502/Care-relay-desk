@@ -5,7 +5,7 @@ import { existsSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { DEMO_PATIENTS } from "../server/demo-patients.js";
 import { patients } from "../server/patients.js";
-import { json } from "./helpers.mjs";
+import { json, runAction } from "./helpers.mjs";
 
 const { India, kmBetween, whyListed } = await import("../web/care/js/india.js");
 const { HospitalVisit } = await import("../web/care/js/hospital-visit.js");
@@ -33,7 +33,7 @@ function newVisit(options = {}) {
   const visit = new HospitalVisit(() => {}, { call, india, ...options });
   const page = { hospitals: visit, step: "area" };
   const actions = Object.fromEntries(careActions(page).map((action) => [action.name, action]));
-  return { visit, page, sent, jar, run: (name, args) => actions[name].execute(args) };
+  return { visit, page, sent, jar, run: (name, args) => runAction(actions[name], args) };
 }
 async function signedIn(patient = DEMO_PATIENTS[0]) {
   const made = newVisit();
@@ -107,7 +107,7 @@ test("nothing is shown before sign-in, and an Aadhaar number never leaves the pa
   const { visit, sent } = newVisit();
   await visit.open();
   assert.equal(visit.step, "id");
-  assert.deepEqual(visit.demoPatients.map((item) => item.name), ["Asha Patil"], "one demo patient is shown");
+  assert.deepEqual(visit.demoPatients.map((item) => item.name), DEMO_PATIENTS.map((item) => item.name), "all ten are shown");
   assert.match((await visit.lookAround("415001")).reason, /not signed in/);
   assert.match((await visit.start({ id: "2345 6789 0123" })).reason, /Aadhaar/);
   assert.ok(!JSON.stringify(sent).includes("2345"));
@@ -135,6 +135,7 @@ test("the whole visit: sign in, PIN code, hospital, request, withdraw, sign out"
   await visit.withdraw(visit.requests[0].id);
   assert.equal(visit.requests[0].status, "withdrawn");
   await visit.signOut();
+  await visit.open();
   assert.deepEqual([visit.step, visit.patient, visit.place, visit.requests.length], ["id", null, null, 0]);
 });
 
@@ -167,7 +168,7 @@ test("the assistant: type of doctor first, and hospitals only after sign-in", as
   const before = newVisit();
   const answer = await before.run("find_doctor", { department: "bones" });
   assert.deepEqual([answer.ok, answer.type_of_doctor], [false, "Bones and joints"]);
-  assert.match(answer.reason, /sign in/);
+  assert.match(answer.reason, /press "Sign in"/);
   const { run, page } = await signedIn();
   const found = await run("find_doctor", { department: "bones" });
   assert.equal(found.hospitals.length, 5);
@@ -206,6 +207,7 @@ test("the assistant can send a request only to a hospital from its last list, on
   const sent = await run("request_visit", good);
   assert.deepEqual([sent.ok, sent.status, sent.hospital], [true, "waiting for the hospital", hospitals[0].name]);
   assert.match(sent.meaning, /NOT booked/);
+  assert.match(sent.say_this, /^Your request is waiting for .+\. It is not booked until the hospital accepts\./);
   assert.deepEqual([page.step, visit.step, visit.place.pin], ["hospitals", "visits", "415001"]);
   assert.match((await run("request_visit", good)).reason, /already asked/);
 });

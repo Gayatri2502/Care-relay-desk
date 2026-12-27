@@ -40,8 +40,8 @@ export class Records extends EventTarget {
     return this.state.patients.filter((item) => ids.has(item.id));
   }
 
-  search({ service, from, radiusKm, prefer, tried }) {
-    return match({ providers: this.providers, bookings: this.state.bookings, service, from, now: this.clock(), zone: this.zone, radiusKm, prefer, tried });
+  search({ service, from, radiusKm, prefer, tried, driveTo }) {
+    return match({ providers: this.providers, bookings: this.state.bookings, service, from, now: this.clock(), zone: this.zone, radiusKm, prefer, tried, driveTo });
   }
 
   timesOf(providerId, { from, limit = 12, except, service, doctorId, ahead } = {}) {

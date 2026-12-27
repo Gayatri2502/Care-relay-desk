@@ -85,7 +85,7 @@ def test_one_booking_has_the_same_status_on_all_three_panels_until_the_end(peopl
     expect(visit(patient, when)).to_contain_text("Confirmed")
 
     row(provider, "visits", when).get_by_role("button", name="Check in").click()
-    said(provider, "Asha Demo is checked in.")
+    said(provider, "Asha Patil is checked in.")
     expect(visit(patient, when)).to_contain_text("Checked in", timeout=15_000)
     said(patient, "You are checked in at Blue Kite Clinic.")
     expect(row(hq, "visits", when)).to_contain_text("Checked in", timeout=15_000)
@@ -150,7 +150,7 @@ def test_a_request_is_not_booked_until_the_hospital_accepts_and_a_no_offers_the_
         patient.click(f"{POP} >> text=Done")
         expect(visit(patient, whens[-1])).to_contain_text("Waiting for an answer")
         patient.click("#tab-book")
-    todo = lambda when: provider.locator(".todo li[data-visit]", has_text=when).filter(has_text="Asha Demo")
+    todo = lambda when: provider.locator(".todo li[data-visit]", has_text=when).filter(has_text="Asha Patil")
     todo(whens[0]).get_by_role("button", name="Accept").click(timeout=15_000)
     said(provider, "Appointment confirmed.")
     todo(whens[1]).get_by_role("button", name="Decline").click()
@@ -214,7 +214,7 @@ def test_two_devices_share_one_demo_and_only_one_of_them_gets_the_time(chrome, c
     tab(hq, "Appointments")
     hq.fill("#visits-word", "aman")
     expect(row(hq, "visits", when)).to_have_count(1)
-    expect(row(hq, "visits", when)).to_contain_text("Asha Demo")
+    expect(row(hq, "visits", when)).to_contain_text("Asha Patil")
     phone.close()
 
 
@@ -396,12 +396,12 @@ def test_what_hq_changes_reaches_the_patient_and_the_provider(people):
     expect(row(provider, "visits", when)).to_contain_text("Cancelled", timeout=15_000)
 
     tab(hq, "Patients")
-    row(hq, "patients", "Asha Demo").get_by_role("button", name="Edit").click()
+    row(hq, "patients", "Asha Patil").get_by_role("button", name="Edit").click()
     hq.fill(f"{POP} [name=phone]", "+91 00000 00099")
     hq.click(f"{POP} button[type=submit]")
     said(hq, "Changes saved.")
     tab(provider, "Patients")
-    expect(row(provider, "patients", "Asha Demo")).to_contain_text("+91 00000 00099", timeout=15_000)
+    expect(row(provider, "patients", "Asha Patil")).to_contain_text("+91 00000 00099", timeout=15_000)
 
     tab(hq, "Providers")
     row(hq, "providers", "Blue Kite Clinic").get_by_role("button", name="Pause").click()
@@ -500,6 +500,9 @@ def test_one_panel_never_opens_another(visitor):
     expect(page.locator("text=Overview")).to_have_count(0)
 
 
+TEN = ["asha-demo", "rohan-demo", "fatima-demo", "arjun-demo", "kavya-demo", "imran-demo", "meenakshi-demo", "harpreet-demo", "ananya-demo", "vihaan-demo"]
+
+
 def test_the_demo_accounts_are_on_the_sign_in_pages_and_nowhere_else(visitor):
     page = visitor.page
     shown = {}
@@ -509,7 +512,10 @@ def test_the_demo_accounts_are_on_the_sign_in_pages_and_nowhere_else(visitor):
             page.click("#sign")
         page.locator(".demo li").first.wait_for()
         shown[panel] = [tuple(item.locator("code").all_text_contents()) for item in page.locator(".demo li").all()]
-    assert shown == {"index": [("asha-demo", "patient-demo")], "partner": [(LANTERN, "provider-demo"), (BLUE, "provider-demo")], "hq": [("hq", "hq-demo-2027")]}
+    page.goto(f"{CARE}/index.html")
+    page.click("#sign")
+    expect(page.locator("dialog .demo")).to_contain_text("The password of each one is patient-demo")
+    assert shown == {"index": [(name,) for name in TEN], "partner": [(LANTERN, "provider-demo"), (BLUE, "provider-demo")], "hq": [("hq", "hq-demo-2027")]}
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -596,7 +602,7 @@ def test_the_assistant_books_only_after_a_yes_and_sends_no_name(visitor, yes):
         expect(visitor.replies().last).to_contain_text("booked and confirmed")
         title(page, "My visits")
     else:
-        expect(visitor.replies().last).to_contain_text("cancelled")
+        expect(visitor.replies().last).to_contain_text("You chose Not now, so nothing was booked.")
         assert not [r for r in visitor.to(f"{CARE}/api/care") if '"do":"request"' in (r.post_data or "")]
     sent = [r.url + (r.post_data or "") for r in visitor.requests if not r.url.startswith(("https://tiles.", f"{CARE}/api/care/"))] + [json.dumps(r) for r in model.requests]
     assert "Asha" not in "".join(sent)

@@ -253,7 +253,8 @@ export const panel = (role) => async function care(request, env = process.env, n
     return Response.json({
       answer: said, now,
       session: after && { who: after.who, user: after.user, name: nameOf(state, after), temporary: after.temporary, until: kept.until },
-      demo: after ? [] : demoSignIns(state, role),
+      // A demo patient can switch to another one, so their list stays.
+      demo: after && !(role === "patient" && after.demo) ? [] : demoSignIns(state, role),
       view: { centre: state.centre, ...VIEWS[role](state, see), ...(waiting && { desk: waiting }) },
       ...store.reply(),
     }, { headers });

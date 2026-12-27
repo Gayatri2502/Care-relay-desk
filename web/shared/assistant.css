@@ -50,6 +50,7 @@ body:not(.inspect) .ns-turn-status::after { content: "One moment…"; font-size:
 /* For developers and judges: ?inspect=1 */
 .inspect .assistant { overflow-y: auto; }
 .inspect.home .assistant { height: auto; }
+.assistant-steps ol { display: grid; gap: 4px; margin: 0; padding-left: 26px; overflow-wrap: anywhere; }
 .inspect #agent-app { flex: none; padding: 0 16px 16px; font-size: 15px; }
 .inspect #agent-app [data-ns-slot="chat"] { flex: none; height: 460px; }
 .inspect #agent-app .ns-chat { border: 1px solid var(--line); border-radius: 14px; }

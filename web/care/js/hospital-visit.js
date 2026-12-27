@@ -18,8 +18,8 @@ async function callServer(action, body) {
 }
 
 /**
- * The Hospitals tab: sign in, choose a PIN code, find a hospital and ask it for a visit. The
- * page's buttons and the assistant call the same methods.
+ * Sign-in with an ID, and the Hospitals tab: choose a PIN code, find a hospital and ask
+ * it for a visit. The page's buttons and the assistant call the same methods.
  */
 export class HospitalVisit {
   /** "changed" is called after every change. "call" and "india" can be replaced in tests. */
@@ -56,6 +56,8 @@ export class HospitalVisit {
     if (answer.status === 401) {
       this.#clear();
       this.notice = answer.reason;
+      this.ended = true;
+      this.onEnd?.(answer.reason);
       this.open();
       return answer;
     }
@@ -68,11 +70,24 @@ export class HospitalVisit {
   /** The number of steps done, for the progress line. */
   get stage() { return { list: 1, pin: 1, ask: 1, visits: 2 }[this.step] ?? 0; }
 
-  /** Opens the tab where the visitor left it. */
-  async open() {
-    if (this.patient) return this.changed(true);
-    if (["id", "code"].includes(this.step)) return this.changed(true);
-    this.step = "loading";
+  /**
+   * Opens the tab where the visitor left it. The site has one sign-in: "who" is the sign-in name
+   * that the other tabs have, and this tab opens the same patient's record.
+   */
+  open() {
+    this.opening ??= this.#open().finally(() => { this.opening = null; });
+    return this.opening;
+  }
+
+  async #open() {
+    await this.ready?.(this.ended); // Who is signed in on the other tabs?
+    this.ended = false;
+    const wanted = this.who?.() ?? null;
+    if (this.patient && (!wanted || this.patient.user === wanted)) return this.changed(true);
+    if (!wanted && ["id", "code"].includes(this.step)) return this.changed(true);
+    const { notice } = this;
+    this.#clear();
+    this.notice = notice;
     this.changed(true);
     const me = await this.call("me");
     if (!me.ok) {
@@ -81,12 +96,18 @@ export class HospitalVisit {
       return this.changed(true);
     }
     this.demoPatients = me.demo_patients ?? this.demoPatients;
-    if (!me.signed_in) return this.#go("id");
-    return this.#welcome(me);
+    if ((this.who?.() ?? null) !== wanted) return this.#open(); // Somebody signed in or out meanwhile.
+    if (!wanted) return me.signed_in ? this.#welcome(me) : this.#go("id");
+    if (me.signed_in && me.patient.user === wanted) return this.#welcome(me);
+    const own = this.demoPatients.find((item) => item.user === wanted);
+    if (own) return this.useDemoPatient(own.id);
+    if (me.signed_in) await this.call("signout", {});
+    return this.#go("id"); // Someone who registered here has no health ID yet.
   }
 
-  #welcome({ patient, requests, today }) {
-    Object.assign(this, { patient, requests, today, challenge: null, notice: "" });
+  #welcome({ patient, requests, today, demo_patients: demoPatients = [] }) {
+    Object.assign(this, { patient, requests, today, demoPatients, challenge: null, notice: "" });
+    this.onPatient?.(patient);
     return this.#go("pin");
   }
 
@@ -104,7 +125,16 @@ export class HospitalVisit {
     return this.#go("code");
   }
 
-  useDemoPatient(id) { return this.start({ id }); }
+  /** Opens a demo patient with one press: the first one, or the one that was chosen. */
+  async useDemoPatient(id = this.demoPatients[0]?.id) {
+    const answer = await this.call("demo", { id });
+    if (!answer.ok) {
+      if (this.step === "loading") this.step = "id";
+      return this.#refuse(answer);
+    }
+    return this.#welcome(answer);
+  }
+
   useDemoCode() { return this.verify({ code: this.challenge.demo_code }); }
 
   async verify({ code }) {
@@ -123,15 +153,14 @@ export class HospitalVisit {
     return this.#go(step);
   }
 
-  /** The black button at the top right. */
-  sign() { return this.patient ? this.signOut() : this.#go("id"); }
-
   /** Clears everything about the patient from the page, even if the server does not answer. */
   async signOut() {
-    await this.call("signout", {});
+    const { notice, patient } = this;
     this.#clear();
-    this.onSignOut?.();
-    return this.open();
+    if (!patient) this.notice = notice; // Why the session ended is still news.
+    this.changed(false);
+    await this.call("signout", {});
+    return OK;
   }
 
   /** Finds the place and its hospitals. The page and the assistant both use it. */

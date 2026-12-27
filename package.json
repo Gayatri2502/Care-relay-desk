@@ -11,7 +11,8 @@
     "start": "node scripts/serve.mjs",
     "agents": "node scripts/agents.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test --test-timeout=60000 tests/*.test.mjs"
+    "test": "node --test --test-timeout=60000 tests/*.test.mjs",
+    "check-ai": "node scripts/check-ai.mjs"
   },
   "dependencies": {
     "pg": "^8.23.1"

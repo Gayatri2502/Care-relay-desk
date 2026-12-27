@@ -63,14 +63,13 @@ def test_every_demo_id_is_recognised_and_opens_that_patients_own_area(visitor, n
     assert [p for p in visitor.problems if "ERR_FAILED" not in p] == []
 
 
-def test_the_one_demo_id_signs_in_with_two_clicks(visitor):
+def test_the_demo_list_signs_in_with_one_press(visitor):
     page = visitor.page
     page.goto(CARE)
     page.click("#tab-hospitals")
-    expect(page.locator(".demo-ids button")).to_have_count(1)
-    page.click(".demo-ids button:has-text('Asha Patil')")
-    page.click("text=Use this code")
-    title(page, "Hello, Asha")
+    expect(page.locator(".demo-ids button")).to_have_count(10)
+    page.click(".demo-ids button:has-text('Kavya Nair')")
+    title(page, "Hello, Kavya")
 
 
 @pytest.mark.parametrize("typed,problem", [("123", "14 digits"), ("00-2026-0107-9198", "One of the digits is wrong"), ("00-2026-0107-9207", "We don't know this ID"), ("2345 6789 0123", "Aadhaar")])
@@ -79,7 +78,7 @@ def test_a_wrong_id_says_what_is_wrong(visitor, typed, problem):
     page.goto(CARE)
     page.click("#tab-hospitals")
     page.fill("#patient-id", typed)
-    page.click("text=Continue")
+    page.click("#view button:text-is('Continue')")
     expect(page.get_by_role("alert").filter(has_text=problem)).to_be_visible()
     expect(page.locator("#patient-id")).to_be_focused()
     if problem == "Aadhaar":
@@ -91,15 +90,16 @@ def test_five_wrong_codes_end_that_try(visitor):
     page = visitor.page
     page.goto(CARE)
     page.click("#tab-hospitals")
-    page.click("text=Asha Patil")
+    page.fill("#patient-id", ASHA)
+    page.keyboard.press("Enter")
     code = page.locator(".demo-code b").text_content()
     for _ in range(5):
         page.fill("#patient-code", f"{(int(code) + 1) % 1_000_000:06}")
         with page.expect_response("**/api/patient?do=verify"):
-            page.click("#view button:has-text('Sign in')")
+            page.click("#view button:text-is('Sign in')")
         expect(page.get_by_role("alert").filter(has_text="not right")).to_be_visible()
     page.fill("#patient-code", code)
-    page.click("#view button:has-text('Sign in')")
+    page.click("#view button:text-is('Sign in')")
     title(page, "Find a hospital near you")
     expect(page.locator("#view")).to_contain_text("Too many wrong codes")
 
@@ -232,16 +232,19 @@ def test_an_urgent_note_shows_112_and_sends_nothing(visitor):
 
 def test_a_lost_connection_is_explained_and_can_be_tried_again(visitor):
     page = visitor.page
-    page.goto(CLINICS)
-    title(page, "Hello, Asha")
-    visitor.context.set_offline(True)
+    page.route("**/api/patient?do=me", lambda route: route.abort())
+    page.goto(CARE)
     page.click("#tab-hospitals")
     title(page, "This page didn't load")
-    visitor.context.set_offline(False)
+    page.unroute("**/api/patient?do=me")
     page.get_by_role("button", name="Try again").click()
     title(page, "Find a hospital near you")
-    page.click("text=Asha Patil")
-    page.click("text=Use this code")
+    visitor.context.set_offline(True)
+    page.click("text=Continue as a demo patient")
+    expect(page.get_by_role("alert").filter(has_text="could not reach the website")).to_be_visible()
+    visitor.context.set_offline(False)
+    page.click("text=Continue as a demo patient")
+    title(page, "Hello, Asha")
     page.route("**/data/india/**", lambda route: route.abort())
     page.click("text=Show hospitals")
     expect(page.locator("#pin-problem")).to_contain_text("didn't load")
@@ -267,7 +270,7 @@ def test_the_whole_visit_by_keyboard_on_a_small_phone(chrome, db):
     def tab_to(name, role="button"):
         for _ in range(60):
             page.keyboard.press("Tab")
-            focused = page.evaluate("[document.activeElement.textContent.trim() || document.activeElement.id, document.activeElement.id]")
+            focused = page.evaluate("document.activeElement === document.body ? ['', ''] : [document.activeElement.textContent.trim() || document.activeElement.id, document.activeElement.id]")
             if name in focused[0] or focused[1] == name:
                 return
         raise AssertionError(f"Tab never reached {name}")
@@ -328,7 +331,7 @@ def test_the_assistant_suggests_a_doctor_and_hospitals_without_private_details(v
 def test_the_assistant_asks_before_it_sends_a_request(visitor, yes):
     page = visitor.page
     sign_in(page)
-    page.goto(CARE)
+    visitor.open()
     page.click("#tab-hospitals")
     title(page, "Hello, Asha")
     visitor.use_model(finding(doctor=[("website_find_doctor", {"department": "bones"}), visit_at_first, lambda r: json.dumps(r[-1])]))
@@ -342,8 +345,11 @@ def test_the_assistant_asks_before_it_sends_a_request(visitor, yes):
     if yes:
         title(page, "Your request is waiting")
         expect(visitor.replies().last).to_contain_text("NOT booked")
+        # The page says it too, because a model can forget it.
+        expect(page.locator("#assistant-status")).to_have_text("Your request is waiting for the hospital. It is not booked until they accept.")
     else:
-        expect(visitor.replies().last).to_contain_text("cancelled")
+        expect(visitor.replies().last).to_contain_text("You chose Not now, so nothing was sent to the hospital.")
+        expect(page.locator("#assistant-status")).to_have_text("You chose Not now, so nothing was sent to the hospital.")
         assert not any("do=request" in r.url for r in visitor.requests)
 
 
@@ -359,7 +365,7 @@ def test_an_invented_hospital_is_refused_before_the_visitor_is_asked(visitor):
 def test_before_sign_in_the_assistant_names_the_doctor_and_asks_to_sign_in(visitor):
     visitor.open().use_model(finding())
     visitor.say("My knee has hurt for a week")
-    expect(visitor.replies().last).to_contain_text("sign in with their ID")
+    expect(visitor.replies().last).to_contain_text("One press opens a demo patient")
 
 
 def test_an_id_number_in_the_chat_is_not_sent(visitor):

@@ -1,3 +1,4 @@
+import { TEXT, list, object, withResult } from "../../shared/results.js";
 import { clockText } from "../../shared/time.js";
 
 /** The published slots as plain facts for an agent, from the site's own two files. */
@@ -21,7 +22,7 @@ export function slotList(files, clinics, { serviceCode, takenHere = [] }) {
 }
 
 /** The one action, with the same name and input on this page and for other sites. */
-export const slotAction = (execute, extra = {}) => ({
+export const slotAction = (execute, extra = {}) => withResult({
   name: "list_open_slots",
   effect: "read",
   description: "Read today's slots at the four clinics for one service, with place, start time, fee, state and when they were published. Offer only slots with state \"open\". It does not know where the visitor is. Changes nothing.",
@@ -33,6 +34,10 @@ export const slotAction = (execute, extra = {}) => ({
       service_code: { type: "string", enum: ["urgent_exam"], description: "The service. This network offers urgent_exam only." },
     },
   },
+  outputSchema: object({
+    service_code: TEXT, published_at: TEXT, note: TEXT,
+    slots: list(object({ slot_id: TEXT, clinic: TEXT, place: TEXT, slot_time: TEXT, fee: TEXT, state: { type: "string", enum: ["open", "held", "booked", "taken", "closed"] } }, ["slot_id", "clinic", "slot_time", "fee", "state"])),
+  }, ["service_code", "slots", "note"]),
   execute,
   ...extra,
 });

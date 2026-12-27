@@ -12,7 +12,7 @@ The panels don't link to each other. One press on a sign-in page opens a demo ac
 
 | Panel | Name | Password |
 | --- | --- | --- |
-| Patient | `asha-demo` | `patient-demo` |
+| Patient: ten people, each in a different place. `docs/test-patients.md` lists them | `asha-demo`, `rohan-demo`, … | `patient-demo` |
 | Provider: Lantern Hill Hospital, which answers each request itself | `lantern-hill-hospital` | `provider-demo` |
 | Provider: Blue Kite Clinic, which confirms free times at once | `blue-kite-clinic` | `provider-demo` |
 | Headquarters | `hq` | `hq-demo-2027` |
@@ -20,12 +20,16 @@ The panels don't link to each other. One press on a sign-in page opens a demo ac
 Every visitor gets a private copy of the demo, so people who use the same account never disturb each other. **Account**
 shows a demo code, which opens the same copy on another device.
 
-The patient page also has two older parts:
+The patient page has two more parts, with the same one sign-in:
 
-- **Clinics:** which clinic can see this patient before the doctor's deadline? The nearest one is
-  not always the right one. No sign-in.
-- **Hospitals:** a patient signs in with an ID, enters any PIN code in India, finds a hospital, and
-  asks it for a visit. An assistant suggests which type of doctor to see.
+- **Clinics:** which clinic can see this patient before the doctor's deadline? The page works out
+  each drive from the patient's exact place, over actual roads. The nearest one is not always the
+  right one.
+- **Hospitals:** the patient enters any PIN code in India, finds a hospital, and asks it for a
+  visit. An assistant suggests which type of doctor to see.
+
+**Sign in** opens the site with one press. There are ten demo patients, each at an exact place of their own. Press
+the name or **Switch patient** to change to another one. Each one keeps their own place, bookings and visits.
 
 **This is a demo, not a medical service. The maps, roads and hospital names are actual. The
 patients, their IDs, the doctor, the four clinics and their times are invented. No hospital gets
@@ -67,23 +71,30 @@ Without `BOOKING_API_URL`, bookings are kept in the visitor's browser, and every
 | Site | Agent | Job | Can use |
 | --- | --- | --- | --- |
 | Care | `care_guide` | Talks to the visitor | The visit's state, and the four agents below |
-| Care | `care_matcher` | Finds who can see the patient soonest. The only agent that can book that visit, or ask for it | `find_care`, `book_care` |
+| Care | `care_matcher` | Finds who can see the patient soonest. The only agent that can book that visit, or ask for it | `find_care`, `set_place`, `book_care` |
 | Care | `doctor_finder` | Suggests a type of doctor and lists hospitals from the map. The only agent that can ask a hospital for a visit | `find_doctor`, `request_visit` |
-| Care | `access_finder` | Finds slots that can be reached. The only agent that can contact the clinics | `find_slots`, `find_hospitals`, the clinics' network |
+| Care | `access_finder` | Works out which slots can be reached, by distance and time. The only agent that can contact the clinics | `find_slots`, `set_place`, `find_hospitals`, `use_demo_patient`, the clinics' network |
 | Care | `booking_desk` | The only agent that can book or ask for a callback | `find_slots`, `book_slot`, `request_callback` |
-| Clinic | `slot_desk` | Says which slots are open and what they cost, to people and to other sites | `list_open_slots` |
+| Clinic | `slot_desk` | Says which slots are open and what they cost, to people and to other sites | `list_open_slots`, `booking_guide` |
+| Clinic | `booking_guide` | Explains the booking steps, the 90-second hold, looking up and paying. It cannot book | `get_booking_steps` |
 
 The rules are in code, not in the instructions, so a model cannot change them:
 
-- No hospital list before sign-in. An invented hospital or an impossible day is refused in code,
-  and the visitor confirms every request. It is a request until headquarters accepts it for the hospital.
+- Nothing about the clinics or the hospital list before sign-in. Before it, the assistant can offer to open a
+  demo patient, and never anybody else.
+- Every action that changes something shows the visitor where it goes and with what, and waits for a yes.
+- No agent works out a distance or a time. `js/roads.js` finds the quickest drive in the page, so
+  the patient's place is not sent anywhere for it. The Book tab uses the same roads.
+- An answer with a phone number, time, price or hospital that nothing on the site returned is never shown (`web/shared/grounding.js`).
+- An invented hospital or an impossible day is refused in code. A request to a hospital is not a booking
+  until headquarters accepts it for the hospital.
 - The AI model gets the visitor's own words, their age and their PIN code. It never gets their name, ID or
   health record. A message with an ID, phone or card number is not sent.
 - Nothing reaches the clinics' site before the visitor agrees.
 - This site works out which slots can be reached. An invented, unreachable or outdated slot is
   refused before any question or pop-up opens.
 - A booking needs a yes on the care site and another on the clinic's own page, in a pop-up.
-- A request that names the patient, her area, her doctor or her demo code is never sent.
+- A request that names the patient, her place, her doctor or her demo code is never sent.
 - A message with common emergency words opens the 112 panel and goes to no model. This is a
   short word list, not a medical check.
 - If a reply is lost, the page says that the result is unknown, and only looks it up.
@@ -93,7 +104,8 @@ The rules are in code, not in the instructions, so a model cannot change them:
 The rules are in `web/care/js/network/matching.js`. They are fixed code, not AI:
 
 1. Keep live providers that take patients, offer the care and are inside the search circle.
-2. Find the first free time that the patient can reach, with 5 minutes to check in.
+2. Work out the drive on the actual roads (`js/roads.js`). Where we have no roads, it is an estimate from the distance, and the page says so. Then
+   find the first free time that the patient can reach, with 5 minutes to check in.
 3. Add the provider's usual delay, the plain average of its last five visits.
 4. Put the soonest first. A provider that often says no or runs late moves down by up to 15 minutes, and
    the patient sees why. Nobody can pay for a better place.
@@ -126,7 +138,7 @@ Before real use:
 ## Location and tabs
 
 - **Live location is off** for now: the page never asks for it. `LIVE_LOCATION` in `web/shared/config.js` switches it on again, with
-  no other change. A visitor starts from the demo's centre or from an Indian PIN code. The map service sees which part of the map is
+  no other change. A patient starts from their own exact place. A PIN code or a press on the map moves the start, on the Book and the Clinics tab together. The map service sees which part of the map is
   on the screen. Outside the demo's area, the visitor can move the invented providers around them. Only then does our server get the
   place, to about one kilometre.
 - **One tab.** Every action works in the page or in a pop-up. A test fails if our code opens a tab or window. Links to other
@@ -162,18 +174,31 @@ projects and deploy again.
 
 ### The assistant's AI key
 
-The website pays for the assistant. The key lives on the server, in `server/model.js`, and the
-page only calls its own `/api` address. Set these in both Vercel projects, then deploy again:
+The assistant is free and needs no model of our own. By default it uses three open models on the
+free plan of [Groq](https://console.groq.com), which asks for no payment card. The key lives on the
+server, in `server/model.js`, and the page only calls its own `/api` address. Try a key first with
+`npm run check-ai`. Then set it in both Vercel projects, and deploy again:
 
 | Variable | What it holds |
 | --- | --- |
-| `MODEL_KEY` | The AI provider's key. Mark it as Sensitive. Never put it in the code |
-| `MODEL_URL` | Optional: an OpenAI-compatible address. Default: hosted Otari |
-| `MODEL_NAME` | Optional: the model. Default: `alibaba/qwen3.8-flash` |
+| `MODEL_KEY` | A Groq key. Mark it as Sensitive. Never put it in the code |
+| `MODEL_URL` | Optional: another OpenAI-compatible address |
+| `MODEL_NAME` | Optional: the models, with commas between them. Default: `openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b` |
+| `SPARE_KEY` | Optional: a second key, used only while the first is at its limit |
+| `SPARE_URL`, `SPARE_NAME` | Optional: its address and models. Default: hosted Otari with `alibaba/qwen3.8-flash`, for the contest's credit |
 
-**Set a spending limit on the key at the provider.** That is the only hard cap. The code also
-limits each visitor to 250 model calls a day (about 30 questions), but it counts in memory, so
-it slows misuse down and cannot stop all of it.
+**The contest needs a working key.** The official Stage 1 check sends one live question through the
+site's own assistant. It fails a site whose assistant does not answer, also when the day's free
+calls are used up. So keep a `SPARE_KEY` set while the judges are at work.
+
+**What the free plan allows,** as Groq published it in December 2026: 100 calls and 200,000 tokens a
+day for each model, and 8,000 tokens a minute. One question takes about eight calls, so three models
+together answer about 25 questions a day. When one model is at its limit, the next one answers. When
+all are, the page says so, and every button still works. Check the limits in your own account.
+
+Groq says that it does not train on what is sent, and that its service must not be used for medical
+advice or patients' health records. So use the assistant only with demo patients. The code also
+limits each visitor to 150 calls a day. If a spare key costs money, set a spending limit on it.
 
 **When a clinic pays later,** put the clinic's key in `MODEL_KEY`. Nothing else changes.
 
@@ -203,7 +228,8 @@ Set `DATABASE_URL` in the **care** project to keep all records in PostgreSQL. It
 secret. The site makes its own tables. It uses a free Neon database from the Vercel Marketplace, which sleeps after 5 minutes without
 use, so the first action after a quiet time is slower.
 
-The Hospitals tab has its own older sign-in, for the demo patients in `docs/test-patients.md`. Without a
+The Hospitals and Clinics tabs also take a health ID and a one-time code, for the demo patients in
+`docs/test-patients.md`. It is the same one sign-in: whichever way a patient signs in, every tab opens the same person. Without a
 database, their visit requests stay in an encrypted cookie in the visitor's browser.
 
 How the data is protected:
@@ -241,17 +267,24 @@ python3 -m pytest e2e                        # both sites in Chrome, Firefox and
                                              # model, accessibility and text contrast
 ```
 
-`e2e/model_suite.py` holds 42 conversations with a real model, on the site's key. It checks the
+`e2e/model_suite.py` holds 44 conversations with a live model, on the site's key. It checks the
 facts in each answer, and `--report result.md` saves the answers to read. Run it after every change
-to the agents' instructions, and before you change `MODEL_NAME`.
+to the agents' instructions, and before you change `MODEL_NAME`. All of them together need more than
+the free plan gives in a day, so choose some each day with `--only`.
 
 The official check, from a copy of
 [agentic-web](https://github.com/cognizant-ai-labs/agentic-web):
 
 ```
-node conformance/check_site.mjs http://127.0.0.1:4173/ --local-site
+node conformance/check_site.mjs http://127.0.0.1:4173/ --local-site     # start the site with a MODEL_KEY that works
 node conformance/check_site.mjs https://clinic-journey-care.vercel.app/
 ```
+
+## The agentic web spec
+
+Both sites follow the *Minimum Viable Specification for a Worldwide Agentic Web*, MVP Profile 0.3. `docs/spec-check.md`
+lists each rule, where the code keeps it, and the test that proves it. `tests/spec.test.mjs` and `e2e/test_spec.py` run
+the rules and the checks of the spec's section 6.
 
 ## Use the open availability format
 
@@ -262,11 +295,13 @@ checks a file with no other packages.
 
 ## The map
 
-`web/care/data/satara.json` holds the roads, rivers and 108 hospitals around Satara,
-Maharashtra. The whole site uses it. The four demo clinics stand at road points where the
-plan's example is true on actual roads: Clinic A is the nearest, 3.3 km away, but 16 minutes
-by road. The data is © OpenStreetMap contributors, under the
-[Open Database License](https://www.openstreetmap.org/copyright). To update it, run the two
+`web/care/data/satara.json` holds the picture of the map and 114 hospitals around Satara,
+Maharashtra. `web/care/data/roads.json` holds 27,060 stretches of road between 21,589 junctions
+near the clinics, and the page finds the quickest drive on them from any point. The four demo
+clinics stand at road points where the plan's example is true: for Asha, Clinic A is the nearest,
+but it takes 16 minutes by road. A PIN code farther away has no clinic of ours, and the page says so
+and shows its hospitals. The data is © OpenStreetMap contributors, under the
+[Open Database License](https://www.openstreetmap.org/copyright). To update it, run the three
 scripts in `scripts/real-map/`. Drive times are estimates with no traffic. Nobody has checked
 the list with the hospitals, so the site shows no slots, hours or services for them.
 
@@ -289,6 +324,7 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 | `web/*/site-actions.js` | The functions that agents can call |
 | `web/*/site.js`, `web/shared/assistant.js` | Start the assistant and ask the visitor |
 | `web/care/js/page.js` | The page object. Buttons and agents use the same methods |
+| `web/care/js/roads.js` | Works out the quickest drive from any exact point |
 | `web/care/js/network/` | The care network in the page: records, matching, HQ's figures, and the link to the server |
 | `server/care/` | The care network on the server: accounts, booking rules, demo data and the database |
 | `web/care/js/care-visit.js`, `care-views.js` | The Book and My visits tabs |
@@ -297,22 +333,24 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 | `web/care/js/location.js` | The live location, off for now |
 | `web/shared/sheet.js`, `toast.js`, `press.js` | The central pop-up, the small notices, and what a button does while it waits |
 | `scripts/versions.mjs` | The versions in the built files' addresses |
+| `web/shared/spec-rules.js`, `results.js`, `steps.js` | What the agentic web spec asks for and the runtime leaves to the site |
 | `web/care/js/reachability.js` | Decides which slots the patient can reach |
 | `web/care/js/safety.js` | Emergency words and private details |
 | `web/clinic/js/booking-store.js` | Bookings, in the service or in this browser |
 | `web/clinic/bridge/bridge-actions.js` | What other agent sites may read |
 | `web/shared/config.js` | The project's names |
 | `web/shared/glass.css`, `glass.js` | The Liquid Glass look and its lens effect, for both sites |
-| `server/model.js`, `api/` | The assistant's model, paid for by the site |
+| `server/model.js`, `api/` | The assistant's free models |
 | `service/` | FastAPI and PostgreSQL booking service |
 | `vendor/agentify-website/` | The official browser runtime and build script, unchanged |
+| `docs/spec-check.md` | Each rule of the agentic web spec, and where it is kept |
 | `docs/submission.md` | Devpost text, test steps, video plan and checklist |
 | `THIRD_PARTY.md` | Licences of everything we did not write |
 
 ## For developers and judges
 
 Add `?inspect=1` to either address, or choose **For developers** at the foot of the page. It
-shows the agents at work, each message between them, and the settings for your own AI key.
+shows the agents at work, every step with its router, site, answer and receipt, and the settings for your own AI key.
 Patients never see these.
 
 No licence has been chosen for this project yet. See `THIRD_PARTY.md` for the parts we did not

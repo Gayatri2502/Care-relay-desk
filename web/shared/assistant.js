@@ -1,4 +1,7 @@
+import { keepToFacts } from "./grounding.js";
 import { esc } from "./html.js";
+import { keepSpecRules } from "./spec-rules.js";
+import { showSteps } from "./steps.js";
 
 /**
  * Puts the official browser runtime into the page's #agent-app and adds this site's own
@@ -6,14 +9,15 @@ import { esc } from "./html.js";
  *
  * Options, all but the greeting optional:
  *   greeting        the first message once a model can answer
- *   dialogs         { action: { title, sentence, confirm, decline } } for each action that
- *                   cannot be undone
+ *   dialogs         { action: { title, sentence, confirm, decline, declined } } for each action that
+ *                   changes something. done(result) can add a line of the page's own after a yes
  *   reviewDetails   (action, args) => { label: value } or { refusal: reason }
  *   refuseContact   (info) => a reason to never contact another site with this request
  *   consentNote     (info) => a sentence for the card that asks before contact
  *   consentWords    (info) => { title, yes, no } for that card, in the site's own words
  *   onConsent       (info, allowed) => nothing: the visitor answered that card
  *   stopMessage     (text) => true when a message must not be sent to a model
+ *   notLookedUp     () => the answer to show when a model made one up, see grounding.js
  */
 export class Assistant {
   static async start(options) {
@@ -34,6 +38,7 @@ export class Assistant {
         originUrl: base,
         sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", base).href,
       });
+      if (inspect) assistant.step = showSteps(engine, document.querySelector("#agent-app"));
       assistant.attach(engine);
       status.textContent = ready ? "" : "The assistant is not switched on: this site's server has no AI key yet.";
       status.hidden = ready;
@@ -51,6 +56,8 @@ export class Assistant {
 
   constructor(options) {
     this.options = options;
+    this.step = () => {}; // Writes one line for developers.
+    this.refused = ""; // What the visitor just said no to, in the page's words.
   }
 
   attach(engine) {
@@ -58,7 +65,43 @@ export class Assistant {
     this.runtimeConsent = engine.onConsent;
     engine.onActionConfirm = (items) => this.review(items);
     engine.onConsent = (info) => this.consent(info);
+    keepSpecRules(engine);
+    keepToFacts(engine, {
+      instead: () => this.options.notLookedUp?.() ?? "I could not find that on this website, so I won't guess. Please ask me again, or use the page itself.",
+      onPage: () => document.body.innerText,
+      refused: () => {
+        const words = this.refused;
+        this.refused = "";
+        return words && `${words} Is there something else I can help you with?`;
+      },
+      held: (fact) => {
+        this.step(`Answer held back: no result has "${fact}"`);
+        console.info(`Answer held back: no result has "${fact}"`);
+      },
+    });
     if (this.options.stopMessage) this.#watchMessages();
+    const { actions } = engine;
+    const execute = actions.execute.bind(actions);
+    actions.execute = async (plan, confirm, id) => {
+      const receipts = await execute(plan, confirm, id);
+      const [{ entry }] = plan;
+      for (const { requestId, status, error } of receipts ?? []) this.step(`Receipt: ${entry.name} on ${new URL(entry.base).host}, ${entry.effect}, ${status}, ${requestId}${error ? `, ${error}` : ""}`);
+      // Said by the page itself, so it is there even when a model forgets it.
+      const [receipt] = receipts ?? [];
+      const done = entry.effect !== "read" && receipt?.status === "succeeded" && receipt.result?.ok && this.options.dialogs?.[entry.name]?.done?.(receipt.result);
+      if (done) this.say(done);
+      return receipts;
+    };
+    // The runtime's own note says that only some actions ask. Here every change does.
+    const describe = actions.onChange;
+    actions.onChange = () => {
+      describe?.();
+      const [note, names] = document.querySelectorAll("#agent-app .ns-action-status p");
+      if (!names?.textContent) return;
+      note.textContent = "You confirm every action that changes something before it runs. Reading runs right away.";
+      names.textContent = `Actions: ${[...actions.entries.values()].map(({ name, effect }) => `${name.replaceAll("_", " ")}${effect === "read" ? "" : " (asks you first)"}`).join(", ")}.`;
+    };
+    actions.onChange();
   }
 
   /** Runs before the runtime's own listeners, so a stopped message never reaches a model. */
@@ -66,7 +109,9 @@ export class Assistant {
     const app = document.querySelector("#agent-app");
     const check = (event) => {
       const box = app.querySelector("#ns-input");
-      if (!box?.value.trim() || !this.options.stopMessage(box.value)) return;
+      if (!box?.value.trim()) return;
+      this.say("");
+      if (!this.options.stopMessage(box.value)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
     };
@@ -77,12 +122,12 @@ export class Assistant {
     app.addEventListener("submit", check, { capture: true });
   }
 
-  /** Asks before an action that cannot be undone. The site's own check comes first. */
+  /** Asks before an action that changes something. The site's own check comes first. */
   async review(items) {
     const { dialogs = {} } = this.options;
     const own = (item) => item.origin === location.origin && Object.hasOwn(dialogs, item.action);
     if (items.length > 1 && items.some(own)) {
-      throw new Error("Nothing ran. An action that cannot be undone needs its own question, so ask for it on its own.");
+      throw new Error("Nothing ran. An action that changes something needs its own question, so ask for it on its own.");
     }
     if (!own(items[0])) return this.runtimeReview(items);
     const [item] = items;
@@ -90,8 +135,21 @@ export class Assistant {
     // A question would offer a button that cannot work. The agent gets the reason instead.
     if (refusal) throw new Error(refusal);
     const yes = await ask(dialogs[item.action], details, item);
+    this.step(`Visitor's answer: ${yes ? "yes" : "no"} to ${item.action} on ${new URL(item.origin).host}`);
+    // Said by the page itself, so it is true whatever a model says next.
+    const no = yes ? "" : dialogs[item.action].declined ?? "You said no, so nothing was done.";
+    this.say(no);
+    this.refused = item.effect === "irreversible" ? no : "";
     focusChat();
     return yes;
+  }
+
+  /** One line above the chat, in the page's own words. It goes when the visitor writes again. */
+  say(text) {
+    const status = document.querySelector("#assistant-status");
+    status.textContent = text;
+    status.hidden = !text;
+    status.classList.toggle("notice", Boolean(text));
   }
 
   /** Asks before another site is contacted. */
@@ -107,7 +165,15 @@ export class Assistant {
         title.textContent = words.title;
         // The site's address stays in view, so visitors know who will be asked.
         card.querySelector(".ns-consent-sub").textContent = info.peerOrigin;
-        card.querySelector(".ns-consent-req")?.remove();
+        // The exact question, for visitors who want to see what leaves this page.
+        const request = card.querySelector(".ns-consent-req");
+        if (request) {
+          const more = document.createElement("details");
+          more.className = "small ns-consent-more";
+          more.innerHTML = "<summary>What exactly we ask them</summary>";
+          request.before(more);
+          more.append(request);
+        }
         card.querySelector('[data-d="allow"]').textContent = words.yes;
         card.querySelector('[data-d="decline"]').textContent = words.no;
         card.querySelector('[data-d="always"]').remove();
@@ -130,6 +196,7 @@ export class Assistant {
       card.scrollIntoView({ block: "nearest" });
     }
     const decision = await answer;
+    this.step(`Visitor's answer: ${decision} for ${info.peerOrigin}`);
     this.options.onConsent?.(info, decision === "allow" || decision === "always");
     focusChat();
     return decision;

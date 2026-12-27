@@ -94,14 +94,30 @@ const ACTIONS = {
     return ACTIONS["GET me"]({ store, now, known: signIn.patient });
   },
 
+  /** One press opens a demo patient, with no code. It can never open anybody else. */
+  async "POST demo"({ store, vault, body, now }) {
+    const patient = await store.findPatient(vault.fingerprint("id", cleanId(body.id)));
+    if (!patient?.demo) throw new Refusal("Only a demo patient opens without a code. Please sign in with the ID.", 403);
+    await store.closeSignIn();
+    await store.openSignIn({ patient, codeMark: vault.fingerprint("code", randomUUID()), expires: now + CODE_LIFE });
+    await store.confirmSignIn({ patient, expires: now + SESSION_LIFE });
+    await store.log("opened a demo patient", patient);
+    return ACTIONS["GET me"]({ store, now, known: patient });
+  },
+
   async "GET me"({ store, now, known }) {
     const patient = known ?? await store.signedIn(now, SESSION_LIFE);
     const keeps = store.name;
-    if (!patient) return { signed_in: false, keeps, demo_patients: DEMO.slice(0, 1).map(({ id, name, pin }) => ({ id, name, pin })) };
+    const age = (born) => Number(today(now).slice(0, 4)) - born;
+    // The ten demo patients, for the list that opens them. Their IDs are no secret.
+    const demo = { demo_patients: DEMO.map(({ id, user, name, pin, born, at }) => ({ id, user, name, pin, age: age(born), at: at.name })) };
+    if (!patient) return { signed_in: false, keeps, ...demo };
     const { name, born, sex, language, pin, blood_group, allergies, conditions } = patient.record;
+    // From the list, because a database can still hold an older copy of the demo records.
+    const { user = "", at = null } = (patient.demo && DEMO.find((item) => item.name === name)) || {};
     return {
-      signed_in: true, keeps, today: today(now),
-      patient: { name, age: Number(today(now).slice(0, 4)) - born, sex, language, pin, blood_group, allergies, conditions },
+      signed_in: true, keeps, today: today(now), ...(patient.demo && demo),
+      patient: { user, name, age: age(born), sex, language, pin, blood_group, allergies, conditions, at },
       requests: await store.requests(patient),
     };
   },

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import test from "node:test";
 import { DEMO_PASSWORD } from "../server/care/accounts.js";
+import { DEMO_PATIENTS } from "../server/demo-patients.js";
 import { KEY } from "../web/care/js/network/panel-network.js";
 import { SITE, browser, inDatabase } from "./care-server.mjs";
 import { json, read } from "./helpers.mjs";
@@ -42,6 +43,7 @@ test("the browser sends each cookie to its own panel, and no script can read it"
   one.jar.delete("__Secure-care_demo");
   assert.equal(Boolean(shared), inDatabase);
   if (shared) assert.match(shared.line, /Path=\/api\/care; HttpOnly; SameSite=Strict; Max-Age=\d+; Secure$/);
+  one.jar.delete("__Host-patient_browser"); // With a database, headquarters also reads the requests of the Hospitals tab.
   assert.deepEqual([...one.jar].map(([name, { path }]) => [name, path]), Object.keys(DEMO).map((role) => [`__Secure-care_${role}`, `/api/care/${role}`]));
   for (const [, { line }] of one.jar) assert.match(line, /HttpOnly; SameSite=Strict; Max-Age=1800; Secure$/);
 });
@@ -265,7 +267,7 @@ test("requests to listed hospitals are answered at HQ, and nowhere else", async 
   assert.equal(me.requests[0].time, "09:30", "the patient gets the answer");
 });
 
-test("one patient, two providers in different places and one administrator have a demo account", async () => {
+test("ten patients, two providers in different places and one administrator have a demo account", async () => {
   const one = browser({ now: NOON });
   const shown = {};
   for (const role of Object.keys(DEMO)) {
@@ -273,14 +275,14 @@ test("one patient, two providers in different places and one administrator have 
     await network.look();
     shown[role] = network.demo.map((item) => item.user);
   }
-  assert.deepEqual(shown, { patient: ["asha-demo"], partner: ["lantern-hill-hospital", "blue-kite-clinic"], hq: ["hq"] });
+  assert.deepEqual(shown, { patient: DEMO_PATIENTS.map((item) => item.user), partner: ["lantern-hill-hospital", "blue-kite-clinic"], hq: ["hq"] });
   const kite = await enter(one, "partner");
   const hill = await enter(one, "partner", "lantern-hill-hospital");
   for (const panel of [kite, hill]) {
     assert.ok(panel.state.bookings.length >= 10 && panel.state.patients.length >= 5 && panel.state.providers[0].doctors.length >= 2);
     assert.ok(panel.state.bookings.every((item) => panel.patient(item.patientId)), "every visit has its patient");
   }
-  assert.ok(kite.patientsOf("p02").some((item) => item.name === "Asha Demo") && hill.patientsOf("p03").some((item) => item.name === "Asha Demo"));
+  assert.ok(kite.patientsOf("p02").some((item) => item.name === "Asha Patil") && hill.patientsOf("p03").some((item) => item.name === "Asha Patil"));
 });
 
 test("a visit from the patient's booking to HQ's figures: each panel shows the same status", async () => {

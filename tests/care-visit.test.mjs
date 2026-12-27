@@ -6,14 +6,17 @@ import test from "node:test";
 import { careActions } from "../web/care/site-actions.js";
 import { careRows, careSheet, careView } from "../web/care/js/care-views.js";
 import { CareVisit } from "../web/care/js/care-visit.js";
+import { CHECK_IN_MIN } from "../web/care/js/reachability.js";
 import { LiveLocation } from "../web/care/js/location.js";
 import { LIVE_LOCATION } from "../web/shared/config.js";
 import { privateDetail } from "../web/care/js/safety.js";
 import { figures } from "../web/care/js/network/figures.js";
+import { DEMO_PATIENTS } from "../server/demo-patients.js";
+import { kmBetween } from "../web/care/js/india.js";
 import { DEMO_PASSWORD } from "../server/care/accounts.js";
 import { Network } from "../server/care/network.js";
 import { browser } from "./care-server.mjs";
-import { json, read } from "./helpers.mjs";
+import { json, read, runAction, sitePage } from "./helpers.mjs";
 
 const NOON = Date.parse("2026-12-28T12:00:00+05:30");
 const LONDON = { coords: { latitude: 51.50737, longitude: -0.12776, accuracy: 20 } };
@@ -37,8 +40,8 @@ async function setUp({ geolocation, now = NOON, live = true } = {}) {
 /** A page with only what the two actions read. */
 async function agentPage(options) {
   const all = await setUp(options);
-  const page = { care: all.care, step: "care", showCare: () => {}, showVisits: () => {}, data: { instruction: { patient: "Zed", doctor: "Dr. Zed", registration: "ZZZ" }, areas: [] }, demoCode: "ZZZZZZ" };
-  const actions = Object.fromEntries(careActions(page).map((action) => [action.name, action.execute]));
+  const page = { care: all.care, step: "care", readRoads: async () => {}, get patient() { return all.care.patient; }, showCare: () => {}, showVisits: () => {}, data: { instruction: { patient: "Zed", doctor: "Dr. Zed", registration: "ZZZ" }}, demoCode: "ZZZZZZ" };
+  const actions = Object.fromEntries(careActions(page).map((action) => [action.name, (args) => runAction(action, args)]));
   return { ...all, page, run: (name, args) => actions[name](args) };
 }
 
@@ -228,14 +231,14 @@ test("following the visitor keeps an open pop-up, and choosing a place stops it"
 
 test("the assistant finds and asks for the same visit as the page", async () => {
   const { care, run, network } = await agentPage();
-  const found = run("find_care", { department: "general" });
+  const found = await run("find_care", { department: "general" });
   assert.equal(found.providers[0].name, care.search("general").matches[0].provider.name);
   assert.ok(found.say_this.startsWith(found.providers[0].name));
   const ask = { provider_id: found.providers[0].provider_id, version: found.version };
   assert.match((await run("book_care", ask)).reason, /not signed in/);
   await asPatient(care, "asha-demo");
   assert.match((await run("book_care", ask)).reason, /changed after that answer/);
-  const again = run("find_care", { department: "general" });
+  const again = await run("find_care", { department: "general" });
   const sent = await run("book_care", { ...ask, version: again.version });
   assert.equal(sent.ok, true);
   const [mine] = care.upcoming.filter((item) => item.id.startsWith("b-"));
@@ -246,7 +249,7 @@ test("the assistant finds and asks for the same visit as the page", async () => 
 test("the assistant cannot invent a provider, or swap the one that the visitor named", async () => {
   const { care, run, page } = await agentPage();
   await asPatient(care, "asha-demo");
-  const { providers, version } = run("find_care", { department: "general" });
+  const { providers, version } = await run("find_care", { department: "general" });
   assert.match((await run("book_care", { provider_id: "p99", version })).reason, /not in the last list/);
   page.lastMessage = `Please ask ${providers[1].name}`;
   assert.match((await run("book_care", { provider_id: providers[0].provider_id, version })).reason, /another provider/);
@@ -258,7 +261,7 @@ test("the assistant never gets a name, a phone number or where the visitor is", 
   care.register();
   await care.saveProfile({ ...ACCOUNT, name: "Zubeida Private", age: "44", language: "Urdu", phone: "9999900000" });
   await care.useLiveLocation();
-  const found = run("find_care", { department: "general" });
+  const found = await run("find_care", { department: "general" });
   const facts = JSON.stringify([found, await run("book_care", { provider_id: found.providers[0].provider_id, version: found.version })]);
   for (const word of [ACCOUNT.user, ACCOUNT.password, "Zubeida", "Private", "99999", "17.7", "74.0", "Urdu", "Satara", "\"lat\""]) assert.ok(!facts.includes(word), word);
   assert.match(privateDetail("Any time for Zubeida?", page), /name/);
@@ -268,8 +271,8 @@ test("a child is sent to a children's doctor first", async () => {
   const { care, run } = await agentPage();
   care.register();
   await care.saveProfile({ ...ACCOUNT, name: "Young Person", age: "9" });
-  assert.match(run("find_care", { department: "skin" }).child, /department child/);
-  assert.equal(run("find_care", { department: "child" }).child, undefined);
+  assert.match((await run("find_care", { department: "skin" })).child, /department child/);
+  assert.equal((await run("find_care", { department: "child" })).child, undefined);
 });
 
 test("text from a form can never become part of the page", async () => {
@@ -324,4 +327,79 @@ test("one tab: no page or script of ours opens another tab or window", () => {
 test("the published agents hold the new actions, and one agent only may ask for this visit", () => {
   const { tools } = json("web/care/care20.network.json");
   assert.deepEqual(tools.filter((tool) => tool.tools?.includes("website_book_care")).map((tool) => tool.name), ["care_matcher"]);
+});
+
+// ---- The ten demo patients, each at an exact place, with drives by the actual roads ----
+test("each demo patient starts from their own place, and one press switches to another", async () => {
+  const { page, enter } = await sitePage({ patient: null });
+  const { care } = page;
+  assert.equal(care.place.source, "demo");
+  const best = new Set();
+  for (const { name, at } of DEMO_PATIENTS) {
+    await enter(name);
+    assert.deepEqual([care.patient.name, care.place], [name, { lat: at.lat, lon: at.lon, label: at.name, source: "home" }]);
+    const { matches } = care.search("general");
+    if (matches.length) best.add(`${matches[0].provider.id} ${matches[0].travelMin}`);
+    for (const item of matches) assert.ok(item.travelMin >= 1 && item.km > 0, name);
+    assert.match(careView(care), /Drives follow the actual roads, with no traffic/);
+  }
+  assert.ok(best.size >= 5, `the answer depends on the place: ${[...best]}`);
+  care.account();
+  assert.match(careSheet(care).html, /Switch to another demo patient[\s\S]*Asha Patil[\s\S]*Now at Shelar Road, Satara/);
+  assert.ok(!careSheet(care).html.includes('data-value="vihaan-demo"'), "not the one who is signed in");
+});
+
+test("a drive by road is never shorter than the straight line, and the visit can still be reached", async () => {
+  const { page } = await sitePage({ patient: "Harpreet" });
+  const { care } = page;
+  care.lookFurther();
+  const { matches } = care.search("general");
+  assert.ok(matches.length > 0);
+  for (const item of matches) {
+    const straight = kmBetween(care.place, item.provider);
+    assert.ok(item.km >= straight - 0.05, `${item.provider.name}: ${item.km} by road, ${straight} straight`);
+    assert.ok(item.slotStart >= care.now + (item.travelMin + CHECK_IN_MIN) * 60_000);
+  }
+  const [first] = matches;
+  care.chooseProvider(first.provider.id);
+  assert.equal(care.choice.travelMin, first.travelMin, "the list and the pop-up say the same");
+  await care.confirmBooking();
+  const visit = care.visits.find((item) => item.id.startsWith("b-"));
+  assert.equal(visit.travelMin, first.travelMin);
+  assert.equal(care.leaveBy(visit), visit.slotStart - (first.travelMin + CHECK_IN_MIN) * 60_000);
+  care.usePoint({ lat: first.provider.lat, lon: first.provider.lon });
+  assert.ok(care.leaveBy(visit) > visit.slotStart - 20 * 60_000, "next to the provider, there is no hurry");
+});
+
+test("a press on the map and a PIN code move the start, and the own place is one press away", async () => {
+  const { page } = await sitePage();
+  const { care } = page;
+  care.usePoint({ lat: 17.7, lon: 74.02 });
+  assert.equal(care.place.source, "map");
+  assert.match(care.place.label, /\S/);
+  await care.usePin({ pin: "415501" });
+  assert.match(care.place.label, /415501$/);
+  care.choosePlace();
+  assert.match(careSheet(care).html, /Back to Shelar Road, Satara/);
+  care.useDemoPlace();
+  assert.deepEqual([care.place.label, care.sheet], ["Shelar Road, Satara", null]);
+  page.showCare();
+  await care.usePin({ pin: "560001" });
+  assert.equal(care.sheet.name, "far", "the Book tab offers to move the demo");
+});
+
+test("where the drives are not known, the list says that the times are estimates", async () => {
+  const { care } = await setUp();
+  assert.equal(care.byRoad, false);
+  assert.match(careView(care), /estimates from the distance/);
+});
+
+test("a provider and headquarters never get a patient's place", async () => {
+  const { visitor, page } = await sitePage();
+  for (const [role, user] of [["partner", "lantern-hill-hospital"], ["hq", "hq"]]) {
+    const other = await visitor.signedIn(role, user, DEMO_PASSWORD[role]);
+    assert.ok(other.state.patients.some((item) => item.name === "Asha Patil"));
+    assert.ok(!/Shelar|17\.68898|"at":\{/.test(JSON.stringify(other.state)), role);
+  }
+  assert.equal(page.care.patient.at.name, "Shelar Road, Satara");
 });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { checkSlot, explain, rankOffers } from "../web/care/js/reachability.js";
+import { Roads } from "../web/care/js/roads.js";
 
 const at = (time) => Date.parse(`2027-01-05T${time}:00+05:30`);
 const base = { now: at("10:10"), deadline: at("11:00") };
@@ -9,17 +10,17 @@ const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)));
 const data = read("../web/care/data/clinics.json");
 const files = read("../web/clinic/data/availability.json");
 
-function resultsFor(areaId, now = "10:10") {
-  const area = data.areas.find((item) => item.id === areaId);
+const roads = new Roads(read("../web/care/data/roads.json"));
+const TOWNS = { satara: { x: 0, y: 0 }, koregaon: { x: 16300, y: 1353 }, medha: { x: -18685, y: 11833 } };
+
+function resultsFor(name, now = "10:10") {
+  const start = TOWNS[name];
+  const drives = roads.drives(start, data.clinics);
   const offers = files.map((file) => {
     const clinic = data.clinics.find((item) => item.id === file.clinic_id);
     return {
       slotStart: Date.parse(file.slots[0].start),
-      clinic: {
-        id: clinic.id,
-        distanceM: Math.round(Math.hypot(clinic.x - area.x, clinic.y - area.y)),
-        travelMin: clinic.travel_min[area.id],
-      },
+      clinic: { id: clinic.id, distanceM: Math.round(Math.hypot(clinic.x - start.x, clinic.y - start.y)), travelMin: drives.get(clinic.id).minutes },
     };
   });
   return rankOffers({ now: at(now), deadline: at("11:00"), offers });

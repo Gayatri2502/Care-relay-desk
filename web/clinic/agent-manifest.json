@@ -16,6 +16,7 @@
         "Which urgent slots are open today?",
         "What does Clinic B charge?",
         "Which clinic has the latest slot?",
+        "How do I book, and how long do you keep a time for me?",
         "Can you give me medical advice?"
       ]
     }
@@ -73,7 +74,8 @@
     "module": "./site-actions.js",
     "bridge": "./bridge/action-bridge.html",
     "agentTools": [
-      "list_open_slots"
+      "list_open_slots",
+      "get_booking_steps"
     ]
   }
 }

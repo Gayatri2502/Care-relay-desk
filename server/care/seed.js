@@ -3,9 +3,10 @@ import { randomUUID } from "node:crypto";
 import { MINUTE } from "../../web/shared/time.js";
 import { ALL_DAYS, DAY, dayNumber, minuteOfDay, numbersFrom, openTimes, readTime, usualDelay } from "../../web/care/js/network/matching.js";
 import { HOME } from "../../web/care/js/network/records.js";
+import { DEMO_PATIENTS } from "../demo-patients.js";
 import { demoAccounts } from "./accounts.js";
 
-export const VERSION = 4; // Goes up when the shape of the records changes. Older demos start new.
+export const VERSION = 5; // Goes up when the shape of the records changes. Older demos start new.
 const HOUR = 60 * MINUTE;
 const WEEKDAYS = [1, 2, 3, 4, 5, 6];
 
@@ -36,11 +37,18 @@ const PROVIDERS = [
 /** Lantern Hill answers each request itself. The others confirm a free time at once. */
 const ANSWERS_ITSELF = ["p03"];
 
-const PATIENTS = [
-  ["u01", "Asha Demo", 34, "Marathi"], ["u02", "Rohan Demo", 52, "Hindi"], ["u03", "Fatima Demo", 28, "Urdu"], ["u04", "Kavya Demo", 41, "English"],
-  ["u05", "Vihaan Demo", 9, "Kannada"], ["u06", "Imran Demo", 61, "Hindi"], ["u07", "Leena Demo", 24, "Marathi"], ["u08", "Joseph Demo", 47, "Malayalam"],
-  ["u09", "Tanvi Demo", 6, "Marathi"], ["u10", "Harish Demo", 70, "Kannada"], ["u11", "Noor Demo", 36, "Urdu"], ["u12", "Prakash Demo", 55, "Marathi"],
-];
+/**
+ * The ten demo patients of the whole site (../demo-patients.js), with the same names and places,
+ * and two more people whom only the providers and headquarters see.
+ */
+const TEN = { u01: "asha-demo", u02: "rohan-demo", u03: "fatima-demo", u04: "kavya-demo", u05: "vihaan-demo", u06: "imran-demo", u07: "meenakshi-demo", u08: "harpreet-demo", u10: "ananya-demo", u11: "arjun-demo" };
+const MORE = { u09: ["Tanvi Demo", 6, "Marathi"], u12: ["Prakash Demo", 55, "Marathi"] };
+const patientsAt = (now) => ["u01", "u02", "u03", "u04", "u05", "u06", "u07", "u08", "u09", "u10", "u11", "u12"].map((id, i) => {
+  const { name, born, language, at = null } = DEMO_PATIENTS.find((item) => item.user === TEN[id]) ?? {};
+  const [who, age, speaks] = MORE[id] ?? [name, new Date(now).getUTCFullYear() - born, language];
+  // No phone number in India starts with 0, so nobody can call these.
+  return { id, name: who, age, language: speaks, phone: `+91 00000 000${id.slice(1)}`, prefer: "", since: now - (16 + i) * DAY, at };
+});
 
 /** Today's visits, by the clock at the providers' place: [patient, provider, service, time, a different ending]. */
 const TODAY = [
@@ -65,8 +73,7 @@ export function newState(now, centre = HOME) {
     available: true, closed: [], about: "", checks: ["verified", "live"].includes(stage) ? ["registration", "address", "services"] : [], since: now - 40 * DAY,
     doctors: doctors.map(([doctor, cares, days, from, to], i) => ({ id: `${id}-d${i + 1}`, name: doctor, services: cares, days, opens: from, closes: to, active: true, closed: [] })),
   }));
-  // No phone number in India starts with 0, so nobody can call these.
-  const patients = PATIENTS.map(([id, name, age, language], i) => ({ id, name, age, language, phone: `+91 00000 000${id.slice(1)}`, prefer: "", since: now - (16 + i) * DAY }));
+  const patients = patientsAt(now);
   const state = {
     version: VERSION, id: randomUUID(), madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], log: [],
     accounts: demoAccounts(providers, patients), sessions: [],

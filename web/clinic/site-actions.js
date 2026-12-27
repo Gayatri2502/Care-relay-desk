@@ -1,9 +1,11 @@
-// The clinic site's one function for its own agent. The runtime offers it as
-// website_list_open_slots.
+// The clinic site's functions for its own agents. The runtime offers them as
+// website_list_open_slots and website_get_booking_steps.
+import { stepsAction } from "./js/booking-steps.js";
 import { openClinic, ownCode } from "./js/clinic.js";
 import { slotAction, slotList } from "./js/slot-list.js";
 
 export function registerActions(actions) {
+  actions.register(stepsAction());
   actions.register(slotAction(async ({ service_code: serviceCode }) => {
     const { files, clinics, slots, store } = await openClinic();
     // A slot that this visitor already holds or booked is not open for them.

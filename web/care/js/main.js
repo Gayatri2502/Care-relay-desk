@@ -11,9 +11,10 @@ import { AreaMap } from "./map.js";
 import { soundsLikeEmergency } from "./safety.js";
 import { page } from "./session.js";
 import { codeInAddress } from "./sign-in.js";
-import { toneOf, views } from "./views.js";
+import { screenOf, toneOf, views } from "./views.js";
 
 const $ = (selector) => document.querySelector(selector);
+const MIDDLE = { name: "", x: 6, y: 3 }; // Between the clinics, in kilometres from the middle of Satara.
 const STEPS = [["area", "Where you are"], ["compare", "Choose a clinic"], ["receipt", "Booked"]];
 const HOSPITAL_STEPS = ["Sign in", "Choose a hospital", "Your visits"];
 
@@ -30,8 +31,8 @@ const LISTS = {
 };
 
 function render({ moved = false, part = "", only = "" } = {}) {
-  if (!only || page.step === only) renderView(moved, part); // Otherwise it changed behind another tab.
-  $("#sign").textContent = (page.step === "hospitals" ? page.hospitals.patient : page.care.network.session) ? "Sign out" : "Sign in";
+  if (!only || page.step === only || (only === "hospitals" && screenOf(page) === "signIn")) renderView(moved, part); // Otherwise it changed behind another tab.
+  $("#sign").textContent = page.care.network.session ? "Sign out" : "Sign in";
   sheet.show(careSheet(page.care)); // Last, so the focus goes back to a button that still exists.
 }
 
@@ -44,8 +45,9 @@ function renderView(moved, part) {
     last = "";
     return renderMap();
   }
-  const html = views[page.step](page);
-  const wrong = page.step === "hospitals" && page.hospitals.problemField;
+  const screen = screenOf(page);
+  const html = views[screen](page);
+  const wrong = ["hospitals", "signIn"].includes(screen) && page.hospitals.problemField;
   if (html !== last) { // Leaves the page alone when nothing on it changed.
     // Drawing the view again removes the focused button, so remember it by what it does.
     const active = view.contains(document.activeElement) ? document.activeElement : null;
@@ -71,7 +73,7 @@ function renderView(moved, part) {
   } else if (wrong && page.hospitals.problem) {
     view.querySelector(`#${CSS.escape(wrong)}`)?.focus();
   }
-  if (page.step !== "area") $("#announce").textContent = view.querySelector("h1")?.textContent ?? "";
+  if (screen !== "area") $("#announce").textContent = view.querySelector("h1")?.textContent ?? "";
 }
 
 function renderSteps() {
@@ -82,7 +84,7 @@ function renderSteps() {
     return;
   }
   const current = STEPS.findIndex(([id]) => id === page.step);
-  $("#steps").hidden = current < 1; // The first page is a greeting, and hospitals are not a step.
+  $("#steps").hidden = current < 1 || !page.patient; // The first page is a greeting, and hospitals are not a step.
   $("#steps").innerHTML = STEPS.map(([id, label], i) => {
     const back = i < current && !page.booking;
     return `<li class="${i < current ? "done" : ""}" ${i === current ? 'aria-current="step"' : ""}>${back ? `<button type="button" data-do="goTo" data-value="${id}">${esc(label)}</button>` : esc(label)}</li>`;
@@ -101,8 +103,8 @@ function renderMap() {
   }
   if (!map) return startMap();
   zoomMap(0);
-  const start = page.area;
-  const at = { name: start.name, x: start.x / 1000, y: start.y / 1000 };
+  const nobody = !page.patient || page.placeState !== "ready" || !page.isCovered;
+  const at = nobody ? MIDDLE : { name: page.place.name, x: page.place.x / 1000, y: page.place.y / 1000 };
   const results = page.step === "compare" && page.slotsState === "ready" ? page.results() : [];
   const chosen = page.booking?.clinicId ?? (results[0]?.ok ? results[0].clinicId : null);
   const clinics = page.data.clinics.map((clinic) => {
@@ -116,16 +118,22 @@ function renderMap() {
     };
   });
   // Move the map only when something on it changed.
-  const key = JSON.stringify([start.id, clinics]);
+  const key = JSON.stringify([at, clinics]);
   if (key !== mapKey) {
     // With an answer on the page, move closer, so the drive to it is easy to follow.
     const answer = page.booking ? page.clinicFrom(chosen) : results[0]?.ok ? results[0].clinic : null;
-    map.show({ start: at, clinics, zoom: answer && answer.distanceM < 11_000 ? 1 : 0 });
+    map.show({ start: at, clinics, nobody, zoom: answer && answer.distanceM < 11_000 ? 1 : 0 });
     zoomMap(0);
   }
   mapKey = key;
+  $("#map").classList.toggle("can-move", canMove());
   highlight(chosen);
 }
+
+/** A press on the map says where the patient is: on the Clinics tab until there is a booking. */
+const canMove = () => ["area", "compare"].includes(screenOf(page)) && Boolean(page.roads) && !page.placeIsFixed;
+function moveOnMap(point) { if (canMove()) page.chooseOnMap(point); }
+function moveOnIndia(point) { if (page.step === "care" && page.care.step === "find" && page.care.network.ready) page.care.usePoint(point); }
 
 function hospitalsOnMap(visit) {
   const asking = visit.step === "ask";
@@ -149,7 +157,7 @@ function careOnMap() {
 let indiaKey = "";
 async function renderIndia({ place, hospitals, mark }) {
   try {
-    india ??= import("./india-map.js").then(({ IndiaMap }) => new IndiaMap($("#india-map"), { onPick: pickFromMap }));
+    india ??= import("./india-map.js").then(({ IndiaMap }) => new IndiaMap($("#india-map"), { onPick: pickFromMap, onPoint: moveOnIndia }));
     const view = await india;
     const key = `${place.pin} ${hospitals.map(({ id, name }) => id + name).join()} ${mark}`;
     if (key === indiaKey) return;
@@ -169,7 +177,7 @@ async function startMap() {
   starting = true;
   const { ok } = await page.readHospitals();
   if (!ok) return; // The panel lists the same places.
-  map = new AreaMap($("#map"), { data: page.realMap, onPick: pickFromMap });
+  map = new AreaMap($("#map"), { data: page.realMap, onPick: pickFromMap, onPoint: moveOnMap });
   measure();
   renderMap();
 }
@@ -193,9 +201,9 @@ async function highlight(id, bring = false) {
     if (bring) view.bringIntoView(hospital);
     return;
   }
-  if (!map || page.step === "hospitals") return;
+  if (!map || page.step === "hospitals" || !page.patient) return map?.mark(null);
   const result = page.step === "compare" ? page.results().find((item) => item.clinicId === id) : null;
-  map.mark(id, { route: page.realMap.clinic_routes[page.areaId][id], tone: result ? toneOf(result) : "good" });
+  map.mark(id, { route: page.drives.get(id)?.route, tone: result ? toneOf(result) : "good" });
 }
 
 function pickFromMap(id) {
@@ -295,9 +303,6 @@ document.addEventListener("submit", (event) => {
   event.preventDefault();
   ask(event.target.elements.text.value);
 });
-document.addEventListener("change", (event) => {
-  if (event.target.name === "area") page.chooseArea(event.target.value);
-});
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !$("#assistant").hidden && !document.querySelector("dialog[open]")) showAssistant(false);
 });
@@ -322,7 +327,11 @@ render();
 startGlass();
 const code = codeInAddress();
 if (code) page.care.openDemo({ code });
-page.care.network.follow();
+page.care.network.follow().then(() => {
+  if (page.step !== "care" && !page.patient) page.hospitals.open(); // The sign-in with an ID, on the tab that is open.
+  // After the first screen, so the page opens as fast as before.
+  (window.requestIdleCallback ?? setTimeout)(() => page.readRoads());
+});
 setInterval(async () => { // Times pass, reminders fall due, and a session can end.
   await page.care.network.tick();
   page.care.remind();

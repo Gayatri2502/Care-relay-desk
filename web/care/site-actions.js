@@ -2,18 +2,28 @@
 // "actions.module" in agent-manifest.json and offers each one as website_<name>.
 //
 // Every rule lives in js/page.js and js/reachability.js. This file only turns their
-// answers into plain facts. It leaves out the patient's name and area, the doctor's name
+// answers into plain facts. It leaves out the patient's name and place, the doctor's name
 // and the demo code, so none of them reaches the AI provider.
-import { MINUTE, clockText } from "../shared/time.js";
+import { MINUTE, clockText, minutesText } from "../shared/time.js";
 import { session } from "./js/current.js";
 import { KINDS } from "./js/network/records.js";
 import { explain, nearestNote, rankOffers } from "./js/reachability.js";
 import { DEPARTMENTS, departmentName } from "../shared/departments.js";
+import { withResult } from "../shared/results.js";
+import { RESULTS } from "./js/action-results.js";
 import { whyListed } from "./js/india.js";
 import { directoryRows } from "./js/views.js";
 
 const NOTHING = { type: "object", properties: {}, additionalProperties: false };
 const EMERGENCY = "Call 112 now. Do not wait for this service.";
+
+const SIGN_IN = "The visitor can press \"Sign in\" at the top right of the page. One press there opens a demo patient.";
+/** Said as a step to take, because small models pass a plain reason on and stop. */
+const NEEDS_PATIENT = {
+  ok: false,
+  reason: `Not finished: nobody is signed in, so this site does not know where the visitor is. ${SIGN_IN}`,
+  next_step: "Call website_use_demo_patient now. Then call this tool again. In your answer, say that it is for a demo patient.",
+};
 
 const bookingFacts = (page) => {
   if (!page.booking) return null;
@@ -39,11 +49,15 @@ const VISIT = {
 
 export function visitState(page) {
   return {
+    signed_in: Boolean(page.patient),
+    ...(page.patient ? { patients_place: "Known to this site. Never ask for it." } : { sign_in: SIGN_IN }),
+    which_clinic: "Not in this result. Ask access_finder: it works out which clinic the visitor can reach.",
     demo_time: clockText(page.clock.now()),
     doctor_deadline: clockText(page.deadline),
     deadline_note: "The doctor set this deadline. Nobody on this site can change it.",
     service_code: page.data.instruction.service_code,
     clinics_site_contact: page.clinicAccess,
+    has_booking: Boolean(page.booking),
     booking: bookingFacts(page),
     // What this visitor asked providers on the Book tab for. No name, place or type of care.
     visits: [...page.care.upcoming, ...page.care.history].slice(0, 5).map((item) => ({ provider: page.care.network.provider(item.providerId)?.name ?? "A provider", time: page.care.when(item.slotStart), status: VISIT[item.status] })),
@@ -60,19 +74,23 @@ const says = (page, { clinic, slotStart }) => `${clinic.name} can see you at ${c
 
 /** Slots with this site's own verdict on each. It changes nothing that the visitor chose. */
 export async function findSlots(page, { service_code: service, leave_in_minutes: wait = 0 }) {
+  if (!page.patient) return NEEDS_PATIENT;
   if (service !== page.data.instruction.service_code) return { ok: false, reason: "The doctor's instruction is for urgent_exam only." };
+  await page.placeReady;
+  if (page.placeState !== "ready") return { ok: false, reason: "The road map did not load, so nobody can say which clinic the visitor can reach. Nothing was booked. They can press \"Try again\" on the page." };
   if (page.clinicAccess === "unasked") {
     // Said as a step to take, because small models pass a plain reason on and stop.
     return {
       ok: false,
       reason: "Not finished: the visitor has not been asked yet whether this page may contact the clinics' site.",
-      next_step: "Call the tool clinic_slots now: the browser then asks the visitor. After it answers, call website_find_slots again.",
+      next_step: "Call the tool clinic_slots now: the browser then asks the visitor. After it answers, call website_find_slots again. If you do not have the tool clinic_slots, stop and reply with exactly this: The clinics must be compared first. Ask access_finder which clinic the visitor can reach, and answer from that.",
     };
   }
   if (page.clinicAccess === "declined") {
     return {
       ok: false,
       reason: "The visitor said no to contacting the clinics' site, so there are no live slots. Do not ask again unless they bring it up. The list below has drive times only, so it cannot say who can see the visitor in time.",
+      say_this: "You said no, so nobody was asked and there are no live times. These are the clinics near you, and the buttons on the page still work.",
       directory_updated: clockText(Date.parse(page.data.updated_at)),
       directory_without_slots: directoryRows(page),
     };
@@ -93,7 +111,7 @@ export async function findSlots(page, { service_code: service, leave_in_minutes:
     ...(wait > 0 && { what_if: "Only an answer to \"what if I leave later\". Do not book from it: call this again without leave_in_minutes." }),
     doctor_deadline: clockText(page.deadline),
     slots_published_at: clockText(Math.max(...page.slots.map((slot) => slot.generatedAt), 0)),
-    say_this: best ? `${says(page, best)} ${nearestNote(results)}` : `No clinic can see you before ${clockText(page.deadline)}. The care coordinator can help you with another way.`,
+    say_this: (page.openedByAssistant ? "This is the answer for a demo patient. " : "") + (best ? `${says(page, best)} ${nearestNote(results)}` : `No clinic can see you before ${clockText(page.deadline)}. The care coordinator can help you with another way.`),
     ...(results[1]?.ok && { also_possible: says(page, results[1]) }),
     best_offer_id: best?.slotId ?? null,
     ...(!best && { no_clinic: "No clinic can see the visitor in time. Never suggest going past the deadline. Offer a callback from the care coordinator." }),
@@ -103,6 +121,7 @@ export async function findSlots(page, { service_code: service, leave_in_minutes:
       place: result.clinic.place,
       slot_time: clockText(result.slotStart),
       travel_minutes: result.clinic.travelMin,
+      ...(result.clinic.roadM != null && { road_km: Number((result.clinic.roadM / 1000).toFixed(1)) }),
       reachable: result.ok,
       // One time to act on, so a model has nothing to add up.
       ...(result.ok
@@ -114,14 +133,51 @@ export async function findSlots(page, { service_code: service, leave_in_minutes:
   };
 }
 
-/** Hospitals near a place in Satara district. Facts from the map only, never a slot. */
-export async function findHospitals(page, { place }) {
+/** Checks which demo patient is meant, before the visitor is asked. */
+export function checkDemo(page, { name = "" }) {
+  if (page.patient) return { ok: false, reason: "Somebody is already signed in. To see another patient, the visitor can press the patient's name on the page and choose one." };
+  const wanted = name.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = page.care.network.demo.find((patient) => wanted.every((word) => patient.name.toLowerCase().includes(word)));
+  return found ? { ok: true, found } : { ok: false, reason: `There is no demo patient with that name. ${SIGN_IN}` };
+}
+
+/** Signs in the first demo patient, or the one that the visitor named. Never anybody else. */
+export async function useDemoPatient(page, args) {
+  const { care } = page;
+  if (!care.network.fresh) await care.network.look();
+  const { ok, reason, found } = checkDemo(page, args);
+  if (!ok) return { ok, reason };
+  const opened = await care.demoByAssistant(found.user);
+  if (!opened.ok) return { ok: false, reason: opened.reason };
+  await page.placeReady;
+  page.openedByAssistant = true; // Every answer then says that it is for a demo patient.
+  return { ok: true, signed_in: true, meaning: "A demo patient is signed in now, and this site knows where the patient is. Go on with the visitor's question, and say that the answer is for a demo patient." };
+}
+
+/** Moves the start of the drive to a place that the visitor named. */
+export async function setPlace(page, { place }) {
+  await page.placeReady;
+  const moved = await page.chooseNamed(place);
+  if (!moved.ok) return { ok: false, reason: moved.reason };
+  return { ok: true, meaning: "The page now starts every drive there. Call website_find_slots or website_find_care for the new answer.", version: page.version };
+}
+
+/** Hospitals near the patient, or near a town or village around Satara. Facts from the map only, never a slot. */
+export async function findHospitals(page, { place = "" }) {
   const read = await page.readHospitals();
   if (!read.ok) return read;
-  const all = page.hospitalsNear(place);
+  const roads = await page.readRoads();
+  if (!roads.ok) return roads;
+  await page.placeReady;
+  const named = place && page.roads.find(place);
+  if (place && !named) return { ok: false, reason: "This list covers only towns and villages around Satara. For any other place in India, the visitor can open Hospitals at the top of the page and enter its PIN code." };
+  if (!named && !page.patient) return NEEDS_PATIENT;
+  const all = page.hospitalsNear(named || page.place);
+  const first = all.slice(0, 3).map(({ name, drive_min: minutes }) => (minutes ? `${name} (about ${minutesText(minutes)} by car)` : name));
   return {
     ok: true,
-    from: page.realMap.places.find((item) => item.id === place).name,
+    say_this: first.length ? `The closest hospitals by road are ${new Intl.ListFormat("en").format(first)}. We don't know their open times, so please call before you go.` : "We know no hospital within 20 km.",
+    from: named ? named.name : "where the patient is now",
     within_20_km: all.length,
     shortest_drives: all.slice(0, 8).map((hospital) => ({
       name: hospital.name, about_drive_minutes: hospital.drive_min ?? null, straight_km: Number((hospital.straight_m / 1000).toFixed(1)),
@@ -137,6 +193,7 @@ export async function findHospitals(page, { place }) {
  * which clinic the visitor named, so it cannot quietly put another one in its place.
  */
 export function checkProposal(page, { offer_id: slotId, version, visitor_asked_for: said }) {
+  if (page.patient && !page.slots) return { ok: false, reason: "Nothing was booked. The clinics have not been asked for their open times yet, so nobody knows what is open. Reply with exactly this: The clinics must be compared first. Ask access_finder which clinic the visitor can reach, and answer from that." };
   // The visitor's own last message counts more than what the agent says about it.
   const named = [...new Set([...(page.lastMessage ?? "").matchAll(/(?:clinic|क्लिनिक)\s*([A-D])\b/giu)].map((match) => `Clinic ${match[1].toUpperCase()}`))];
   const wanted = named.length === 1 ? named[0] : said;
@@ -156,7 +213,10 @@ export async function bookSlot(page, args) {
   const opened = page.book(slotId, version);
   if (!opened.ok) return opened;
   const outcome = await opened.done;
-  if (outcome === "confirmed") return { ok: true, booking: bookingFacts(page) };
+  if (outcome === "confirmed") {
+    const booking = bookingFacts(page);
+    return { ok: true, say_this: `${booking.clinic} is booked for ${booking.slot_time}. Your reference is ${booking.reference}. Leave home by ${booking.leave_home_by}.`, booking };
+  }
   // A thrown error reaches the agent as "unknown": it may have happened, do not repeat it.
   if (outcome === "unknown") throw new Error(bookingFacts(page).meaning);
   return {
@@ -173,8 +233,9 @@ export async function bookSlot(page, args) {
  * Who can see the visitor soonest, by the same rules as the Book tab (js/network/matching.js).
  * The model gets drive times only: never where the visitor is, and never a name.
  */
-export function findCare(page, { department }) {
+export async function findCare(page, { department }) {
   const { care } = page;
+  if (!care.network.centre.moved) await page.readRoads(); // Without the roads, the times are estimates from the distance.
   if (!care.network.ready) return { ok: false, reason: "The list of providers did not load. The visitor can press \"Try again\" on the Book tab. Nothing was booked." };
   if (care.farAway) return { ok: false, reason: "The demo's providers are far from the place on the page. The Book tab offers to move them to the visitor's area." };
   const child = care.patient && care.patient.age < 16 && department !== "child";
@@ -189,7 +250,7 @@ export function findCare(page, { department }) {
     type_of_doctor: departmentName(department),
     ...(child && { child: "The patient is a child. Call this again with department child, unless the visitor asks for someone else." }),
     say_this: first
-      ? `${first.provider.name} can see you soonest: the visit is at ${care.when(first.slotStart)}, and you would be seen at about ${care.when(first.seenAt)}. ${care.whyFirst(matches)}`
+      ? `${first.provider.name} can see you soonest: the visit is at ${care.when(first.slotStart)}, and you would be seen at about ${care.when(first.seenAt)}. The drive takes about ${minutesText(first.travelMin)}, so leave by ${care.when(care.leaveBy(first))}. ${care.whyFirst(matches)}`
       : `Nobody within ${care.radiusKm} km has a time for this in the next 36 hours that you can reach.`,
     providers: matches.slice(0, 4).map((item) => ({
       provider_id: item.provider.id, name: item.provider.name, type: KINDS[item.provider.kind], visit_time: care.when(item.slotStart), seen_at_about: care.when(item.seenAt),
@@ -234,12 +295,13 @@ export async function bookCare(page, args) {
   };
 }
 
-const NOT_SIGNED_IN = "The visitor has not signed in, so this site does not know their area. Tell them the type of doctor that usually sees this. Then ask them to press Hospitals at the top of the page and sign in with their ID to see hospitals near them.";
+const NOT_SIGNED_IN = "The visitor has not signed in, so this site does not know their area. Tell them the type of doctor that usually sees this. Then ask them to press \"Sign in\" at the top right of the page to see hospitals near them. One press opens a demo patient.";
 
 /** Hospitals around the patient for one type of doctor. Facts from the map only. */
 export async function findDoctor(page, { department, pin_code: pin }) {
   const visit = page.hospitals;
   const type = DEPARTMENTS.find((item) => item.id === department);
+  if (page.patient && !visit.patient) await visit.open(); // The same patient's record on the Hospitals tab.
   if (!visit.patient) return { ok: false, type_of_doctor: type.name, reason: NOT_SIGNED_IN };
   const from = pin || visit.place?.pin || visit.patient.pin;
   const answer = await visit.lookAround(from, department);
@@ -267,6 +329,14 @@ export async function findDoctor(page, { department, pin_code: pin }) {
   };
 }
 
+/** Why a callback that an agent proposes should not go ahead, or null. The visitor's own words count. */
+export function checkCallback(page) {
+  if (page.callback) return "A callback is already requested.";
+  const words = page.lastMessage ?? "";
+  return /(?:clinic|क्लिनिक)\s*[A-D]\b/iu.test(words) && !/call|phone|ring|coordinator|कॉल|फोन|फ़ोन/iu.test(words)
+    ? "Nothing was asked. The visitor asked about a clinic and not for a callback. Answer that instead." : null;
+}
+
 /** Checks a visit request before the visitor is asked, so a made-up hospital never gets that far. */
 export function checkRequest(page, { hospital_id: id, department, day, part }) {
   const visit = page.hospitals;
@@ -287,7 +357,9 @@ export async function requestVisit(page, args) {
   page.step = "hospitals";
   page.hospitals.changed(true);
   return {
-    ok: true, status: "waiting for the hospital", hospital: check.hospital.name, type_of_doctor: departmentName(args.department), day: args.day, part: args.part,
+    ok: true,
+    say_this: `Your request is waiting for ${check.hospital.name}. It is not booked until the hospital accepts. This is a demo, so please call the hospital to see a doctor.`,
+    status: "waiting for the hospital", hospital: check.hospital.name, type_of_doctor: departmentName(args.department), day: args.day, part: args.part,
     meaning: "The request was sent. It is NOT booked until the hospital accepts. The page shows the answer under Your visits. This is a demo, so the hospital does not get it: tell the visitor to call the hospital to see a doctor.",
   };
 }
@@ -330,9 +402,32 @@ export function careActions(page) {
       execute: (args) => bookCare(page, args),
     },
     {
+      name: "use_demo_patient",
+      effect: "write",
+      description: "Sign in a demo patient. Use it when another tool's next_step says so, or when the visitor asks to try the demo. It works only while nobody is signed in, and it can never open an actual patient's record.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: { name: { type: "string", maxLength: 40, description: "Only if the visitor named one of the demo patients. Leave it out otherwise." } },
+      },
+      execute: (args) => useDemoPatient(page, args),
+    },
+    {
+      name: "set_place",
+      effect: "write",
+      description: "Change where the patient's drive starts. Use it only when the visitor says that they are somewhere else, and gives a town, a village or a PIN code. This site then works out every drive from there. Books nothing.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["place"],
+        properties: { place: { type: "string", minLength: 2, maxLength: 60, description: "The town, village or PIN code that the visitor gave." } },
+      },
+      execute: (args) => setPlace(page, args),
+    },
+    {
       name: "find_slots",
       effect: "read",
-      description: "Find which clinic slots the visitor can reach before the doctor's deadline. This site works it out from its own travel times and the clinics' published slots, so never work it out yourself. Returns each offer with reachable true or false and why, and the version that website_book_slot needs. Call it again in each turn that needs slots. Changes nothing.",
+      description: "Find which clinic slots the visitor can reach before the doctor's deadline. This site works it out from the roads between the patient's exact place and each clinic, and the clinics' published slots, so never work it out yourself. Returns each offer with reachable true or false and why, and the version that website_book_slot needs. Call it again in each turn that needs slots. Changes nothing.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
@@ -347,12 +442,11 @@ export function careActions(page) {
     {
       name: "find_hospitals",
       effect: "read",
-      description: "List hospitals within 20 km of a place in Satara district, from OpenStreetMap. Use it only when the visitor asks about hospitals and names one of these places. They have no slots here, and they never answer which clinic the visitor can reach. Always pass on not_known, advice and source.",
+      description: "List hospitals within 20 km of the patient, or of a town or village around Satara that the visitor names, with drive times, from OpenStreetMap. Use it only when the visitor asks about hospitals and drive times, or names such a place. They have no slots here, and they never answer which clinic the visitor can reach. Always pass on not_known, advice and source.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["place"],
-        properties: { place: { type: "string", enum: ["satara", "koregaon", "medha"], description: "The place that the visitor named." } },
+        properties: { place: { type: "string", maxLength: 60, description: "The town or village that the visitor named. Leave it out for hospitals near the patient." } },
       },
       execute: (args) => findHospitals(page, args),
     },
@@ -411,11 +505,13 @@ export function careActions(page) {
       description: "Ask the care coordinator for a callback, only when the visitor asks. Use it when no clinic can be reached, the clinics do not answer, or the visitor wants a person. This is a demo, so nobody will call: say so. Never ask for a phone number.",
       inputSchema: NOTHING,
       execute: () => {
+        const refusal = checkCallback(page);
+        if (refusal) return { ok: false, reason: refusal };
         const asked = page.requestCallback();
         return asked.ok ? { ok: true, requested_at: clockText(page.callback.at), note: "This is a demo, so nobody will call. Tell the visitor." } : asked;
       },
     },
-  ];
+  ].map((action) => withResult({ ...action, outputSchema: RESULTS[action.name] }));
 }
 
 export async function registerActions(actions) {

@@ -7,6 +7,7 @@
             "Which urgent slots are open today?",
             "What does Clinic B charge?",
             "Which clinic has the latest slot?",
+            "How do I book, and how long do you keep a time for me?",
             "Can you give me medical advice?"
         ]
     },
@@ -56,8 +57,33 @@ How to work:
 - Call website_list_open_slots before every answer about slots, places or fees.
 - Give each clinic's slot time and fee exactly as the result has them, in one short list, and say when the slots were published.
 - Slots change. Say that a slot is certain only once the clinic's page has confirmed it.
+- Only for a question about how to book, how long a time is kept, looking a booking up, cancelling or paying, ask booking_guide. Never ask it about slots, places or fees.
 """,
-            "tools": ["website_list_open_slots"]
+            "tools": ["website_list_open_slots", "booking_guide"]
+        },
+        {
+            "name": "booking_guide",
+            "function": {
+                "description": "Explains how booking works on this site: the steps, how long a time is kept, looking a booking up, cancelling and paying. It knows no slots and cannot book.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "request": {
+                            "type": "string",
+                            "description": "The question about booking, with no personal details."
+                        }
+                    },
+                    "required": ["request"]
+                }
+            },
+            "instructions": """
+You explain how booking works on the Demo Clinic Network's site. Your answer goes to the slot desk, which passes it on.
+{grounding_rules}
+How to work:
+- Call website_get_booking_steps before every answer, and answer only from its result.
+- Reply in at most three short sentences. You cannot see, make, change or cancel a booking, so say so if someone asks for that.
+""",
+            "tools": ["website_get_booking_steps"]
         }
     ]
 }

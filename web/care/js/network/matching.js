@@ -17,7 +17,7 @@ export const SOON = 36 * HOUR; // "Who can see me soonest" looks this far.
 export const BOOK_DAYS = 14; // A patient can choose a time up to this many days ahead.
 export const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6]; // 0 is Sunday.
 
-/** Minutes by road, from a straight line. Roads are longer than the line, and towns are slow. */
+/** Minutes by road, from a straight line: only where we don't know the roads. Roads are longer than the line, and towns are slow. */
 export const roadMinutes = (km) => Math.max(2, Math.round((km * 1.35) / (28 / 60)) + 2);
 
 const clocks = new Map();
@@ -118,21 +118,26 @@ export function penalty(provider) {
 /**
  * Ranks the providers for one patient.
  *
+ * "driveTo" gives a provider's drive by the actual roads, { minutes, km }, or nothing where the
+ * roads are not known. Then the time is an estimate from the straight line.
+ *
  * Returns { matches, excluded }. Each match has the provider, the doctor who is free, km, travelMin, slotStart, readyAt,
  * delayMin, seenAt, penalty and score. Each excluded one has the provider and a reason.
  */
-export function match({ providers, bookings = [], service, from, now, zone, radiusKm = RADIUS_KM, prefer = "", tried = [] }) {
+export function match({ providers, bookings = [], service, from, now, zone, radiusKm = RADIUS_KM, prefer = "", tried = [], driveTo = () => null }) {
   const matches = [];
   const excluded = [];
   for (const provider of providers) {
     const no = (reason) => excluded.push({ provider, km, reason });
-    const km = kmBetween(from, provider);
+    const straight = kmBetween(from, provider);
+    const drive = driveTo(provider);
+    const km = drive?.km ?? straight;
     if (provider.stage !== "live") { no("not_live"); continue; }
     if (!provider.services.includes(service)) { no("no_service"); continue; }
-    if (km > radiusKm) { no("too_far"); continue; }
+    if (straight > radiusKm) { no("too_far"); continue; }
     if (!provider.available) { no("paused"); continue; }
     if (tried.includes(provider.id)) { no("tried"); continue; }
-    const travelMin = roadMinutes(km);
+    const travelMin = drive?.minutes ?? roadMinutes(straight);
     const readyAt = now + (travelMin + CHECK_IN_MIN) * MINUTE;
     // Only times that the patient can reach are looked at, so none has to be taken back later.
     const [first] = openTimes(provider, { now, zone, bookings, from: readyAt, service });

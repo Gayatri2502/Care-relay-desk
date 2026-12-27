@@ -37,6 +37,18 @@ export const demoAccounts = (accounts, note = () => "", action = "demoIn") => (a
       <button class="button mini primary" type="button" data-do="${action}" data-value="${esc(item.user)}">Sign in<span class="sr"> as ${esc(item.name)}</span></button></li>`).join("")}</ul>
     <p class="small">Public passwords, invented records. Your changes stay in your own copy of the demo.</p></section>` : "");
 
+/** The demo patients, each at an exact place of their own. One press opens one, or switches to it. */
+export const demoPatients = (network, action = "demoIn") => {
+  const others = network.demo.filter((item) => item.user !== network.session?.user);
+  return others.length ? `
+  <section class="demo"><h3>${network.session ? "Switch to another demo patient" : "Demo patients"}</h3>
+    <p class="small">One press signs in. The password of each one is <code>${esc(others[0].password)}</code>.</p>
+    <ul>${others.map((item) => `<li><div><b>${esc(item.name)}</b>${item.age === undefined ? "" : `<span class="small">, ${esc(item.age)}</span>`}
+      <p class="small"><code>${esc(item.user)}</code>${item.at ? `. Now at ${esc(item.at)}` : ""}</p></div>
+      <button class="button mini primary" type="button" data-do="${action}" data-value="${esc(item.user)}">Sign in<span class="sr"> as ${esc(item.name)}</span></button></li>`).join("")}</ul>
+    <p class="small">Invented people. Your changes stay in your own copy of the demo.</p></section>` : "";
+};
+
 /** For a second device. Only with a database, because the browser's own records cannot travel. */
 export const openDemoForm = (network, action = "openDemo") => (network.code ? `
   <details class="other"><summary>Continue a demo from another device</summary>

@@ -128,6 +128,14 @@ def demo_in(page, panel="index", user="", query="", site=CARE):
     expect(page.locator(".toasts")).to_contain_text("Welcome")  # The pop-up is closed, and the focus is back.
 
 
+def open_patient(page, name=None):
+    """Signs in one of the ten demo patients on the page that is open."""
+    page.click("#sign")
+    page.locator("dialog[open] .demo li", has_text=name or "Asha Patil").get_by_role("button").click()
+    expect(page.locator("#sign")).to_have_text("Sign out")
+    expect(page.locator("dialog[open]")).to_have_count(0)
+
+
 class Visitor:
     """One care-site tab, what it asked other sites, and its problems in the console."""
 
@@ -141,6 +149,12 @@ class Visitor:
     def open(self, url=CLINICS):
         self.page.goto(url)
         expect(self.page.locator("body")).to_have_class(re.compile("can-ask"), timeout=20_000)
+        return self
+
+    def sign_in(self, name=None, url=CLINICS):
+        """The black button and one press: the first demo patient, or the one with this name."""
+        self.open(url)
+        open_patient(self.page, name)
         return self
 
     def to(self, origin):
@@ -179,7 +193,7 @@ class ScriptedModel:
         self.steps = {name: list(steps) for name, steps in agents.items()}
         self.requests = []
 
-    AGENTS = {"You are the guide": "guide", "You find the soonest visit": "matcher", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic"}
+    AGENTS = {"You are the guide": "guide", "You find the soonest visit": "matcher", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic", "You explain how booking": "steps"}
 
     def answer(self, route):
         request = route.request

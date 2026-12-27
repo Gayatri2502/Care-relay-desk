@@ -17,24 +17,30 @@ export const soundsLikeEmergency = (text) => EMERGENCY.test(text);
 /** True when a message holds a long number, such as an ID, phone or card number. */
 export const holdsLongNumber = (text) => /\d(?:[\s-]?\d){8,}/.test(text);
 
+/** Words in the name of a place that say nothing about it. */
+const COMMON = /^(place|map|your|live|location|demo|road|town|village|colony|canal|middle|near|from|the|north|south|east|west)$/i;
+
 /**
  * Finds a private word in a request to another site: who the patient is, where she is, her
  * demo code or her doctor. Returns what it is, or null.
  */
 export function privateDetail(text, page) {
-  const { patient, doctor, registration } = page.data.instruction;
+  const { doctor, registration } = page.data.instruction;
+  const { patient, place, roads, care } = page;
+  const places = [
+    ...(roads?.places ?? []).map(({ name }) => name),
+    ...[place?.name, care?.place.label, care?.patient?.at?.name].flatMap((name) => (name ?? "").split(/[^\p{L}\p{N}]+/u)),
+  ];
   const words = [
-    [patient, "the patient's name"],
+    ...(patient?.name ?? "").split(" ").map((word) => [word, "the patient's name"]),
+    [patient?.phone?.replace(/[^\d]+/g, " ").trim(), "a phone number"],
     [doctor.split(" ").at(-1), "the doctor's name"],
     [registration, "the doctor's registration"],
     [page.demoCode, "the demo code"],
-    ...page.data.areas.map((area) => [area.name.split(" ")[0], "where the patient is"]),
+    [/(?<![\w-])[1-9]\d{2} ?\d{3}(?![\w-])/.exec(text)?.[0], "a PIN code"],
+    ...places.filter((word) => word.length > 2 && !COMMON.test(word)).map((word) => [word, "where the patient is"]),
   ];
-  // The Book tab: the chosen patient, their phone, and the PIN code they start from.
-  const { patient: chosen, place } = page.care ?? {};
-  for (const word of (chosen?.name ?? "").split(" ")) if (word.length > 2) words.push([word, "the patient's name"]);
-  if (chosen?.phone) words.push([chosen.phone, "a phone number"]);
-  if (place?.source === "pin") words.push([place.label.slice(-6), "where the patient is"]);
-  const lower = text.toLowerCase();
-  return words.find(([word]) => lower.includes(word.toLowerCase()))?.[1] ?? null;
+  // Whole words only: a village called Mol is not in "small".
+  const found = ` ${text.toLowerCase().replace(/[^\p{L}\p{N}\p{M}-]+/gu, " ")} `;
+  return words.find(([word]) => word && found.includes(` ${word.toLowerCase()} `))?.[1] ?? null;
 }

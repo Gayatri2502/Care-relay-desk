@@ -14,7 +14,7 @@ export class AreaMap {
   /** How many kilometres to show around the starting place. */
   static ZOOMS = [20, 12, 6, 3];
 
-  constructor(svg, { data, onPick }) {
+  constructor(svg, { data, onPick, onPoint = () => {} }) {
     svg.innerHTML = `
       <g data-world>${ground(data)}
         <circle class="ring" r="20" data-ring/>
@@ -32,20 +32,26 @@ export class AreaMap {
     this.zoom = 0;
     svg.addEventListener("click", (event) => {
       const id = event.target.closest("[data-pin]")?.dataset.pin;
-      if (id) onPick(id);
+      if (id) return onPick(id);
+      const { x, y, scale } = this.camera;
+      onPoint({ x: (event.clientX - x) / scale, y: (y - event.clientY) / scale });
     });
   }
 
-  /** Shows a starting place in kilometres, its 20 km limit, and clinics or hospitals. */
-  show({ start, clinics = [], hospitals = [], zoom = 0 }) {
+  /**
+   * Shows a starting place in kilometres, its 20 km limit, and clinics or hospitals. With
+   * "nobody", no patient is there yet: the map only looks at that place.
+   */
+  show({ start, clinics = [], hospitals = [], zoom = 0, nobody = false }) {
     this.start = start;
     this.zoom = zoom;
     this.ring.setAttribute("transform", `translate(${start.x} ${-start.y})`);
+    this.ring.style.display = nobody ? "none" : "";
     this.pins = [
-      ...this.towns.filter((town) => town.name !== start.name).map((town) => ({ ...town, html: `<text class="town" y="-12" text-anchor="middle">${esc(town.name)}</text>` })),
-      { x: start.x, y: start.y + 20, html: `<text class="town" y="-9" text-anchor="middle">20 km</text>` },
+      ...this.towns.filter((town) => nobody || Math.hypot(town.x - start.x, town.y - start.y) > 1.5).map((town) => ({ ...town, html: `<text class="town" y="-12" text-anchor="middle">${esc(town.name)}</text>` })),
+      { x: start.x, y: start.y + 20, html: nobody ? "" : `<text class="town" y="-9" text-anchor="middle">20 km</text>` },
       ...hospitals.map((hospital) => ({ ...hospital, html: hospitalPin(hospital) })),
-      { ...start, html: `<circle class="you-halo" r="19"/><circle class="you" r="8.5"/><text class="town" y="${hospitals.length ? -26 : 36}" text-anchor="middle">${esc(start.name)}</text>` },
+      { ...start, html: nobody ? "" : `<circle class="you-halo" r="19"/><circle class="you" r="8.5"/><text class="town" y="${hospitals.length ? -26 : 36}" text-anchor="middle">${esc(start.name)}</text>` },
       ...clinics.map((clinic) => ({ ...clinic, html: clinicPin(clinic) })),
       // Last, so the marked name is above every other pin.
       { ...start, html: `<text class="marked-name" y="-17" text-anchor="middle"></text>` },

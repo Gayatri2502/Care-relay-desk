@@ -1,31 +1,8 @@
 {
-  "note": "The starting places, roads and drive times are actual, from OpenStreetMap. The clinics, people, times and the doctor's instruction are invented for the demo.",
+  "note": "The roads and drive times are actual, from OpenStreetMap. The clinics, people, times and the doctor's instruction are invented for the demo.",
   "updated_at": "2027-01-05T09:00:00+05:30",
   "radius_m": 20000,
   "check_in_min": 5,
-  "areas": [
-    {
-      "id": "satara",
-      "name": "Satara",
-      "hint": "District town",
-      "x": 0,
-      "y": 0
-    },
-    {
-      "id": "koregaon",
-      "name": "Koregaon",
-      "hint": "Town in the east",
-      "x": 16300,
-      "y": 1353
-    },
-    {
-      "id": "medha",
-      "name": "Medha",
-      "hint": "Hill village",
-      "x": -18685,
-      "y": 11833
-    }
-  ],
   "clinics": [
     {
       "id": "A",
@@ -35,12 +12,7 @@
       "y": 2953,
       "services": [
         "urgent_exam"
-      ],
-      "travel_min": {
-        "koregaon": 37,
-        "satara": 16,
-        "medha": 51
-      }
+      ]
     },
     {
       "id": "B",
@@ -50,12 +22,7 @@
       "y": 5313,
       "services": [
         "urgent_exam"
-      ],
-      "travel_min": {
-        "koregaon": 31,
-        "satara": 12,
-        "medha": 47
-      }
+      ]
     },
     {
       "id": "C",
@@ -65,12 +32,7 @@
       "y": 1313,
       "services": [
         "urgent_exam"
-      ],
-      "travel_min": {
-        "koregaon": 15,
-        "satara": 18,
-        "medha": 55
-      }
+      ]
     },
     {
       "id": "D",
@@ -80,16 +42,10 @@
       "y": 1614,
       "services": [
         "urgent_exam"
-      ],
-      "travel_min": {
-        "koregaon": 7,
-        "satara": 34,
-        "medha": 72
-      }
+      ]
     }
   ],
   "instruction": {
-    "patient": "Asha",
     "doctor": "Dr. Meera Kulkarni",
     "registration": "DEMO-0417",
     "service_code": "urgent_exam",

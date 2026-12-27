@@ -28,8 +28,11 @@ const loose = (visit) => (visit.problem && !visit.problemField ? `<p class="noti
 function who(visit) {
   const open = visit.requests.filter((item) => OPEN.includes(item.status)).length;
   return `<div class="person who"><span class="avatar" aria-hidden="true">${esc(visit.patient.name[0])}</span><p><b>${esc(visit.patient.name)}</b><br><span class="small">Signed in</span></p>
-    <div class="who-links">${visit.step !== "visits" && visit.requests.length ? button(open ? `Your visits (${open})` : "Your visits", "back", { value: "visits", kind: "text-button" }) : ""}</div></div>`;
+    <div class="who-links">${'<button class="text-button" type="button" data-do="care.account">Switch patient</button>'}${visit.step !== "visits" && visit.requests.length ? button(open ? `Your visits (${open})` : "Your visits", "back", { value: "visits", kind: "text-button" }) : ""}</div></div>`;
 }
+
+/** The ten demo patients. One press opens one of them. */
+const patientRows = (visit) => `<ul>${visit.demoPatients.map(({ id, name, age, at, pin }) => `<li><button type="button" data-do="hospitals.useDemoPatient" data-value="${esc(id)}"><b>${esc(name)}, ${esc(age)}</b><span class="num">${esc(id)}</span><span class="small num">Now at ${esc(at)}. Home PIN ${esc(pin)}</span></button></li>`).join("")}</ul>`;
 
 const SCREENS = {
   loading: () => '<h1 tabindex="-1">One moment</h1><div class="loading"></div>',
@@ -37,16 +40,18 @@ const SCREENS = {
   offline: (visit) => `<h1 tabindex="-1">This page didn't load</h1><p class="lead">${esc(visit.problem)} In an emergency, dial 112.</p>
     <div>${button("Try again", "open", { kind: "button primary" })}</div>`,
 
-  id: (visit) => `
-    <h1 tabindex="-1">Find a hospital near you</h1>
+  id: (visit, clinics) => `
+    <h1 tabindex="-1">${clinics ? "Find a clinic in time" : "Find a hospital near you"}</h1>
     ${visit.notice ? `<p class="notice">${esc(visit.notice)}</p>` : ""}
-    <p class="lead">Sign in with your health ID. Then enter your PIN code to see the hospitals around you and ask for a visit.</p>
+    ${loose(visit)}
+    <p class="lead">${clinics ? "Sign in with your health ID. Then we work out your drive to each clinic, and which one can see you in time." : "Sign in with your health ID. Then enter your PIN code to see the hospitals around you and ask for a visit."}</p>
     <form class="stack" data-form="hospitals.start" novalidate>
       ${field(visit, { id: "patient-id", name: "id", label: "Your ID number", hint: "14 digits, on your ID card. Please don't enter an Aadhaar number.", input: (more) => `<input ${more} inputmode="numeric" autocomplete="off" maxlength="22" placeholder="00-0000-0000-0000" value="${esc(visit.draft.id ?? "")}">` })}
       <button class="button primary wide" type="submit">Continue</button>
     </form>
-    ${visit.demoPatients.length ? `<details class="card demo-ids" ${visit.problem ? "" : "open"}><summary>Try it with a demo ID</summary>
-      <ul>${visit.demoPatients.map(({ id, name, pin }) => `<li><button type="button" data-do="hospitals.useDemoPatient" data-value="${esc(id)}"><b>${esc(name)}</b><span class="num">${esc(id)}</span><span class="small num">PIN ${esc(pin)}</span></button></li>`).join("")}</ul></details>` : ""}
+    ${visit.demoPatients.length ? `${button("Continue as a demo patient", "useDemoPatient", { kind: "button wide" })}
+    <details class="card demo-ids" ${visit.problem ? "" : "open"}><summary>Or choose one of ${visit.demoPatients.length} demo patients</summary>
+      ${patientRows(visit)}</details>` : ""}
     <p class="small">We never keep your ID number. Your details are encrypted. ${visit.demoPatients.length ? "Only demo IDs work today." : ""}</p>`,
 
   code: (visit) => `
@@ -160,4 +165,5 @@ export function hospitalRows(visit) {
     ${shown.length < all.length ? button("Show more", "showMore", { kind: "button wide" }) : ""}`;
 }
 
-export const hospitalView = (visit) => `<div class="stack">${SCREENS[visit.step](visit)}</div>`;
+/** "clinics" is true when the sign-in shows on the Clinics tab. */
+export const hospitalView = (visit, clinics = false) => `<div class="stack">${SCREENS[visit.step](visit, clinics)}</div>`;

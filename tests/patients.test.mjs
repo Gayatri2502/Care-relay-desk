@@ -82,9 +82,31 @@ for (const [name, env] of Object.entries(STORES)) {
       const me = await browser.signIn(patient);
       assert.equal(me.patient.name, patient.name);
       assert.equal(me.patient.pin, patient.pin);
-      assert.ok(!JSON.stringify(me).replaceAll(/[\s-]/g, "").includes(patient.id.replaceAll("-", "")), "the ID number is never sent back");
+      assert.deepEqual(me.patient.at, patient.at);
+      assert.equal(me.demo_patients.length, 10);
+      const { demo_patients: _, ...own } = me; // The list of demo IDs is for everybody.
+      assert.ok(!JSON.stringify(own).replaceAll(/[\s-]/g, "").includes(patient.id.replaceAll("-", "")), "the ID number is never sent back");
       assert.equal((await browser.get("me")).patient.name, patient.name);
     }
+  });
+
+  test(`${name}: one press opens a demo patient, and another press switches`, async () => {
+    const browser = new Browser(env);
+    for (const patient of [...DEMO_PATIENTS, asha]) {
+      const me = await browser.post("demo", { id: patient.id });
+      assert.deepEqual([me.signed_in, me.patient.name], [true, patient.name]);
+      assert.equal((await browser.get("me")).patient.name, patient.name);
+      for (const cookie of browser.lastCookies) assert.match(cookie, /HttpOnly; SameSite=Strict/);
+    }
+    await browser.ask({ note: "Knee pain" });
+    await browser.post("demo", { id: rohan.id });
+    assert.deepEqual((await browser.get("me")).requests, [], "the next patient does not see her visit");
+    await browser.post("demo", { id: asha.id });
+    assert.equal((await browser.get("me")).requests.length, 1);
+    assert.equal((await browser.post("demo", { id: "00-2026-0107-9207" })).status, 403, "an unknown ID opens nobody");
+    assert.equal((await browser.post("demo", {})).status, 400);
+    assert.equal((await browser.get("me")).patient.name, asha.name);
+    assert.equal((await browser.call("POST", "demo", { id: asha.id }, { origin: "https://evil.test" })).status, 403);
   });
 
   test(`${name}: cookies cannot be read by scripts or sent by other sites`, async () => {
@@ -195,6 +217,21 @@ for (const [name, env] of Object.entries(STORES)) {
   });
 }
 
+test("database: a patient who is not a demo patient never opens without a code", { skip: !DATABASE_URL && "TEST_DATABASE_URL is not set" }, async () => {
+  const browser = new Browser(STORES.database);
+  await browser.get("me");
+  const { default: pg } = await import("pg");
+  const db = new pg.Client({ connectionString: DATABASE_URL });
+  await db.connect();
+  const vault = new Vault(KEY);
+  const mark = vault.fingerprint("id", "00202601079207");
+  await db.query("INSERT INTO patients (id_mark, record, demo) VALUES ($1, $2, false) ON CONFLICT DO NOTHING", [mark, vault.lock({ name: "Test Person", born: 1990, pin: "415001", phone_ends: "00" }, `patient ${mark.toString("hex")}`)]);
+  assert.equal((await browser.post("demo", { id: "00-2026-0107-9207" })).status, 403);
+  assert.equal((await browser.get("me")).signed_in, false);
+  await db.query("DELETE FROM patients WHERE id_mark = $1", [mark]);
+  await db.end();
+});
+
 test("database: nothing readable is stored, and the access log cannot be changed", { skip: !DATABASE_URL && "TEST_DATABASE_URL is not set" }, async () => {
   const browser = new Browser(STORES.database);
   await browser.signIn(asha);
@@ -207,7 +244,7 @@ test("database: nothing readable is stored, and the access log cannot be changed
     const { rows } = await db.query(`SELECT * FROM ${table}`);
     everything += JSON.stringify(rows.map((row) => Object.values(row).map((value) => (Buffer.isBuffer(value) ? value.toString("latin1") : value))));
   }
-  for (const word of ["Asha", "Patil", "415001", "Secret", "City Hospital", "00202601079199", "00-2026-0107-9199"]) assert.ok(!everything.includes(word), word);
+  for (const word of ["Asha", "Patil", "415001", "Shelar", "17.68898", "Secret", "City Hospital", "00202601079199", "00-2026-0107-9199"]) assert.ok(!everything.includes(word), word);
   assert.ok(everything.includes("asked for a visit"));
   await assert.rejects(db.query("DELETE FROM access_log"), /cannot be changed/);
   await assert.rejects(db.query("UPDATE access_log SET action = 'x'"), /cannot be changed/);

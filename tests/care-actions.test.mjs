@@ -1,10 +1,10 @@
 // The care site's functions as the agents call them, with no model and no browser.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { json } from "./helpers.mjs";
+import { json, mapData, runAction, sitePage } from "./helpers.mjs";
 
 globalThis.document = { baseURI: "http://127.0.0.1:4173/" };
-const { Page } = await import("../web/care/js/page.js");
+const { views } = await import("../web/care/js/views.js");
 const { careActions } = await import("../web/care/site-actions.js");
 const { privateDetail, soundsLikeEmergency } = await import("../web/care/js/safety.js");
 
@@ -13,7 +13,7 @@ const published = () => json("web/clinic/data/availability.json").flatMap((file)
 })));
 
 /** A page with a stand-in for the clinic's site. window.say() plays the clinic's window. */
-function setUp({ openSlots = async () => published() } = {}) {
+async function setUp({ openSlots = async () => published(), patient = "Asha" } = {}) {
   const calls = { reads: 0, windows: [] };
   const link = {
     home: "http://localhost:4174/", host: "localhost:4174",
@@ -24,21 +24,21 @@ function setUp({ openSlots = async () => published() } = {}) {
       return true;
     },
   };
-  const page = new Page(json("web/care/data/clinics.json"), link, async () => json("web/care/data/satara.json"));
+  const { page, enter } = await sitePage({ link, patient });
   const actions = Object.fromEntries(careActions(page).map((action) => [action.name, action]));
-  const run = (name, args = {}) => actions[name].execute(args);
-  return { page, calls, run, actions, find: (more = {}) => run("find_slots", { service_code: "urgent_exam", ...more }) };
+  const run = (name, args = {}) => runAction(actions[name], args);
+  return { page, enter, calls, run, actions, find: (more = {}) => run("find_slots", { service_code: "urgent_exam", ...more }) };
 }
 
 async function allowed(options) {
-  const all = setUp(options);
+  const all = await setUp(options);
   all.page.allowClinics();
   await all.find();
   return all;
 }
 
 test("before the visitor agrees, no request reaches the clinic", async () => {
-  const { page, calls, find } = setUp();
+  const { page, calls, find } = await setUp();
   const answer = await find();
   assert.equal(answer.ok, false);
   assert.match(answer.reason, /has not been asked yet/);
@@ -50,7 +50,7 @@ test("before the visitor agrees, no request reaches the clinic", async () => {
 });
 
 test("after no, the page shows its own list and still contacts nobody", async () => {
-  const { page, calls, find } = setUp();
+  const { page, calls, find } = await setUp();
   page.declineClinics();
   assert.match((await find()).reason, /said no/);
   assert.equal(page.step, "compare");
@@ -58,7 +58,7 @@ test("after no, the page shows its own list and still contacts nobody", async ()
 });
 
 test("after yes, the answer is Clinic B, with a reason for each other clinic", async () => {
-  const { page, calls, find } = setUp();
+  const { page, calls, find } = await setUp();
   page.allowClinics();
   const answer = await find();
   assert.equal(answer.best_offer_id, "B-1035");
@@ -78,7 +78,7 @@ test("what if I leave later: the answer changes, the page does not", async () =>
   assert.equal(later.version, undefined, "a what-if answer cannot be booked from");
   assert.equal(page.clock.now(), Date.parse("2027-01-05T10:10:00+05:30"));
   const never = await find({ leave_in_minutes: 20 });
-  assert.equal(never.best_offer_id, null);
+  assert.equal(never.best_offer_id, undefined);
   assert.match(never.no_clinic, /Never suggest going past the deadline/);
 });
 
@@ -87,7 +87,7 @@ test("facts for the model hold no name, area, doctor or demo code", async () => 
   const booking = run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
   // A clinic's own address may name a town. Where the patient is must not appear.
   const facts = page.data.clinics.reduce((text, clinic) => text.replaceAll(clinic.place, ""), JSON.stringify([await find(), run("get_visit_state")]));
-  for (const word of ["Asha", "Satara", "Koregaon", "Medha", "Kulkarni", "DEMO-0417", page.demoCode]) assert.ok(!facts.includes(word), word);
+  for (const word of ["Asha", "Patil", "Shelar", "Satara", "415001", "17.68", "74.00", "Kulkarni", "DEMO-0417", page.demoCode]) assert.ok(!facts.includes(word), word);
   void booking;
 });
 
@@ -126,8 +126,9 @@ test("a booking counts only when the clinic says so", async () => {
   const result = run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
   assert.deepEqual(Object.keys(calls.windows[0].params).sort(), ["code", "now", "slot"]);
   calls.windows[0].say("sending");
-  assert.equal(run("get_visit_state").booking, null);
+  assert.equal(run("get_visit_state").has_booking, false);
   calls.windows[0].say("confirmed", { reference: "DEMO-B1035-K7P" });
+  assert.equal((await result).say_this, "Clinic B is booked for 10:35. Your reference is DEMO-B1035-K7P. Leave home by 10:18.");
   assert.deepEqual((await result).booking, {
     clinic: "Clinic B", place: "North of Satara", slot_time: "10:35", status: "reported",
     meaning: "The clinic's page reported this booking.", reference: "DEMO-B1035-K7P", leave_home_by: "10:18",
@@ -163,7 +164,7 @@ test("a closed window, an ended hold and a taken slot book nothing", async () =>
 test("an offline clinic gives no slots, and a retry works", async (t) => {
   t.mock.method(console, "error", () => {});
   let up = false;
-  const { page, find } = setUp({ openSlots: async () => { if (!up) throw new Error("offline"); return published(); } });
+  const { page, find } = await setUp({ openSlots: async () => { if (!up) throw new Error("offline"); return published(); } });
   page.allowClinics();
   const answer = await find();
   assert.equal(answer.ok, false);
@@ -208,20 +209,213 @@ test("starting again takes back the permission", async () => {
   assert.equal(calls.reads, 1);
 });
 
-test("actions that cannot be undone are marked, so the browser asks first", () => {
-  const { actions } = setUp();
+test("actions that cannot be undone are marked, so the browser asks first", async () => {
+  const { actions } = await setUp();
   assert.deepEqual(Object.values(actions).map(({ name, effect }) => [name, effect]), [
-    ["get_visit_state", "read"], ["find_care", "read"], ["book_care", "irreversible"], ["find_slots", "read"], ["find_hospitals", "read"], ["find_doctor", "read"], ["request_visit", "irreversible"], ["book_slot", "irreversible"], ["request_callback", "irreversible"],
+    ["get_visit_state", "read"], ["find_care", "read"], ["book_care", "irreversible"], ["use_demo_patient", "write"], ["set_place", "write"], ["find_slots", "read"], ["find_hospitals", "read"], ["find_doctor", "read"], ["request_visit", "irreversible"], ["book_slot", "irreversible"], ["request_callback", "irreversible"],
   ]);
 });
 
-test("a request to another site may not name the patient, her area, her doctor or her code", () => {
-  const { page } = setUp();
-  for (const text of ["Slots for Asha?", "Near satara please", "For Dr. Kulkarni", `Code ${page.demoCode}`]) assert.ok(privateDetail(text, page), text);
+test("a request to another site may not name the patient, her area, her doctor or her code", async () => {
+  const { page } = await setUp();
+  for (const text of ["Slots for Asha?", "Mrs. Patil needs one", "Near satara please", "She is on Shelar Road", "From Koregaon", "PIN 415001", "For Dr. Kulkarni", `Code ${page.demoCode}`]) assert.ok(privateDetail(text, page), text);
   assert.equal(privateDetail("Which urgent_exam slots are open, and what does each clinic charge?", page), null);
 });
 
 test("messages that sound like an emergency are stopped, and ordinary ones are not", () => {
   for (const text of ["I have chest pain", "she can't breathe", "He is UNCONSCIOUS", "सीने में दर्द है", "छातीत दुखत आहे"]) assert.ok(soundsLikeEmergency(text), text);
   for (const text of ["Which clinic can see me in time?", "Book the earliest slot", "What if I leave 10 minutes later?"]) assert.ok(!soundsLikeEmergency(text), text);
+});
+
+test("before the clinics are asked, nobody says that a clinic is full, and no callback takes the place of a booking", async () => {
+  const { page, calls, run } = await setUp();
+  page.lastMessage = "Book Clinic A at 10:25 for me.";
+  const refused = await run("book_slot", { visitor_asked_for: "Clinic A", offer_id: "A-1025", version: page.version });
+  assert.match(refused.reason, /have not been asked/);
+  assert.doesNotMatch(refused.reason, /no open slot/);
+  assert.match((await run("request_callback")).reason, /not for a callback/);
+  assert.equal(page.callback, null);
+  page.lastMessage = "Clinic A is too far. Please ask the coordinator to call me.";
+  assert.equal((await run("request_callback")).ok, true);
+  assert.equal(calls.windows.length, 0);
+});
+
+// ---- One sign-in for both tabs ----
+test("before sign-in nothing about the clinics can be used, and the clinics are not contacted", async () => {
+  const { page, calls, find, run } = await setUp({ patient: null });
+  for (const refused of [page.allowClinics(), page.declineClinics(), page.goTo("compare"), page.requestCallback(), page.checkOffer("B-1035"), page.chooseOnMap({ x: 1, y: 1 })]) assert.match(refused.reason, /sign in/);
+  assert.match((await find()).next_step, /website_use_demo_patient/);
+  assert.equal(run("get_visit_state").signed_in, false);
+  assert.equal(calls.reads, 0);
+});
+
+test("the assistant can open a demo patient, but never while somebody is signed in", async () => {
+  const { page, run, find } = await setUp({ patient: null });
+  assert.match((await run("use_demo_patient", { name: "Mary" })).reason, /no demo patient with that name/);
+  const opened = await run("use_demo_patient");
+  assert.equal(opened.ok, true);
+  assert.ok(!/Asha|Patil|Shelar/.test(JSON.stringify(opened)), "the model gets no name");
+  assert.equal(page.patient.name, "Asha Patil");
+  assert.match((await find()).next_step, /clinic_slots/, "the visitor is still asked before the clinics are");
+  assert.match((await run("use_demo_patient", { name: "Kavya" })).reason, /already signed in/);
+  page.allowClinics();
+  assert.match((await find()).say_this, /^This is the answer for a demo patient\. Clinic B can see you at 10:35/);
+  const other = await setUp({ patient: null });
+  await other.run("use_demo_patient", { name: "kavya nair" });
+  assert.equal(other.page.patient.name, "Kavya Nair");
+});
+
+test("each patient's exact place gives its own answer, and all four clinics are somebody's answer", async () => {
+  const answers = {};
+  for (const name of ["Asha", "Rohan", "Fatima", "Arjun", "Kavya", "Imran", "Meenakshi", "Harpreet", "Ananya", "Vihaan"]) {
+    const { find } = await allowed({ patient: name });
+    const answer = await find();
+    answers[name] = answer.best_offer_id;
+    for (const offer of answer.offers.filter((item) => item.reachable)) assert.ok(offer.road_km > 0 && offer.travel_minutes > 0 && /^10:\d\d$/.test(offer.leave_home_by));
+  }
+  assert.deepEqual(answers, { Asha: "B-1035", Rohan: "B-1035", Fatima: "B-1035", Arjun: "B-1035", Kavya: "C-1050", Imran: "C-1050", Meenakshi: "D-1040", Harpreet: "D-1040", Ananya: undefined, Vihaan: "A-1025" });
+});
+
+test("switching patients keeps each one's own booking, place and permission", async () => {
+  const { page, enter, calls, run } = await allowed();
+  run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
+  calls.windows[0].say("confirmed", { reference: "DEMO-B1035-K7P" });
+  calls.windows[0].close();
+  await enter("Kavya");
+  assert.deepEqual([page.patient.name, page.booking, page.clinicAccess, page.step, page.place.name], ["Kavya Nair", null, "unasked", "area", "Thoseghar Road, west of Satara"]);
+  page.showCare();
+  await enter("Asha");
+  assert.equal(page.step, "care", "the visitor stays on the tab that they are on");
+  await page.home();
+  assert.deepEqual([page.booking.reference, page.step, page.place.name], ["DEMO-B1035-K7P", "receipt", "Shelar Road, Satara"]);
+  await page.sign();
+  assert.equal(page.patient, null);
+  await enter("Asha");
+  assert.equal(page.booking, null, "signing out clears everything");
+});
+
+test("an answer from the clinic's page after signing out is not given to the next patient", async () => {
+  const { page, enter, calls } = await allowed();
+  page.book("B-1035");
+  calls.windows[0].close();
+  await page.sign();
+  await enter("Asha");
+  calls.windows[0].say("confirmed", { reference: "LATE" });
+  assert.equal(page.booking, null);
+});
+
+test("one sign-in opens the same patient on every tab, whichever tab it was on", async () => {
+  const { page, enter } = await setUp({ patient: null });
+  await page.showHospitals();
+  assert.equal(page.hospitals.step, "id");
+  await enter("Kavya");
+  await page.hospitals.opening;
+  assert.deepEqual([page.hospitals.patient.name, page.hospitals.step], ["Kavya Nair", "pin"]);
+  await enter("Imran");
+  await page.leaving;
+  await page.hospitals.opening;
+  assert.equal(page.hospitals.patient.name, "Imran Qureshi", "nothing of the one before stays");
+  await page.sign();
+  await page.leaving;
+  await page.hospitals.opening;
+  assert.deepEqual([page.patient, page.hospitals.patient, page.hospitals.step], [null, null, "id"]);
+  // The other way round: the ID and its code, or one press on the ID's row.
+  const { id } = page.hospitals.demoPatients.find((item) => item.name.startsWith("Fatima"));
+  await page.hospitals.start({ id });
+  await page.hospitals.useDemoCode();
+  await page.signingIn;
+  await page.placeReady;
+  assert.deepEqual([page.patient.name, page.hospitals.patient.name, page.place.name], ["Fatima Shaikh", "Fatima Shaikh", "Cooper Colony, Satara"]);
+});
+
+test("signing out on a page that was loaded again also ends the Hospitals tab's session", async () => {
+  const { page, visitor } = await sitePage();
+  await page.showHospitals();
+  assert.equal(page.hospitals.patient.name, "Asha Patil");
+  const again = (await sitePage({ visitor, patient: null })).page;
+  assert.equal(again.patient.name, "Asha Patil", "still signed in");
+  await again.home();
+  await again.sign();
+  await again.leaving;
+  await again.hospitals.opening;
+  assert.deepEqual([again.patient, again.hospitals.patient, again.hospitals.step], [null, null, "id"]);
+});
+
+test("someone who registered on the Book tab uses the Clinics tab too, and the Hospitals tab asks for an ID", async () => {
+  const { page } = await setUp({ patient: null });
+  await page.care.saveProfile({ name: "Zubeida Test", age: "40", user: "zubeida-test", password: "a long enough one" });
+  await page.placeReady;
+  assert.equal(page.patient.name, "Zubeida Test");
+  assert.equal(page.place.name, "Satara, Maharashtra");
+  assert.ok(page.clinicFrom("B").travelMin > 0);
+  await page.showHospitals();
+  assert.deepEqual([page.hospitals.patient, page.hospitals.step], [null, "id"]);
+});
+
+// ---- Where the patient is ----
+test("a PIN code near the clinics moves the start on both tabs, and one far away says so and offers hospitals", async () => {
+  const { page, find } = await allowed();
+  assert.equal((await page.care.usePin({ pin: "415 501" })).ok, true); // Koregaon
+  await page.placeReady;
+  assert.match(page.place.name, /415501/);
+  assert.equal((await find()).best_offer_id, "D-1040");
+  await page.care.usePin({ pin: "560001" });
+  await page.placeReady;
+  assert.equal(page.isCovered, false);
+  assert.equal(page.care.sheet, null, "the Clinics tab says it on the page");
+  assert.match(views.area(page), /No clinic near [^<]*560001 shares its times[\s\S]*See hospitals there[\s\S]*Back to Shelar Road/);
+  await page.hospitalsAt("560001");
+  assert.deepEqual([page.step, page.hospitals.step, page.hospitals.place.pin], ["hospitals", "list", "560001"]);
+  page.care.useDemoPlace();
+  await page.placeReady;
+  assert.equal((await find()).best_offer_id, "B-1035");
+});
+
+test("a press on the map moves the start to that exact point", async () => {
+  const { page, find } = await allowed();
+  const { version } = page;
+  assert.equal(page.chooseOnMap({ x: 1.5, y: 2.9 }).ok, true);
+  await page.placeReady;
+  assert.deepEqual([Math.round(page.place.x), Math.round(page.place.y), page.place.from], [1500, 2900, "map"]);
+  assert.equal((await find()).best_offer_id, "A-1025");
+  assert.match(page.checkOffer("A-1025", version).reason, /place or the slots changed/);
+  assert.equal(page.care.place.lat, page.place.lat, "the Book tab starts there too");
+});
+
+test("the visitor can tell the assistant where they are", async () => {
+  const { run, find, page } = await allowed();
+  assert.equal((await run("set_place", { place: "I am in Koregaon now" })).ok, true);
+  assert.equal((await find()).best_offer_id, "D-1040");
+  assert.match((await run("set_place", { place: "Atlantis" })).reason, /don't know that place/);
+  assert.match((await run("set_place", { place: "560001" })).reason, /No clinic near 560001/);
+  assert.equal(page.place.name, "Koregaon");
+});
+
+test("with a booking, the clinic's place stays, and starting again takes the new one", async () => {
+  const { page, calls, run } = await allowed();
+  run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
+  assert.match(page.chooseOnMap({ x: 1, y: 1 }).reason, /page is still open/);
+  calls.windows[0].say("confirmed", { reference: "R" });
+  calls.windows[0].close();
+  assert.match(page.chooseOnMap({ x: 1, y: 1 }).reason, /There is a booking/);
+  page.showCare();
+  await page.care.usePin({ pin: "415501" });
+  assert.equal(page.place.name, "Shelar Road, Satara");
+  page.restart();
+  await page.placeReady;
+  assert.match(page.place.name, /415501/);
+});
+
+test("without the road map no clinic is suggested, the Book tab estimates, and trying again works", async (t) => {
+  t.mock.method(console, "error", () => {});
+  let up = false;
+  const { page } = await sitePage({ link: { home: "", openSlots: async () => published() }, load: async (name) => { if (!up) throw new Error("offline"); return mapData(name); } });
+  const [slots] = careActions(page).filter(({ name }) => name === "find_slots");
+  assert.match((await runAction(slots, { service_code: "urgent_exam" })).reason, /road map did not load/);
+  assert.equal(page.placeState, "offline");
+  assert.equal(page.care.byRoad, false);
+  up = true;
+  await page.retryPlace();
+  assert.equal(page.clinicFrom("B").travelMin, 12);
+  assert.equal(page.care.byRoad, true);
 });

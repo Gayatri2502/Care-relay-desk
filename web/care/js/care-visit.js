@@ -46,18 +46,21 @@ export class CareVisit {
     this.finding = false;
     const kept = places.read();
     this.place = kept && (live || kept.source !== "live") ? kept : this.#demoPlace();
+    this.roads = null; // The actual roads (roads.js), once the page has read them.
     this.version = 0; // Goes up when an answer could change, so the assistant cannot book on old facts.
     this.reminded = new Set();
     let who = null;
     let facts = "";
     network.addEventListener("change", () => {
       this.#memo = null;
-      if (this.patientId !== who) {
+      const other = this.patientId !== who;
+      if (other) {
         if (who) this.#leave(); // Signed out here, in another tab, or by itself after 30 minutes.
         who = this.patientId;
         this.#known = null;
       }
-      if (this.place.source === "demo") this.place = this.#demoPlace();
+      const from = this.place;
+      if (["demo", "home"].includes(from.source)) this.place = this.#ownPlace();
       // The page asks for news every few seconds. An answer stays good when nothing is new.
       const { centre, providers, bookings } = network.state;
       const now = JSON.stringify([who, centre, providers, bookings]);
@@ -65,6 +68,8 @@ export class CareVisit {
       facts = now;
       this.#news();
       this.remind();
+      if (other) this.onPatient?.(this.patient);
+      else if (from.lat !== this.place.lat || from.lon !== this.place.lon) this.onPlace?.();
       this.changed(false);
     });
   }
@@ -81,6 +86,13 @@ export class CareVisit {
     const { lat, lon, label } = this.network.centre;
     return { lat, lon, label, source: "demo" };
   }
+
+  /** Where this patient is today, by their own record. Without one, or after the demo moved: the demo's place. */
+  #ownPlace() {
+    const { at } = this.patient ?? {};
+    return at && !this.network.centre.moved ? { lat: at.lat, lon: at.lon, label: at.name, source: "home" } : this.#demoPlace();
+  }
+  get ownPlace() { return this.#ownPlace(); }
 
   #go(step) {
     this.step = step;
@@ -115,14 +127,41 @@ export class CareVisit {
   get farAway() { return kmBetween(this.place, this.network.centre) > FAR_KM; }
   when(ms) { return whenIn(ms, this.zone, this.now); }
   clock(ms) { return timeIn(ms, this.zone); }
-  leaveBy({ slotStart, travelMin = 0 }) { return slotStart - (travelMin + CHECK_IN_MIN) * MINUTE; }
+  /** The drive to a visit from where the patient is now, or as it was when they booked. */
+  #driveOf({ providerId, travelMin = 0 }) {
+    const provider = providerId && this.network.provider(providerId);
+    return (provider && this.driveTo(provider)?.minutes) ?? travelMin;
+  }
+  leaveBy(visit) { return visit.slotStart - (this.#driveOf(visit) + CHECK_IN_MIN) * MINUTE; }
 
   /* ---- Who can see the patient ---- */
+  /** The page has read the roads: every drive below now follows them. */
+  useRoads(roads) {
+    this.roads = roads;
+    this.#memo = null;
+    this.version += 1;
+    this.changed(false);
+  }
+
+  #drives = { key: "", found: new Map() };
+  /** The drive to a provider by the actual roads, { minutes, km }, or null where we don't know them. */
+  driveTo(provider) {
+    if (!this.roads) return null;
+    const { lat, lon } = this.place;
+    const { centre } = this.network;
+    const key = [lat, lon, centre.lat, centre.lon, this.network.state.providers.map((item) => `${item.id} ${item.east} ${item.north}`)].join();
+    if (this.#drives.key !== key) this.#drives = { key, found: this.roads.drivesTo(this.roads.fromLatLon(this.place), this.network.providers) };
+    const drive = this.#drives.found.get(provider.id);
+    return drive ? { minutes: drive.minutes, km: drive.metres / 1000 } : null;
+  }
+  /** True when the times on the page come from the roads. */
+  get byRoad() { return this.network.providers.some((item) => this.driveTo(item)); }
+
   #memo = null; // The last search. The list, the map and the assistant share it.
   search(service = this.service, tried = []) {
     const { lat, lon } = this.place;
     const key = [service, tried, lat, lon, this.radiusKm, this.patient?.prefer, Math.floor(this.now / MINUTE)].join();
-    if (this.#memo?.key !== key) this.#memo = { key, answer: this.network.search({ service, from: this.place, radiusKm: this.radiusKm, prefer: this.patient?.prefer ?? "", tried }) };
+    if (this.#memo?.key !== key) this.#memo = { key, answer: this.network.search({ service, from: this.place, radiusKm: this.radiusKm, prefer: this.patient?.prefer ?? "", tried, driveTo: (provider) => this.driveTo(provider) }) };
     return this.#memo.answer;
   }
   whyFirst(matches) { return whyFirst(matches, (ms) => this.when(ms)); }
@@ -134,7 +173,7 @@ export class CareVisit {
     const wanted = ({ provider }) => (!this.kind || provider.kind === this.kind)
       && (!words || [provider.name, provider.area, ...doctorsOf(provider).map((item) => item.name)].join(" ").toLowerCase().includes(words));
     const later = excluded.filter((item) => item.reason === "full" && wanted(item))
-      .map((item) => ({ ...item, travelMin: roadMinutes(item.km), slotStart: this.network.calendar(item.provider.id, { service: this.service, days: BOOK_DAYS })[0]?.at }));
+      .map((item) => ({ ...item, travelMin: this.driveTo(item.provider)?.minutes ?? roadMinutes(item.km), slotStart: this.network.calendar(item.provider.id, { service: this.service, days: BOOK_DAYS })[0]?.at }));
     return {
       soon: matches.filter(wanted),
       later: later.filter((item) => item.slotStart).sort((a, b) => a.slotStart - b.slotStart),
@@ -161,7 +200,16 @@ export class CareVisit {
 
   async signIn(values) { return this.#enter(await this.network.do("signIn", values)); }
   /** One press with the public demo account. */
-  demoIn(user) { return this.signIn(this.network.demo.find((item) => item.user === user) ?? {}); }
+  async demoIn(user) {
+    const { user: name = user, password = "" } = this.network.demo.find((item) => item.user === user) ?? {};
+    return this.signIn({ user: name, password });
+  }
+  /** The assistant opened a demo patient: the chat stays, because it goes on from there. */
+  async demoByAssistant(user) {
+    const { onPerson } = this;
+    this.onPerson = null;
+    return this.demoIn(user).finally(() => { this.onPerson = onPerson; });
+  }
 
   async saveProfile(values) {
     if (!this.patient) return this.#enter(await this.network.do("register", values));
@@ -238,17 +286,32 @@ export class CareVisit {
     }
   }
 
-  useDemoPlace() { return this.#moveTo(this.#demoPlace()); }
+  /** Back to where the patient is by their record, or to the demo's place. */
+  useDemoPlace() { return this.#moveTo(this.#ownPlace()); }
+
+  /** An exact point that the visitor pressed on the map. */
+  usePoint({ lat, lon }) {
+    const point = this.roads?.fromLatLon({ lat, lon });
+    const near = point && Math.hypot(point.x, point.y) <= this.roads.areaM * 1.5;
+    const label = near ? this.roads.nameOf(point) : "The place on the map";
+    this.#moveTo({ lat, lon, label, source: "map" });
+    this.tell(`You now start from ${label}.`);
+    return OK;
+  }
+
+  /** A town or a village that the visitor named. */
+  useNamed({ name, x, y }) { return this.#moveTo({ ...this.roads.toLatLon({ x, y }), label: name, source: "name" }); }
 
   /** While we follow the visitor, a pop-up that they are using stays open. */
   #moveTo(place, following = false) {
     if (place.source !== "live") this.location.stop();
     this.place = place;
-    this.places.write(place.source === "demo" ? null : place);
+    this.places.write(["demo", "home"].includes(place.source) ? null : place);
     this.version += 1;
     if (!following) this.sheet = null;
+    this.onPlace?.();
     this.changed(false);
-    if (this.farAway && !following) this.#open({ name: "far" });
+    if (this.farAway && !following && (this.inView?.() ?? true)) this.#open({ name: "far" });
     return OK;
   }
 
@@ -287,8 +350,9 @@ export class CareVisit {
   #reach(providerId) {
     const provider = this.network.provider(providerId);
     if (!provider || provider.stage !== "live" || !provider.available) return null;
-    const km = kmBetween(this.place, provider);
-    return { provider, km, travelMin: roadMinutes(km) };
+    const drive = this.driveTo(provider);
+    const straight = kmBetween(this.place, provider);
+    return { provider, km: drive?.km ?? straight, travelMin: drive?.minutes ?? roadMinutes(straight) };
   }
 
   /** Opens the times of one provider, with the soonest one chosen. */
@@ -298,8 +362,9 @@ export class CareVisit {
     return this.#choose({ id: providerId, service });
   }
   askMove(id) {
-    const { providerId, service, doctorId, travelMin } = this.network.booking(id) ?? {};
-    return this.#choose({ id: providerId, service, doctorId, move: id, travelMin });
+    const visit = this.network.booking(id) ?? {};
+    const { providerId, service, doctorId } = visit;
+    return this.#choose({ id: providerId, service, doctorId, move: id, travelMin: this.#driveOf(visit) });
   }
   #choose(details) {
     if (!this.#reach(details.id)) return this.#say(refuse(GONE));

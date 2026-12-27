@@ -1,7 +1,7 @@
 import { BRAND } from "../../shared/config.js";
 import { esc } from "../../shared/html.js";
 import { MINUTE, clockText, minutesText } from "../../shared/time.js";
-import { careView } from "./care-views.js";
+import { PLACE, careView } from "./care-views.js";
 import { hospitalView } from "./hospital-views.js";
 import { CHECK_IN_MIN, RADIUS_M, explain, kmText, nearestNote } from "./reachability.js";
 
@@ -14,24 +14,33 @@ const LEAVE = [[0, "Now"], [5, "In 5 min"], [10, "In 10 min"], [20, "In 20 min"]
 const doButton = (label, action, { value = "", kind = "" } = {}) =>
   `<button class="${kind || "button"}" type="button" data-do="${action}"${value === "" ? "" : ` data-value="${esc(value)}"`}>${label}</button>`;
 
-const choice = (name, item, checked) => `
-  <label class="area"><input type="radio" name="${name}" id="${name}-${esc(item.id)}" value="${esc(item.id)}" ${checked ? "checked" : ""}><span><b>${esc(item.name)}</b><span class="small">${esc(item.hint)}</span></span></label>`;
+/** "12 min drive, 7.2 km by road", or what we can say without a known road. */
+export const driveText = ({ travelMin, roadM }) => (travelMin == null ? "Drive time not known" : `${travelMin} min drive, ${kmText(roadM)} by road`);
+
+/** Where the drive starts, as on the Book tab. The pop-up behind "Change" is the same one. */
+const near = (page) => `<p class="near small">${PLACE}<span>From <b>${esc(page.place?.name ?? page.care.place.label)}</b></span> ${doButton('Change<span class="sr"> where you start from</span>', "care.choosePlace", { kind: "text-button inline" })}</p>`;
+
+/** The visitor chose a place in another part of India. */
+const uncovered = (page) => {
+  const { from, name } = page.place;
+  return `<div class="card stack tight"><p role="status">No clinic near ${esc(name)} shares its times with us yet.</p>
+    <div class="actions">${from === "pin" ? doButton("See hospitals there", "hospitalsAt", { value: name.slice(-6), kind: "button primary" }) : ""}${doButton(`Back to ${esc(page.care.ownPlace.label)}`, "care.useDemoPlace")}</div></div>`;
+};
 
 export const views = {
   area(page) {
-    const { patient, doctor } = page.data.instruction;
+    const { doctor } = page.data.instruction;
     return `
     <div class="stack">
       <div class="hello">
-        <h1 tabindex="-1">Hello, ${esc(patient)}</h1>
+        <div class="title-row"><h1 tabindex="-1">Hello, ${esc(page.patient.name.split(" ")[0])}</h1>${doButton('Switch patient', "care.account", { kind: "text-button inline" })}</div>
         <p class="lead">${esc(doctor)} would like a clinic to examine you <b>by ${clockText(page.deadline)} this morning</b>. We'll help you find one you can reach in time.</p>
       </div>
-      <fieldset class="areas"><legend>Where are you now?</legend>
-        ${page.data.areas.map((area) => choice("area", area, area.id === page.areaId)).join("")}
-      </fieldset>
-      <div class="stack" style="gap:8px">
+      ${near(page)}
+      ${page.isCovered ? "" : uncovered(page)}
+      <div class="stack" style="gap:8px" ${page.isCovered ? "" : "hidden"}>
         ${doButton("Find my clinic", "allowClinics", { kind: "button primary wide" })}
-        <p class="small">We'll ask the ${esc(BRAND.clinic)} for open times. We won't tell them anything about you.</p>
+        <p class="small">We'll ask the ${esc(BRAND.clinic)} (${esc(page.link.host ?? "")}) for open times. We won't tell them anything about you.</p>
         <div>${doButton("Show clinics without asking", "declineClinics", { kind: "text-button" })}</div>
       </div>
       <form class="ask-box" data-ask>
@@ -43,8 +52,10 @@ export const views = {
   },
 
   compare(page) {
-    if (page.clinicAccess !== "allowed") return directory(page);
-    if (page.slotsState === "loading" || page.slotsState === "idle") {
+    if (page.placeState === "offline") return noRoads(page);
+    if (page.placeState === "ready" && !page.isCovered) return `<div class="stack"><h1 tabindex="-1">No clinic near you yet</h1>${near(page)}${uncovered(page)}</div>`;
+    if (page.placeState === "ready" && page.clinicAccess !== "allowed") return directory(page);
+    if (page.placeState !== "ready" || page.slotsState === "loading" || page.slotsState === "idle") {
       return `<div class="stack"><h1 tabindex="-1">Checking the clinics for you</h1><div class="loading"></div></div>`;
     }
     if (page.slotsState === "offline") return offline(page);
@@ -59,13 +70,14 @@ export const views = {
       <h1 tabindex="-1">${esc(best.clinic.name)} can see you at ${clockText(best.slotStart)}</h1>
       <section class="card best" aria-label="Your best choice">
         <div><p>Leave by</p><p class="big num">${clockText(page.leaveBy(best.slotStart, best.clinic))}</p></div>
-        <p class="best-facts num"><span>${best.clinic.travelMin} min drive</span><span>${esc(best.clinic.place)}</span><span>${CHECK_IN_MIN} min to check in</span></p>
+        <p class="best-facts num"><span>${driveText(best.clinic)}</span><span>${esc(best.clinic.place)}</span><span>${CHECK_IN_MIN} min to check in</span></p>
         ${doButton(`Book ${clockText(best.slotStart)} at ${esc(best.clinic.name)}`, "book", { value: best.slotId, kind: "button primary wide" })}
       </section>
       <p>${esc(nearestNote(results))}</p>` : `
       <h1 tabindex="-1">No clinic can see you before ${clockText(page.deadline)}</h1>
       <p class="lead">Let's get a person to help you. If you feel worse, dial 112.</p>
       ${coordinator(page)}`}
+      ${near(page)}
       <fieldset class="leave"><legend>When can you leave?</legend>
         ${LEAVE.map(([minutes, label]) => `<button type="button" id="leave-${minutes}" data-do="leaveIn" data-value="${minutes}" aria-pressed="${minutes === waited}">${label}</button>`).join("")}
       </fieldset>
@@ -100,7 +112,7 @@ export const views = {
       <h1 tabindex="-1">You're booked at ${esc(clinic.name)}</h1>
       <section class="card best" aria-label="When to leave">
         <div><p>Leave by</p><p class="big num">${leave}</p></div>
-        <p>The drive takes ${minutesText(clinic.travelMin)}.</p>
+        <p>The drive from ${esc(page.place.name)} takes ${minutesText(clinic.travelMin)}, ${kmText(clinic.roadM)} by road.</p>
       </section>
       <h2>What to do next</h2>
       <ol class="next">
@@ -119,14 +131,19 @@ export const views = {
     </div>`;
   },
 
+  /** Nobody is signed in. Both the Clinics and the Hospitals tab need the patient. */
+  signIn: (page) => (page.care.network.fresh ? hospitalView(page.hospitals, true) : '<div class="stack"><h1 tabindex="-1">One moment</h1><div class="loading"></div></div>'),
   care: (page) => careView(page.care),
   hospitals: (page) => hospitalView(page.hospitals),
 };
 
+/** Which screen to draw. */
+export const screenOf = (page) => (["area", "compare", "receipt"].includes(page.step) && !page.patient ? "signIn" : page.step);
+
 const row = (result) => `
   <li class="card ${result.ok ? "" : "off"}" id="offer-${esc(result.clinic.id)}" data-offer="${esc(result.clinic.id)}">
     <header><h3>${esc(result.clinic.name)}, ${esc(result.clinic.place)}</h3><span class="time num">${clockText(result.slotStart)}</span></header>
-    <p>${result.ok ? `${result.clinic.travelMin} min drive. ` : ""}${esc(explain(result))}</p>
+    <p>${result.clinic.travelMin == null || result.reason === "outside_area" ? "" : `${driveText(result.clinic)}. `}${esc(explain(result))}</p>
     ${result.ok ? doButton(`Book ${clockText(result.slotStart)} at ${esc(result.clinic.name)}`, "book", { value: result.slotId }) : ""}
   </li>`;
 
@@ -144,7 +161,7 @@ const directory = (page) => `
   <div class="stack">
     <h1 tabindex="-1">Clinics near you</h1>
     <p class="lead">We haven't asked them for open times, so we can't say who can see you by ${clockText(page.deadline)}.</p>
-    <ul class="rows">${directoryRows(page).map((item) => `<li class="card"><h3>${esc(item.name)}, ${esc(item.place)}</h3><p class="num">${esc(item.distance)}, ${esc(item.drive)}</p></li>`).join("")}</ul>
+    <ul class="rows">${directoryRows(page).map((item) => `<li class="card"><h3>${esc(item.name)}, ${esc(item.place)}</h3><p class="num">${esc(item.drive)}</p></li>`).join("")}</ul>
     <div class="actions">${doButton("Ask for open times", "allowClinics", { kind: "button primary" })}
       ${doButton("Visit the clinics' website", "visitClinics")}</div>
     <p class="small">List updated at ${clockText(Date.parse(page.data.updated_at))}.</p>
@@ -157,8 +174,16 @@ export const directoryRows = (page) => page.data.clinics
   .sort((a, b) => a.distanceM - b.distanceM)
   .map((clinic) => ({
     name: clinic.name, place: clinic.place, distance: kmText(clinic.distanceM),
-    drive: clinic.travelMin == null ? "drive unknown" : `${clinic.travelMin} min drive`,
+    drive: driveText(clinic),
   }));
+
+const noRoads = (page) => `
+  <div class="stack">
+    <h1 tabindex="-1">We can't work out your drive</h1>
+    <p class="lead">The road map didn't load, so we can't say which clinic you can reach. Nothing has been booked.</p>
+    <div>${doButton("Try again", "retryPlace", { kind: "button primary" })}</div>
+    ${coordinator(page, false)}
+  </div>`;
 
 const offline = (page) => `
   <div class="stack">

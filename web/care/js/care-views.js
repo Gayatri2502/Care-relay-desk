@@ -7,7 +7,7 @@ import { MINUTE } from "../../shared/time.js";
 import { CHECK_IN_MIN } from "./reachability.js";
 import { BOOK_DAYS, EXCLUDED, minuteOfDay, usualDelay } from "./network/matching.js";
 import { KINDS } from "./network/records.js";
-import { demoAccounts, demoCode, newAccountFields, openDemoForm, passwordForm, personFields, signInForm } from "./sign-in.js";
+import { demoCode, demoPatients, newAccountFields, openDemoForm, passwordForm, personFields, signInForm } from "./sign-in.js";
 import { statusTag, timeline } from "./visit-parts.js";
 
 const button = (label, action, { value = "", kind = "button", more = "" } = {}) =>
@@ -16,7 +16,7 @@ const sr = (text) => `<span class="sr"> ${esc(text)}</span>`;
 const kmText = (km) => (km < 1 ? "under 1 km" : `${km.toFixed(1)} km`);
 /** For the start of a line. */
 const first = (text) => esc(text[0].toUpperCase() + text.slice(1));
-const PLACE = '<svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.200s6.8-6 6.8-11.400a6.8 6.8 0 0 0-13.6 0c0 5.4 6.8 11.4 6.8 11.400Z"/><circle cx="12" cy="9.8" r="2.5"/></svg>';
+export const PLACE = '<svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.200s6.8-6 6.8-11.400a6.8 6.8 0 0 0-13.6 0c0 5.4 6.8 11.4 6.8 11.400Z"/><circle cx="12" cy="9.8" r="2.5"/></svg>';
 
 const title = (care, text) => `
   <div class="title-row"><h1 tabindex="-1">${text}</h1>${care.patient ? button(`${esc(care.patient.name)}${sr("Open your account")}`, "account", { kind: "text-button inline" }) : ""}</div>`;
@@ -48,12 +48,15 @@ const find = (care) => `
     <div class="ask-row"><input id="ask-text" name="text" autocomplete="off" maxlength="300" placeholder="Type your question"><button class="button" type="submit">Ask</button></div>
     <div class="chips">${["Who can see my child soonest?", "Which clinic can see me in time?"].map((text) => `<button type="button" data-question>${text}</button>`).join("")}</div>
   </form>
-  <p class="small">All providers are invented. Drive times are estimates from the distance, with no traffic. Nobody can pay for a better place in this list.</p>`;
+  <p class="small">All providers are invented. ${care.byRoad ? "Drives follow the actual roads, with no traffic." : "Drive times are estimates from the distance, with no traffic."} Nobody can pay for a better place in this list.</p>`;
+
+/** Back to where the signed-in patient is, or to the middle of the demo. */
+const ownPlace = (care, words = "Use the demo's place") => button(care.ownPlace.source === "home" ? `Back to ${esc(care.ownPlace.label)}` : words, "useDemoPlace");
 
 /** The part that changes while someone types in the search field. */
 export function careRows(care) {
   if (care.farAway) {
-    return `<div class="card stack tight"><p>The demo's providers are far from ${esc(care.place.label)}.</p><div class="actions">${button("Move them around me", "bringNetwork", { kind: "button primary" })}${button("Use the demo's place", "useDemoPlace")}</div></div>`;
+    return `<div class="card stack tight"><p>The demo's providers are far from ${esc(care.place.label)}.</p><div class="actions">${button("Move them around me", "bringNetwork", { kind: "button primary" })}${ownPlace(care)}</div></div>`;
   }
   const { soon, later, no } = care.list();
   const filtered = care.kind || care.words.trim();
@@ -203,7 +206,7 @@ const SHEETS = {
   signIn: (care, { then }) => ({
     live: true, title: "Sign in", // The demo account appears as soon as the server has answered.
     html: `${then?.name === "book" ? "<p>Please sign in to finish your booking. We keep the time that you chose on this page.</p>" : ""}
-      ${demoAccounts(care.network.demo, () => "Patient", "care.demoIn")}
+      ${demoPatients(care.network, "care.demoIn")}
       ${signInForm("care.signIn")}
       <div>${button("I am new here. Register", "register", { kind: "text-button" })}</div>
       ${openDemoForm(care.network, "care.openDemo")}`,
@@ -212,7 +215,8 @@ const SHEETS = {
   me: (care) => ({
     title: care.network.session?.name ?? "Signed out",
     html: `<p>You are signed in as <b>${esc(care.network.session?.user ?? "")}</b>. We sign you out after 30 minutes without use.</p>
-      <div class="actions">${button("Change my profile", "editProfile")}${button("Change password", "askPassword")}</div>${demoCode(care.network)}`,
+      <div class="actions">${button("Change my profile", "editProfile")}${button("Change password", "askPassword")}</div>
+      ${demoPatients(care.network, "care.demoIn")}${demoCode(care.network)}`,
   }),
 
   password: () => ({ title: "Change your password", html: passwordForm("care.changePassword") }),
@@ -231,14 +235,15 @@ const SHEETS = {
       ${care.place.source === "live" ? `<p>${care.following ? "We follow you while this page is open." : "We used your place once."} ${button(care.following ? "Stop following" : "Keep following me", "follow", { value: care.following ? "" : "on", kind: "text-button inline" })}</p>` : ""}
       <p class="small">Your browser asks you first. We round your place to about 100 metres and keep it in this tab. The assistant and the providers never get it.</p>` : ""}
       <form class="stack" data-form="care.usePin" novalidate>${input({ name: "pin", label: care.live ? "Or an Indian PIN code" : "An Indian PIN code", value: care.place.source === "pin" ? care.place.label.slice(-6) : "", hint: "We use it for the distance only. Providers don't see it.", more: 'inputmode="numeric" maxlength="7" required' })}
-        <div class="actions"><button class="button primary" type="submit">Use this PIN code</button>${button("Use the demo's centre", "useDemoPlace")}</div></form>`,
+        <div class="actions"><button class="button primary" type="submit">Use this PIN code</button>${ownPlace(care, "Use the demo's centre")}</div>
+        <p class="small">Or close this and press your exact place on the map.</p></form>`,
   }),
 
   far: (care) => ({
     title: "The demo's providers are far from you", tone: "ask",
     html: `<p>They are around ${esc(care.network.centre.label)}. You can move all of them to your area, so the demo works where you are.</p>
       <p class="small">Our server gets your place to about one kilometre for this. Open visits in this demo end when the providers move.</p>
-      <div class="actions">${button("Move them around me", "bringNetwork", { kind: "button primary" })}${button("Use the demo's place", "useDemoPlace")}</div>`,
+      <div class="actions">${button("Move them around me", "bringNetwork", { kind: "button primary" })}${ownPlace(care)}</div>`,
   }),
 };
 

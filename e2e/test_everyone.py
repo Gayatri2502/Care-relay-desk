@@ -8,7 +8,7 @@ from axe_playwright_python.sync_playwright import Axe
 from PIL import Image
 from playwright.sync_api import expect, sync_playwright
 
-from conftest import CARE, CLINIC, CLINICS, ScriptedModel, Visitor
+from conftest import CARE, CLINIC, CLINICS, Visitor, open_patient
 
 
 def booking(page, until):
@@ -17,7 +17,7 @@ def booking(page, until):
         "book": lambda: page.click("#tab-book") or page.wait_for_selector("[data-provider]"),
         "times": lambda: page.locator("[data-do='care.chooseProvider']").first.click(),
         "sign in to book": lambda: page.locator("dialog [data-do='care.confirmBooking']").click(),
-        "booked": lambda: page.locator("[data-do='care.demoIn']").click() or page.locator("dialog [data-do='care.confirmBooking']").click() or page.wait_for_selector("dialog >> text=/successfully|has been sent/"),
+        "booked": lambda: page.locator("[data-do='care.demoIn']").first.click() or page.locator("dialog [data-do='care.confirmBooking']").click() or page.wait_for_selector("dialog >> text=/successfully|has been sent/"),
         "my visits": lambda: page.click("dialog >> text=Done"),
         "cancel": lambda: page.locator("[data-do='care.askCancel']").first.click(),
     }
@@ -30,7 +30,7 @@ def hospital(page, until):
     """Walks through the Hospitals tab up to one screen."""
     steps = {
         "id": lambda: page.click("#tab-hospitals") or page.wait_for_selector(".demo-ids"),
-        "code": lambda: page.click("text=Asha Patil"),
+        "code": lambda: page.fill("#patient-id", "00-2026-0107-9199") or page.keyboard.press("Enter") or page.wait_for_selector(".demo-code"),
         "pin": lambda: page.click("text=Use this code"),
         "list": lambda: page.click("text=Show hospitals") or page.wait_for_selector("[data-hospital]"),
         "ask": lambda: page.locator("[data-hospital] .button").first.click(),
@@ -43,12 +43,13 @@ def hospital(page, until):
 
 
 STATES = {
-    "home": lambda page: None,
-    "answer": lambda page: (page.click("text=Find my clinic"), expect(page.locator("#view h1")).to_contain_text("Clinic B")),
-    "no clinic": lambda page: (page.click("label:has-text('Medha')"), page.click("text=Find my clinic"), expect(page.locator("#view h1")).to_contain_text("No clinic")),
-    "not asked": lambda page: page.click("text=Show clinics without asking"),
+    "clinics sign in": lambda page: page.wait_for_selector(".demo-ids"),
+    "home": lambda page: open_patient(page),
+    "answer": lambda page: (open_patient(page), page.click("text=Find my clinic"), expect(page.locator("#view h1")).to_contain_text("Clinic B")),
+    "no clinic": lambda page: (open_patient(page, "Ananya Das"), page.click("text=Find my clinic"), expect(page.locator("#view h1")).to_contain_text("No clinic")),
+    "not asked": lambda page: open_patient(page) or page.click("text=Show clinics without asking"),
     "sign in": lambda page: hospital(page, "id"),
-    "wrong id": lambda page: (hospital(page, "id"), page.fill("#patient-id", "123"), page.click("text=Continue"), page.wait_for_selector("#patient-id-problem")),
+    "wrong id": lambda page: (hospital(page, "id"), page.fill("#patient-id", "123"), page.click("#view button:text-is('Continue')"), page.wait_for_selector("#patient-id-problem")),
     "code": lambda page: hospital(page, "code"),
     "pin code": lambda page: (hospital(page, "pin"), page.click("text=Your details")),
     "hospitals": lambda page: hospital(page, "list"),
@@ -63,6 +64,8 @@ STATES = {
     "cancel": lambda page: booking(page, "cancel"),
     "register": lambda page: (booking(page, "sign in to book"), page.click("dialog >> text=Register"), page.click("dialog button[type=submit]"), page.wait_for_selector("dialog .form-problem")),
     "place": lambda page: (page.click("#tab-book"), page.click("[data-do='care.choosePlace']"), page.wait_for_selector("dialog[open]")),
+    "switch patient": lambda page: (open_patient(page), page.click("#view [data-do='care.account']"), page.wait_for_selector("dialog .demo")),
+    "far away": lambda page: (open_patient(page), page.click("#view [data-do='care.choosePlace']"), page.fill("dialog [name=pin]", "560001"), page.click("text=Use this PIN code"), page.wait_for_selector("text=See hospitals there")),
     "112": lambda page: page.click("text=Get help"),
     "assistant": lambda page: page.click("#assistant-open"),
 }
@@ -163,6 +166,7 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto("{CLINICS}")
     expect(page.locator("body")).to_have_class(re.compile("can-ask"), timeout=20000)
+    page.click("text=Continue as a demo patient")
     page.click("text=Find my clinic")
     expect(page.locator("#view h1")).to_have_text("Clinic B can see you at 10:35")
     page.click("text=Book 10:35 at Clinic B")
@@ -173,6 +177,7 @@ with sync_playwright() as p:
     window.locator("text=Go back").click()
     expect(page.locator("#view")).to_contain_text(reference)
     assert page.locator("#map .route").first.get_attribute("d").startswith("M")
+    page.click("#sign")
     page.click("#tab-hospitals")
     page.fill("#patient-id", "00-2026-0863-3527")
     page.keyboard.press("Enter")
@@ -202,9 +207,20 @@ def test_112_works_with_no_script_and_when_the_connection_is_lost(chrome, visito
     expect(page.locator("#sos-title")).to_be_visible()
     context.close()
 
-    page = visitor.open().page
+    page = visitor.sign_in().page
+    page.wait_for_timeout(500)
     visitor.context.set_offline(True)
     page.click("text=Find my clinic")
     expect(page.locator("#view h1")).to_have_text("The clinics aren't answering", timeout=20_000)
     page.click("text=Get help")
     expect(page.locator("#sos-title")).to_be_visible()
+
+
+def test_the_map_keeps_its_colours_with_less_motion(chrome):
+    """With "reduce motion" every colour was once read as the first one, so the map was blank."""
+    context = chrome.new_context(reduced_motion="reduce")
+    page = context.new_page()
+    page.goto(CARE)
+    colours = page.evaluate("async () => (await import('/js/india-map.js')).readColours()")
+    context.close()
+    assert len(set(colours.values())) > 6, colours

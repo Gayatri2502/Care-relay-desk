@@ -14,8 +14,10 @@ const nameOf = ["coalesce", ["get", "name:en"], ["get", "name:latin"], ["get", "
 const collection = (features) => ({ type: "FeatureCollection", features });
 
 /** The page's own colours, worked out for the light or the dark theme. */
-function readColours() {
+export function readColours() {
   const probe = document.createElement("i");
+  // With "reduce motion", the page gives everything a very short transition, and a colour read in it is still the old one.
+  probe.style.setProperty("transition", "none", "important");
   document.body.append(probe);
   const read = (name) => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color; };
   const colours = Object.fromEntries(["land", "wood", "water", "road", "road-main", "road-edge", "accent", "ink", "ink-2", "solid"].map((name) => [name, read(`--${name}`)]));
@@ -87,7 +89,7 @@ function styleFor(c) {
 }
 
 export class IndiaMap {
-  constructor(container, { onPick }) {
+  constructor(container, { onPick, onPoint = () => {} }) {
     this.view = new MapView({
       container, style: styleFor(readColours()), center: [79, 22], zoom: 4, minZoom: 3.5, maxZoom: 17,
       attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, keyboard: false,
@@ -97,7 +99,11 @@ export class IndiaMap {
     this.view.getCanvas().removeAttribute("aria-label");
     this.view.getCanvas().removeAttribute("role");
     this.view.on("error", (event) => { if (event.error?.message?.startsWith("layers[")) console.error(event.error); }); // A tile that did not load. The rest of the map goes on.
-    this.view.on("click", "hospital-hit", (event) => onPick(event.features[0].id));
+    this.view.on("click", (event) => {
+      const [hit] = this.ready ? this.view.queryRenderedFeatures(event.point, { layers: ["hospital-hit"] }) : [];
+      if (hit) onPick(hit.id ?? hit.properties.id);
+      else onPoint({ lat: event.lngLat.lat, lon: event.lngLat.lng });
+    });
     this.view.on("mouseenter", "hospital-hit", () => { this.view.getCanvas().style.cursor = "pointer"; });
     this.view.on("mouseleave", "hospital-hit", () => { this.view.getCanvas().style.cursor = ""; });
     this.view.on("style.load", () => { this.ready = true; this.#fill(); });

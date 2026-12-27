@@ -21,14 +21,18 @@ and confirms it.
 unreachable or outdated slot is refused in code. The clinics' site gets no name, place, symptom
 or AI key. If a reply is lost, the page says "unknown" and never books twice.
 
-**An actual place.** The map, roads and drive times are those of Satara, Maharashtra, with 108
-hospitals from OpenStreetMap. None of them publishes slots in this format yet, so the site books
+**An actual place.** The map, roads and drive times are those of Satara, Maharashtra, with 114
+hospitals from OpenStreetMap. The page finds the quickest drive on 27,060 stretches of road, from the
+patient's exact place, or from any point that you press on the map. None of them publishes slots in this format yet, so the site books
 none. It shows what the network could cover if they did.
 
-**Made for a worried patient.** One question, one answer and one large time to leave by. The
-clinic journey needs no account, and nobody needs a key. The emergency panel is in English, Marathi and Hindi.
+**Made for a worried patient.** One question, one answer and one large time to leave by. One press
+opens a demo patient, so nobody needs an account or a key. The emergency panel is in English, Marathi and Hindi.
 
-**From one district to all of India.** On the Hospitals page, a patient signs in with an ID, enters
+**Ten patients, ten answers.** Each demo patient is in a different place, so each of the four clinics
+is right for somebody, and one patient is too far from all of them and gets a person to call instead.
+
+**From one district to all of India.** On the Hospitals page, the patient enters
 any of 19,928 PIN codes and sees the hospitals around it, 54,180 in all. She tells the assistant what is
 wrong. It suggests a type of doctor and nearby hospitals, never a diagnosis, and asks before it
 sends a visit request. Headquarters accepts or declines it for the hospital. ID numbers are never stored, and
@@ -47,12 +51,17 @@ checker, and tests for lost replies, races for one slot and hidden instructions.
 callbacks. No hospital gets the visit requests.
 It is not a medical service.
 
-**Built with.** The Agentic Web browser runtime, HOCON and JSON agent networks, JavaScript with
+**Built with.** Open models on a free plan (gpt-oss and Qwen), the Agentic Web browser runtime, HOCON and JSON agent networks, JavaScript with
 no framework, FastAPI, PostgreSQL and OpenStreetMap data.
+
+**It follows the spec to the letter.** Both sites keep every rule of the Worldwide Agentic Web spec, MVP Profile 0.3,
+and `docs/spec-check.md` names the code and the test for each. Three rules that the reference runtime leaves
+open are closed here: every write shows its destination and arguments and waits for a yes, two agents
+with one name never run, and a partner's redirect to another address is not followed.
 
 ## Test steps for a judge or a friend
 
-1. Open the care site and choose **Clinics** at the top. No key or account is needed.
+1. Open the care site, choose **Clinics** and then **Continue as a demo patient**. No key or account is needed.
 2. Every step works with the buttons. To see the agents, choose **For developers** at the foot of
    the page.
 3. Choose the question **Which clinic can see me in time?**
@@ -62,19 +71,21 @@ no framework, FastAPI, PostgreSQL and OpenStreetMap data.
 7. On the clinic's page, type any made-up name and choose **Confirm booking**.
 8. The care site shows the reference and "Leave by 10:18". Choose **Check with the clinic** to
    confirm it in the clinic's own records.
-9. Choose **Start again**, ask the first question again, and choose **No, thanks**. Nothing is sent,
+9. Choose **Clinics**, then **Switch patient**, and open Kavya Nair. The answer is now Clinic C at
+   10:50. Press any place on the map, and the answer is worked out again from there.
+10. Choose **Start again** or another patient, ask the first question again, and choose **No, thanks**. Nothing is sent,
    and the page shows its own list of clinics.
 
-For the Hospitals page, use any ID in `docs/test-patients.md` and follow its seven steps.
+For the Hospitals page, follow the steps in `docs/test-patients.md`.
 
 For the three panels:
 
-The panels don't link to each other, so open each address yourself. Each sign-in page shows its demo account with a
-**Sign in** button next to it. You get your own private copy of the demo.
+The panels don't link to each other, so open each address yourself. Each sign-in page shows its demo accounts, each with a
+**Sign in** button. You get your own private copy of the demo.
 
 | Page | Account | Password |
 | --- | --- | --- |
-| The care site | `asha-demo` | `patient-demo` |
+| The care site | `asha-demo`, or one of nine others | `patient-demo` |
 | `partner.html` | `lantern-hill-hospital` or `blue-kite-clinic` | `provider-demo` |
 | `hq.html` | `hq` | `hq-demo-2027` |
 
@@ -94,9 +105,9 @@ You must speak yourself and show the running site. Use no music and no logos.
 
 | Time | Show | Say |
 | --- | --- | --- |
-| 0–15 s | The 112 button, then the greeting with 11:00 | Emergencies skip everything. For the rest, the doctor sets a deadline that nobody can move |
+| 0–15 s | The 112 button, Sign in and one demo patient, then the greeting with 11:00 | Emergencies skip everything. For the rest, the doctor sets a deadline that nobody can move |
 | 15–45 s | Ask the question, then the card, then Yes, ask them | The care agent asks before it contacts another website. Then the clinic's agent runs here, in my browser |
-| 45–65 s | The comparison: A is too late, B fits | The nearest clinic is not the answer. The site's code decides, not the model |
+| 45–65 s | The comparison: A is too late, B fits. Press another place on the map | The nearest clinic is not the answer. The site's code works out each drive, not the model |
 | 65–90 s | Book, the clinic's page with 90 seconds, the receipt | Two confirmations. The clinic keeps the record, and the care site gets only a reference |
 | 90–105 s | Decline on a new visit | If I say no, nothing is sent, and I still get help |
 | 105–115 s | The Hospitals page map, zoomed out | These hospitals exist. They could join by publishing one small file |
@@ -107,13 +118,13 @@ picture: do not mark a hospital on the map, and do not scroll the list.
 ## Checklist
 
 - [ ] Push to `development`, then run the official check on both Development addresses
-- [ ] Set `MODEL_KEY` in both Vercel projects, with a spending limit at the provider
+- [ ] Set `MODEL_KEY` (a free Groq key) in both Vercel projects, and a `SPARE_KEY`. The official check fails without a working key
 - [ ] Set a new `PATIENT_DATA_KEY` for Production in the care project. Without it nobody can sign in. `DATABASE_URL` is there already
-- [ ] Run `e2e/model_suite.py`: every conversation passes, and Clinic B five times out of five
+- [ ] Run `e2e/model_suite.py` over two or three days: every conversation passes, and Clinic B five times out of five
 - [ ] A friend completes the test steps above with no help
 - [ ] Choose the project's name and a licence, then add `LICENSE`
 - [ ] Make the repository public, after a check for secrets
-- [ ] Take one screenshot of the assistant's real answer. `docs/screenshots/` has four of the pages
+- [ ] Take one screenshot of the assistant's real answer. `docs/screenshots/` has six of the pages
 - [ ] Upload the video to YouTube as public
 - [ ] Confirm that every entrant is eligible, and name one representative
 - [ ] Release to `main`, run the official check on Production, and submit on Devpost

@@ -2,7 +2,7 @@
  * Accounts, passwords and sessions of the three panels. An account belongs to one panel, and
  * works on that panel only. Passwords are kept as scrypt hashes, never as text.
  *
- * The four demo accounts are the exception: their passwords are public, so that anyone can try
+ * The demo accounts are the exception: their passwords are public, so that anyone can try
  * each panel. They open invented records only, in a demo that belongs to that visitor.
  */
 import { randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
@@ -10,8 +10,8 @@ import { promisify } from "node:util";
 import { MINUTE } from "../../web/shared/time.js";
 
 export const DEMO_PASSWORD = { patient: "patient-demo", partner: "provider-demo", hq: "hq-demo-2027" };
-/** One patient, two providers in different places, and headquarters. Nobody else has an account at first. */
-const DEMO = { patient: ["u01"], partner: ["p03", "p02"], hq: ["hq"] };
+/** The ten demo patients, two providers in different places, and headquarters. Nobody else has an account at first. */
+const DEMO = { patient: ["u01", "u02", "u03", "u11", "u04", "u06", "u07", "u08", "u10", "u05"], partner: ["p03", "p02"], hq: ["hq"] };
 export const SESSION_LIFE = 30 * MINUTE; // Without use.
 const SESSION_MOST = 12 * 60 * MINUTE;
 const LOCK_AFTER = 5;
@@ -40,12 +40,16 @@ const demo = (role, who, user) => ({ role, who, user, hash: "", demo: true, temp
 
 const named = (state, role, who) => (role === "hq" ? "Headquarters" : (role === "patient" ? state.patients : state.providers).find((item) => item.id === who)?.name);
 export const demoAccounts = (providers, patients) => Object.entries(DEMO)
-  .flatMap(([role, all]) => all.map((who) => demo(role, who, role === "hq" ? "hq" : nameFor(named({ providers, patients }, role, who)))));
+  .flatMap(([role, all]) => all.map((who) => demo(role, who, role === "hq" ? "hq" : role === "patient" ? `${nameFor(named({ patients }, role, who).split(" ")[0])}-demo` : nameFor(named({ providers }, role, who)))));
+
+/** An invented patient's age and place, for the list that opens them. */
+const publicPatient = ({ age, at } = {}) => ({ age, at: at?.name ?? "" });
 
 /** What the sign-in page may show: accounts that still have the public demo password. */
 export function demoSignIns(state, role) {
   return state.accounts.filter((item) => item.role === role && item.demo).map(({ user, who }) => ({
     user, password: DEMO_PASSWORD[role], name: named(state, role, who) ?? user, kind: state.providers.find((item) => item.id === who)?.kind ?? "",
+    ...(role === "patient" && publicPatient(state.patients.find((item) => item.id === who))),
   }));
 }
 
