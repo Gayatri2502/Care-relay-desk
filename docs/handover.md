@@ -74,7 +74,7 @@ calls 112 by itself.
 
 On 29 December, on the code of this pull request:
 
-- Unit tests: 226 passed, 0 failed. 8 more need a database and were skipped in that run.
+- Unit tests: 227 passed, 0 failed. 8 more need a database and were skipped in that run.
 - Browser tests in Chrome: 395 passed, 3 failed.
   - Two of the three need Firefox and Safari's engine, which could not be installed there.
   - `test_a_call_back_request_reaches_headquarters_and_the_patient_sees_the_answer` fails on the old code too
