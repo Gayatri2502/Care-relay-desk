@@ -333,7 +333,12 @@ function dayMeant(text, today) {
 function visitMeant(care, name) {
   const wanted = name.trim().toLowerCase();
   const open = care.upcoming;
-  const found = wanted === "next" ? open.slice(0, 1) : open.filter((item) => care.network.providerName(item).toLowerCase().includes(wanted));
+  const time = wanted.match(/\b\d{1,2}:\d{2}\b/)?.[0].padStart(5, "0") ?? "";
+  const provider = wanted.replace(/\b\d{1,2}:\d{2}\b|\b(?:today|tomorrow|at|on)\b|,/g, " ").replace(/\s+/g, " ").trim();
+  const found = wanted === "next" ? open.slice(0, 1) : open.filter((item) => {
+    const theirs = care.network.providerName(item).toLowerCase();
+    return (provider || time) && (theirs.includes(provider) || provider.includes(theirs)) && care.when(item.slotStart).includes(time);
+  });
   if (found.length === 1) return { visit: found[0] };
   const list = open.map((item) => `${care.network.providerName(item)}, ${care.when(item.slotStart)}`).join("; ");
   return { reason: open.length ? `It is not clear which visit is meant. The open visits are: ${list}.` : "The visitor has no open visit." };
@@ -618,7 +623,7 @@ export function careActions(page) {
         additionalProperties: false,
         properties: {
           provider_id: { type: "string", maxLength: 24, description: "For a new visit only." },
-          move_visit: { type: "string", maxLength: 60, description: "Only to change a visit: the provider's name, or next for the next visit." },
+          move_visit: { type: "string", maxLength: 60, description: "Only to change a visit: the provider's name and the visit's time now, as Blue Kite Clinic 14:30, or next for the next visit." },
           day: { type: "string", maxLength: 12, description: "today, tomorrow, a weekday such as friday, or YYYY-MM-DD. Leave it out for any day." },
           part: { type: "string", enum: ["morning", "afternoon", "evening"], description: "Leave it out for any time of day." },
         },

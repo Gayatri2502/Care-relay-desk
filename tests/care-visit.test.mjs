@@ -277,7 +277,13 @@ test("the assistant finds times on another day, books one, and moves the visit",
 
   // Two visits with the same clinic: the assistant has to ask which one.
   const same = care.upcoming.filter((item) => care.network.providerName(item) === "Blue Kite Clinic");
-  if (same.length > 1) assert.match((await run("find_times", { move_visit: "Blue Kite" })).reason, /not clear which/);
+  assert.equal(same.length, 2);
+  assert.match((await run("find_times", { move_visit: "Blue Kite" })).reason, /not clear which/);
+  for (const item of same) {
+    const [clock] = care.when(item.slotStart).match(/\d\d:\d\d/);
+    for (const words of [`Blue Kite Clinic ${clock}`, `blue kite, tomorrow at ${clock}`, clock]) assert.equal((await run("find_times", { move_visit: words })).visit_now, care.when(item.slotStart), words);
+  }
+  assert.match((await run("find_times", { move_visit: "Blue Kite Clinic 03:07" })).reason, /not clear which/);
   const free = await run("find_times", { move_visit: "next", day: "tomorrow", part: "afternoon" });
   const [next] = care.upcoming;
   assert.match((await run("book_care", { provider_id, time_id: "t1", version: free.version })).reason, /time_id is not in/, "a time for a change books nothing new");
