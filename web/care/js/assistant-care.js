@@ -390,7 +390,7 @@ const timeCall = (care, { move, id, service }, at) => {
   const visit = care.network.booking(move);
   return { name: "website_move_care", args: { visit: `${care.network.providerName(visit)} ${care.when(visit.slotStart)}`, ...slotArgs(care, at) } };
 };
-const timesCall = (care, { id, service }) => ({ name: "website_find_times", args: { provider: care.network.provider(id).name, department: service } });
+const timesCall = (care, { id, service }) => ({ name: "website_find_times", args: { provider: care.network.provider(id).name, department: service, only_this: true } });
 
 /** The buttons under the last answer, once: [{ title, subtitle, value }]. A press books only after the usual question. */
 export function choices(care) {

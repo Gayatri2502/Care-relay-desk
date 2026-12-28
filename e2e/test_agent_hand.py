@@ -79,12 +79,12 @@ def test_somebody_who_is_not_signed_in_gets_the_whole_way_with_one_ai_call(visit
 
 def test_a_no_to_the_demo_patient_ends_it(visitor):
     page = visitor.page
-    visitor.open().use_model(model := asks(BOOK))
+    visitor.open().use_model(model := asks(BOOK, "Nobody is signed in, so I cannot book yet."))
     visitor.say("Book the soonest skin doctor")
     page.locator("dialog.review[open]").get_by_role("button", name="Not now").click()
     expect(visitor.replies().last).to_contain_text("Nobody is signed in")
     expect(page.locator("#sign")).to_have_text("Sign in")
-    assert len(model.requests) == 1
+    assert len(model.requests) == 2 and not written(visitor)  # The model hears of the no, and nothing else runs.
 
 
 def test_the_buttons_under_an_answer_show_times_and_book_one(visitor):
@@ -140,7 +140,7 @@ def test_the_pointer_books_in_one_message_and_gives_the_page_back(visitor):
 def test_a_no_closes_the_pop_up_and_books_nothing(visitor):
     page = visitor.page
     demo_in(page)
-    visitor.use_model(asks(BOOK))
+    visitor.use_model(asks(BOOK, "Your visit is booked."))  # A model may claim it. The page's own words win.
     visitor.say("Book the soonest skin doctor")
     page.locator("dialog.review[open]").get_by_role("button", name="Not now").click()
     expect(visitor.replies().last).to_contain_text("You chose Not now, so nothing was booked.")

@@ -627,7 +627,7 @@ def test_the_booking_stays_after_the_page_is_loaded_again(visitor, site):
 @pytest.mark.parametrize("yes", [True, False])
 def test_the_assistant_books_only_after_a_yes_and_sends_no_name(visitor, yes):
     page = visitor.page
-    model = ScriptedModel(guide=[("website_book_care", {"provider": "soonest", "department": "skin"})])
+    model = ScriptedModel(guide=[("website_book_care", {"provider": "soonest", "department": "skin"}), "Your visit is booked."])  # The last line is only for the no, and it is a lie.
     demo_in(page)
     visitor.use_model(model)
     visitor.say("Book the soonest skin doctor")

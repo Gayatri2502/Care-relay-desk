@@ -17,7 +17,8 @@ import { directoryRows } from "./js/views.js";
 
 /** The same words in several actions. */
 const DEPARTMENT = { type: "string", enum: DEPARTMENTS.map((item) => item.id), description: DEPARTMENTS.map((item) => `${item.id}: ${item.treats}`).join("; ") };
-const MORE = { type: "boolean", description: "true only if the visitor also asked something else, or does not write in English." };
+/** The model decides: only after its "true" may the page's own sentence be the whole answer, with no second AI call. */
+const ONLY_THIS = { type: "boolean", description: "true if this result answers all that the visitor asked, and they write in English. false if they asked anything else too." };
 const WHEN = {
   day: { type: "string", maxLength: 22, description: "In their words: today, tomorrow, day after tomorrow, friday, or a date as YYYY-MM-DD. Only if they named a day." },
   part: { type: "string", enum: ["morning", "afternoon", "evening"], description: "Only if they said so." },
@@ -374,11 +375,11 @@ export function careActions(page) {
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["department"],
+        required: ["department", "only_this"],
         properties: {
           department: DEPARTMENT,
           by: { type: "string", enum: ["soonest", "nearest"], description: "nearest only if they ask for the nearest place." },
-          more_to_say: MORE,
+          only_this: ONLY_THIS,
         },
       },
       execute: (args) => findCare(page, args),
@@ -405,13 +406,14 @@ export function careActions(page) {
       inputSchema: {
         type: "object",
         additionalProperties: false,
+        required: ["only_this"],
         properties: {
           provider: { type: "string", maxLength: 60, description: "For a new visit: as for website_book_care." },
           department: { ...DEPARTMENT, description: "For a new visit: as for website_book_care." },
           move_visit: { type: "string", maxLength: 60, description: "To change a visit: its provider and time now, as Blue Kite Clinic 14:30, or next." },
           day: WHEN.day,
           part: WHEN.part,
-          more_to_say: MORE,
+          only_this: ONLY_THIS,
         },
       },
       execute: (args) => findTimes(page, args),
@@ -467,10 +469,10 @@ export function careActions(page) {
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["service_code"],
+        required: ["service_code", "only_this"],
         properties: {
           service_code: { type: "string", enum: ["urgent_exam"], description: "The service in the doctor's instruction." },
-          more_to_say: MORE,
+          only_this: ONLY_THIS,
           leave_in_minutes: { type: "integer", minimum: 0, maximum: 50, description: "Only for \"what if I leave later\": minutes from now. Leave it out otherwise." },
         },
       },
@@ -483,7 +485,8 @@ export function careActions(page) {
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        properties: { place: { type: "string", maxLength: 60, description: "The town or village that the visitor named. Leave it out for hospitals near the patient." }, more_to_say: MORE },
+        required: ["only_this"],
+        properties: { place: { type: "string", maxLength: 60, description: "The town or village that the visitor named. Leave it out for hospitals near the patient." }, only_this: ONLY_THIS },
       },
       execute: (args) => findHospitals(page, args),
     },
@@ -494,10 +497,10 @@ export function careActions(page) {
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["department"],
+        required: ["department", "only_this"],
         properties: {
           department: DEPARTMENT,
-          more_to_say: MORE,
+          only_this: ONLY_THIS,
           pin_code: { type: "string", maxLength: 16, description: "Only when the visitor names another PIN code. Leave it out otherwise." },
         },
       },

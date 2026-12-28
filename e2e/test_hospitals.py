@@ -329,7 +329,7 @@ def test_the_assistant_asks_before_it_sends_a_request(visitor, yes):
     visitor.open()
     page.click("#tab-hospitals")
     title(page, "Hello, Asha")
-    visitor.use_model(model := finding(doctor=[("website_request_visit", {"hospital": "nearest", "department": "bones", "day": "today", "part": "morning"})]))
+    visitor.use_model(model := finding(doctor=[("website_request_visit", {"hospital": "nearest", "department": "bones", "day": "today", "part": "morning"}), "Your request was sent."]))
     visitor.say("Ask the nearest one for a visit this morning")
     dialog = page.locator("dialog.review[open]")
     expect(dialog).to_contain_text("Send this request?")

@@ -8,7 +8,8 @@ where it needed nine. All of it is for `development`. `main` and Production were
 
 | When | Change | Pull request |
 | --- | --- | --- |
-| 29 Dec | The assistant finds, points at and books a visit with one AI call. A saved AI key no longer blocks the chat. This document | The one that adds this file |
+| 29 Dec | The official check passes again with the new assistant. See "The official check" below | 27 |
+| 29 Dec | The assistant finds, points at and books a visit with one AI call. A saved AI key no longer blocks the chat. This document | 26 |
 | 28 Dec, 15:59 | Smaller chat text (14 pixels), and a chat that fits its panel on every screen | 25 |
 | 28 Dec, 14:34 | The assistant's own purple pointer. It searches, books and moves visits, and opens the 112 panel | 24 |
 | 28 Dec, 14:34 | The server also accepts the Groq key under the name `GROQ_KEY` | 22 |
@@ -41,6 +42,12 @@ old one. And one booking needed nine AI calls that had to pass ids to each other
   "Use this website's own AI" is a new button in the settings.
 - In Hindi and Marathi the model still writes the answer, so that costs one or two calls more.
 
+**The official check.** It proves that a tool ran by looking for the next AI call with the result in it. Pull request
+26 skipped that call too often, so the check failed on Development until pull request 27. Now the model says in its own call, with
+`only_this`, that the result answers everything. Only then the page answers without a second AI call. After a "no", and after
+the model opened the 112 panel, the model is asked again. Run the check after every change to `web/shared/fewer-calls.js`:
+`node conformance/check_site.mjs http://127.0.0.1:4173/ --local-site --scripted-only`.
+
 | To change | Open |
 | --- | --- |
 | What a visitor's words mean, and the sentences of the Book tab | `web/care/js/assistant-care.js` |
@@ -72,13 +79,13 @@ calls 112 by itself.
 
 ## Tests
 
-On 29 December, on the code of this pull request:
+On 29 December, on the code of pull request 27:
 
 - Unit tests: 227 passed, 0 failed. 8 more need a database and were skipped in that run.
-- Browser tests in Chrome: 395 passed, 3 failed.
-  - Two of the three need Firefox and Safari's engine, which could not be installed there.
-  - `test_a_call_back_request_reaches_headquarters_and_the_patient_sees_the_answer` fails on the old code too
-    (four times out of four). The accessibility check sees two page headers in the headquarters' pop-up. Still open.
+- Browser tests in Chrome: 396 of 398 pass. The other two need Firefox and Safari's engine, which could not be installed there.
+  - `test_a_call_back_request_reaches_headquarters_and_the_patient_sees_the_answer` fails often, also on the code from before
+    this work. The accessibility check sees two page headers in the headquarters' pop-up. Still open.
+- The official check, on a copy of both sites: every point passes, with a scripted model.
 - Longer conversations with Groq's real models: booking, moving, clinics, fees, hospitals, 112, Hindi, Marathi, a call back
   and refusals passed on their last run. Most ran on Groq's two smaller models, because the free limit of the main one was used up.
   Small models can still answer differently from one day to the next.

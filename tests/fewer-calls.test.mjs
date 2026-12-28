@@ -48,7 +48,7 @@ test("a finished sentence from the site is the answer: one call for one question
 
 test("the model writes the answer for another language, for a second wish, and for several results", async () => {
   const tools = { find: good({ say_this: "Blue Kite can see you at 10:00." }), other: good({ say_this: "Two." }) };
-  for (const [text, step] of [["मला ताप आहे", call("find")], ["हाँ, बुक करो", call("find")], ["mujhe bukhar hai, kaun dekh sakta hai", call("find")], ["who, and what does it cost?", call("find", { more_to_say: true })], ["both", [call("find"), call("other")]]]) {
+  for (const [text, step] of [["मला ताप आहे", call("find")], ["हाँ, बुक करो", call("find")], ["mujhe bukhar hai, kaun dekh sakta hai", call("find")], ["who, and what does it cost?", call("find", { only_this: false })], ["both", [call("find"), call("other")]]]) {
     const { engine, asked } = setUp({ model: [step, "from the model"], tools });
     assert.equal((await engine.runTurn(text)).text, "from the model", text);
     assert.equal(asked.length, 2, text);
@@ -84,13 +84,13 @@ test("a step that must come first is taken, and then the step that was asked for
   assert.equal(asked.length, 1);
 });
 
-test("a no to the first step ends it: nothing else runs", async () => {
+test("after a no to the first step nothing else runs, and the model hears of it", async () => {
   const { engine, asked, ran } = setUp({
-    model: [call("book")], tools: { sign: JSON.stringify({ status: "cancelled" }), book: good({ say_this: "Booked." }) },
-    first: (name) => (name === "book" ? { name: "sign", args: {} } : null), declined: (name) => `No to ${name}.`,
+    model: [call("book"), "All right."], tools: { sign: JSON.stringify({ status: "cancelled" }), book: good({ say_this: "Booked." }) },
+    first: (name) => (name === "book" ? { name: "sign", args: {} } : null),
   });
-  assert.equal((await engine.runTurn("book it")).text, "No to sign.");
-  assert.deepEqual([ran.length, asked.length], [1, 1]);
+  assert.equal((await engine.runTurn("book it")).text, "All right.");
+  assert.deepEqual([ran.length, asked.length], [1, 2]);
 });
 
 test("a plain yes needs no model, and a first step that never helps cannot go round for ever", async () => {

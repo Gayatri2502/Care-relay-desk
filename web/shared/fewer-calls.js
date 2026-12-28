@@ -5,10 +5,14 @@
  * the next one, and once to repeat the result. Here the site's own code already knows the second
  * and the third answer, so it gives them in the model's place:
  *
- *   - a result that has "say_this" is the finished answer for the visitor
+ *   - a result that has "say_this" is the finished answer for the visitor, when the model said in its
+ *     call that the visitor asked only this ("only_this")
  *   - a specialist's answer to the front agent is passed on as it is
  *   - a step that must come first, such as signing in, is taken, and then the step that was asked for
  *   - a plain "yes" or "the nearest one" after a suggestion is understood by the page
+ *
+ * After a "no" the model is asked again, so it knows that nothing happened. The page's own words are
+ * shown in the end (see grounding.js).
  *
  * This runs around the official runtime: its agents, tools, limits and questions to the visitor
  * stay the same, and each step above goes through them like a step that a model chose. When the
@@ -20,7 +24,6 @@
  *   instead    (name, args) => { name, args } | null: the right function, when a model chose a similar one
  *   finished   () => words when the visitor stopped the assistant
  *   refused    () => the words for the visitor after the site's own check said no
- *   declined   (action) => the words after the visitor said no
  *   goesOn     (agent, text) => true when the front agent must read this specialist's answer
  *   passOn     (name) => true when another specialist or site already gave a specialist its finished answer
  *   unfinished (name, offered, request) => true when the agent still has to act on this result, such as
@@ -45,7 +48,7 @@ const MOST = 6; // Steps that the site may take by itself for one message. The r
 
 const parsed = (text) => { try { return JSON.parse(text); } catch { return null; } };
 
-export function fewerCalls(engine, { start = () => null, first = () => null, instead = () => null, finished = () => "", refused = () => "", declined = () => "", goesOn = () => false, passOn = () => false, unfinished = () => false, step = () => {} } = {}) {
+export function fewerCalls(engine, { start = () => null, first = () => null, instead = () => null, finished = () => "", refused = () => "", goesOn = () => false, passOn = () => false, unfinished = () => false, step = () => {} } = {}) {
   let asked = { text: "", interaction: null };
   const later = new Map(); // For each agent, by its instructions: the call that waits for another step.
   const agentOf = (messages) => messages[0].content;
@@ -93,9 +96,9 @@ export function fewerCalls(engine, { start = () => null, first = () => null, ins
     if (result?.status === "succeeded") {
       const args = parsed(made[0].function.arguments) ?? {};
       const { say_this: words, also_possible: more } = result.result ?? {};
-      return words && !args.more_to_say && !unfinished(name, offered, messages.findLast((item) => item.role === "user")?.content ?? "") ? say([words, more].filter(Boolean).join(" ")) : null;
+      return words && args.only_this !== false && !unfinished(name, offered, messages.findLast((item) => item.role === "user")?.content ?? "") ? say([words, more].filter(Boolean).join(" ")) : null;
     }
-    const words = result?.status === "cancelled" ? declined(name) : /^Error from tool/.test(last.content) ? refused() : "";
+    const words = /^Error from tool/.test(last.content) ? refused() : "";
     return words ? say(words) : null;
   };
 
