@@ -147,7 +147,8 @@ for (const [name, env] of Object.entries(STORES)) {
     const browser = new Browser(env);
     await browser.signIn(asha);
     const [cookie, value] = [...browser.jar].find(([key]) => key.includes("session"));
-    browser.jar.set(cookie, `${value.slice(0, -2)}AA`);
+    // Always a different character. A fixed ending is sometimes the cookie's own, and then nothing changed.
+    browser.jar.set(cookie, `${value.slice(0, -2)}${value.at(-2) === "A" ? "B" : "A"}${value.at(-1)}`);
     assert.equal((await browser.get("me")).signed_in, false);
     await browser.signIn(asha);
     await browser.post("signout");
