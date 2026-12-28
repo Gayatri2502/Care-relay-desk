@@ -70,8 +70,8 @@ Without `BOOKING_API_URL`, bookings are kept in the visitor's browser, and every
 
 | Site | Agent | Job | Can use |
 | --- | --- | --- | --- |
-| Care | `care_guide` | Talks to the visitor | The visit's state, and the four agents below |
-| Care | `care_matcher` | Finds who can see the patient soonest. The only agent that can book that visit, or ask for it | `find_care`, `set_place`, `book_care` |
+| Care | `care_guide` | Talks to the visitor | `show_emergency_help`, the visit's state, and the four agents below |
+| Care | `care_matcher` | Finds who can see the patient soonest. The only agent that can book that visit, ask for it, or move it to another time | `find_care`, `find_times`, `set_place`, `book_care`, `move_care` |
 | Care | `doctor_finder` | Suggests a type of doctor and lists hospitals from the map. The only agent that can ask a hospital for a visit | `find_doctor`, `request_visit` |
 | Care | `access_finder` | Works out which slots can be reached, by distance and time. The only agent that can contact the clinics | `find_slots`, `set_place`, `find_hospitals`, `use_demo_patient`, the clinics' network |
 | Care | `booking_desk` | The only agent that can book on the Clinics tab, or ask headquarters for a call back | `find_slots`, `book_slot`, `request_callback` |
@@ -80,6 +80,10 @@ Without `BOOKING_API_URL`, bookings are kept in the visitor's browser, and every
 
 The rules are in code, not in the instructions, so a model cannot change them:
 
+- While the assistant works, its own purple pointer goes to each button and presses it, and the
+  visitor's pointer changes too. The visitor's real mouse is never moved. Stop, Escape or any press
+  on the page ends it at once, and nothing is booked after that.
+- Danger signs open the 112 panel at once. The visitor presses Call: this site never calls by itself.
 - Nothing about the clinics or the hospital list before sign-in. Before it, the assistant can offer to open a
   demo patient, and never anybody else.
 - Every action that changes something shows the visitor where it goes and with what, and waits for a yes.
@@ -332,6 +336,8 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 | `web/care/care20.hocon`, `web/clinic/clinic_slots.hocon` | The agents and their instructions |
 | `web/*/site-actions.js` | The functions that agents can call |
 | `web/*/site.js`, `web/shared/assistant.js` | Start the assistant and ask the visitor |
+| `web/shared/agent-hand.js` | The assistant's own pointer, and its Stop button |
+| `web/care/js/emergency.js` | The 112 panel |
 | `web/care/js/page.js` | The page object. Buttons and agents use the same methods |
 | `web/care/js/roads.js` | Works out the quickest drive from any exact point |
 | `web/care/js/network/` | The care network in the page: records, matching, HQ's figures, and the link to the server |

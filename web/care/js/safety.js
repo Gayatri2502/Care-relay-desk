@@ -7,6 +7,9 @@ const EMERGENCY = new RegExp([
   "trouble breathing", "difficulty breathing", "unconscious", "passed out", "won(?:'|’)?t wake",
   "(?:heavy|severe|lots? of) bleeding", "bleeding (?:heavily|badly|a lot)", "seizure", "overdos",
   "poison(?:ed|ing)", "suicid", "kill (?:myself|himself|herself)", "choking", "emergency", "ambulance", "dying",
+  // Signs of a stroke, which people describe and seldom name.
+  "(?:face|mouth|smile)\\b.{0,30}\\b(?:droop|hang(?:s|ing)|numb|crooked)", "slurr(?:ed|ing)", "(?:words|speech)\\b.{0,25}\\b(?:no sense|not clear|unclear)",
+  "can(?:'|’)?t (?:speak|move (?:his|her|my|one|an?) (?:\\w+ )?(?:arm|leg|side))",
   "सीने में दर्द", "सांस नहीं", "साँस नहीं", "बेहोश", "दौरा", "खून बह", "आपातकाल", "एम्बुलेंस",
   "छातीत दुख", "श्वास घेता", "श्वास घेत", "बेशुद्ध", "रक्तस्राव", "झटके", "आणीबाणी", "रुग्णवाहिका",
 ].join("|"), "iu");

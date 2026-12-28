@@ -1,5 +1,6 @@
 // Starts the assistant on the care site. The page works without it.
-import { checkCallback, checkCare, checkDemo, checkProposal, checkRequest } from "./site-actions.js";
+import { checkCallback, checkCare, checkDemo, checkMove, checkProposal, checkRequest } from "./site-actions.js";
+import { AgentHand } from "./shared/agent-hand.js";
 import { Assistant } from "./shared/assistant.js";
 import { PREVIEW } from "./shared/config.js";
 import { clockText, minutesText } from "./shared/time.js";
@@ -7,11 +8,17 @@ import { kmText } from "./js/reachability.js";
 import { page } from "./js/session.js";
 import { dayText } from "./shared/time-zone.js";
 import { departmentName } from "./shared/departments.js";
+import { showEmergency, watchAnswer } from "./js/emergency.js";
 import { holdsLongNumber, privateDetail, soundsLikeEmergency } from "./js/safety.js";
 
 const isClinics = (info) => info.peerOrigin === page.link.host;
 
+page.hand = new AgentHand();
+page.showEmergency = showEmergency;
+
 const options = {
+  hand: page.hand,
+  onAnswer: watchAnswer,
   greeting: "Hello. Tell me what is wrong, and I will look for who can see you soonest. I can also book it for you, or list hospitals near you. How can I help?",
 
   dialogs: {
@@ -36,6 +43,14 @@ const options = {
       decline: "Not now",
       declined: "You chose Not now, so nothing was booked.",
       done: ({ status }) => (/not booked/.test(status) ? "Your request is waiting for their answer. It is not booked yet." : ""),
+    },
+    move_care: {
+      title: "Change this appointment?",
+      sentence: "You keep the old time until the new one is saved. This is a demo, so no real provider gets it.",
+      confirm: "Yes, change it",
+      decline: "Not now",
+      declined: "You chose Not now, so your appointment stays as it was.",
+      done: ({ status }) => (/not booked/.test(status) ? "Your new time is waiting for their answer. It is not booked yet." : ""),
     },
     book_slot: {
       title: "Shall we book this time?",
@@ -80,6 +95,12 @@ const options = {
         With: check.item.provider.name, Where: check.item.provider.area, When: care.when(check.slotStart), Drive: `About ${check.item.travelMin} min, ${check.item.km.toFixed(1)} km`,
         For: care.patient.name, "Type of doctor": departmentName(check.service), "Fee, paid there": `₹${check.item.provider.fee}`, Booking: check.item.provider.instant ? "Confirmed at once" : "Only when they accept",
       };
+    }
+    if (action === "move_care") {
+      const check = checkMove(page, args);
+      if (!check.ok) return { refusal: check.reason };
+      const { care } = page;
+      return { With: care.network.providerName(check.visit), Now: care.when(check.visit.slotStart), "New time": care.when(check.slotStart), For: care.patient.name };
     }
     if (action === "request_visit") {
       const check = checkRequest(page, args);
@@ -129,8 +150,7 @@ const options = {
     if (number) return true;
     page.lastMessage = text;
     if (!soundsLikeEmergency(text)) return false;
-    document.querySelector("#sos-stopped").hidden = false;
-    document.querySelector("#sos-sheet").showPopover();
+    showEmergency({ notSent: true });
     return true;
   },
 };

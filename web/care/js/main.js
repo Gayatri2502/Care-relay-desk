@@ -8,6 +8,7 @@ import { careRows, careSheet } from "./care-views.js";
 import { hospitalRows } from "./hospital-views.js";
 import { kmBetween } from "./india.js";
 import { AreaMap } from "./map.js";
+import { showEmergency } from "./emergency.js";
 import { soundsLikeEmergency } from "./safety.js";
 import { page } from "./session.js";
 import { codeInAddress } from "./sign-in.js";
@@ -257,7 +258,7 @@ function showAssistant(open, focus = true) {
 function ask(text) {
   const box = $("#ns-input");
   if (!box || !text.trim()) return;
-  if (soundsLikeEmergency(text)) return showEmergency();
+  if (soundsLikeEmergency(text)) return showEmergency({ notSent: true });
   showAssistant(true, false);
   box.value = text.trim();
   box.focus({ preventScroll: true });
@@ -268,7 +269,7 @@ function ask(text) {
 async function run(name, value, options) {
   const [first, second] = name.split(".");
   const answer = await press(`${name} ${typeof value === "string" ? value : ""}`, () => (second ? page[first][second](value) : page[first](value)), options);
-  if (answer?.emergency) showEmergency();
+  if (answer?.emergency) showEmergency({ notSent: true });
   if (answer?.ok !== false || second) return; // The Book and Hospitals tabs say their own problems.
   page.notice = answer.reason;
   if (page.step === "compare") render();
@@ -283,11 +284,6 @@ document.addEventListener("submit", (event) => {
 });
 document.addEventListener("input", (event) => { if (event.target.dataset.input) run(event.target.dataset.input, event.target.value); });
 document.addEventListener("change", (event) => { if (event.target.dataset.change) run(event.target.dataset.change, event.target.value); });
-
-function showEmergency() {
-  $("#sos-stopped").hidden = false;
-  $("#sos-sheet").showPopover();
-}
 
 addEventListener("focus", () => { if (page.step === "hospitals") page.hospitals.refresh(); });
 
@@ -314,7 +310,7 @@ for (const type of ["pointerover", "focusin"]) {
 }
 $("#zoom-in").addEventListener("click", () => zoomMap(1));
 $("#zoom-out").addEventListener("click", () => zoomMap(-1));
-$("#sos-sheet").addEventListener("toggle", (event) => { if (event.newState === "closed") $("#sos-stopped").hidden = true; });
+$("#sos-sheet").addEventListener("toggle", (event) => { if (event.newState === "closed") { $("#sos-stopped").hidden = true; page.hand?.offer(""); } });
 $("#assistant-open").addEventListener("click", () => showAssistant(true));
 $("#assistant-close").addEventListener("click", () => showAssistant(false));
 

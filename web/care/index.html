@@ -79,14 +79,15 @@
 <!-- Plain HTML: it opens without any script. -->
 <div popover id="sos-sheet" class="sheet glass thick" role="dialog" aria-labelledby="sos-title">
   <div class="stack">
-    <h2 id="sos-title">Dial 112 on your phone now</h2>
+    <h2 id="sos-title">Call 112 now</h2>
     <p id="sos-stopped" class="notice" hidden>Your message sounds urgent, so we did not send it to the assistant.</p>
     <ul class="sos-lines">
       <li lang="en">Call 112 now. Do not wait for this service.</li>
       <li lang="mr">आत्ताच 112 वर कॉल करा. या सेवेची वाट पाहू नका.</li>
       <li lang="hi">अभी 112 पर कॉल करें। इस सेवा का इंतज़ार न करें।</li>
     </ul>
-    <p class="small">This website cannot call for you or send an ambulance.</p>
+    <a class="button danger wide" id="sos-call" href="tel:112">Call 112</a>
+    <p class="small">The button opens your phone's dialer, and you start the call there. On a computer, dial 112 on a phone. This website never calls by itself.</p>
     <button class="button wide" type="button" popovertarget="sos-sheet" popovertargetaction="hide">Close</button>
   </div>
 </div>
