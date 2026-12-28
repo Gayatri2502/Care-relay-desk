@@ -30,6 +30,9 @@ async function setUp({ openSlots = async () => published(), patient = "Asha" } =
   return { page, enter, calls, run, actions, find: (more = {}) => run("find_slots", { service_code: "urgent_exam", ...more }) };
 }
 
+/** The steps on the page come first, and then the clinic's window. */
+const soon = () => new Promise((done) => { setImmediate(done); });
+
 async function allowed(options) {
   const all = await setUp(options);
   all.page.allowClinics();
@@ -85,6 +88,7 @@ test("what if I leave later: the answer changes, the page does not", async () =>
 test("facts for the model hold no name, area, doctor or demo code", async () => {
   const { page, find, run } = await allowed();
   const booking = run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
+  await soon();
   // A clinic's own address may name a town. Where the patient is must not appear.
   const facts = page.data.clinics.reduce((text, clinic) => text.replaceAll(clinic.place, ""), JSON.stringify([await find(), run("get_visit_state")]));
   for (const word of ["Asha", "Patil", "Shelar", "Satara", "415001", "17.68", "74.00", "Kulkarni", "DEMO-0417", page.demoCode]) assert.ok(!facts.includes(word), word);
@@ -124,6 +128,7 @@ test("the visitor's own words win over what an agent says about them", async () 
 test("a booking counts only when the clinic says so", async () => {
   const { page, calls, run } = await allowed();
   const result = run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
+  await soon();
   assert.deepEqual(Object.keys(calls.windows[0].params).sort(), ["code", "now", "slot"]);
   calls.windows[0].say("sending");
   assert.equal(run("get_visit_state").has_booking, false);
@@ -139,6 +144,7 @@ test("a booking counts only when the clinic says so", async () => {
 test("a lost reply is unknown, has no reference and cannot be booked again", async () => {
   const { page, calls, run } = await allowed();
   const result = run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
+  await soon();
   calls.windows[0].say("sending");
   calls.windows[0].close();
   await assert.rejects(result, /may or may not be booked/);
@@ -155,6 +161,7 @@ test("a closed window, an ended hold and a taken slot book nothing", async () =>
   for (const [type, pattern] of [["cancelled", /closed/], ["expired", /90-second hold ended/], ["taken", /is taken/]]) {
     const { page, calls, run } = await allowed();
     const result = run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
+    await soon();
     calls.windows[0].say(type);
     assert.match((await result).reason, pattern);
     assert.equal(page.booking, null);
@@ -185,6 +192,7 @@ test("leaving later moves the time, and leaving now puts it back", async () => {
 test("the hospital list does not lose a booking", async () => {
   const { page, calls, run } = await allowed();
   run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
+  await soon();
   calls.windows[0].say("confirmed", { reference: "DEMO-B1035-K7P" });
   await page.showHospitals();
   page.home();
@@ -212,7 +220,7 @@ test("starting again takes back the permission", async () => {
 test("actions that cannot be undone are marked, so the browser asks first", async () => {
   const { actions } = await setUp();
   assert.deepEqual(Object.values(actions).map(({ name, effect }) => [name, effect]), [
-    ["get_visit_state", "read"], ["find_care", "read"], ["book_care", "irreversible"], ["use_demo_patient", "write"], ["set_place", "write"], ["find_slots", "read"], ["find_hospitals", "read"], ["find_doctor", "read"], ["request_visit", "irreversible"], ["book_slot", "irreversible"], ["request_callback", "irreversible"],
+    ["get_visit_state", "read"], ["find_care", "read"], ["book_care", "irreversible"], ["find_times", "read"], ["move_care", "irreversible"], ["show_emergency_help", "read"], ["use_demo_patient", "write"], ["set_place", "write"], ["find_slots", "read"], ["find_hospitals", "read"], ["find_doctor", "read"], ["request_visit", "irreversible"], ["book_slot", "irreversible"], ["request_callback", "irreversible"],
   ]);
 });
 
@@ -279,6 +287,7 @@ test("each patient's exact place gives its own answer, and all four clinics are 
 test("switching patients keeps each one's own booking, place and permission", async () => {
   const { page, enter, calls, run } = await allowed();
   run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
+  await soon();
   calls.windows[0].say("confirmed", { reference: "DEMO-B1035-K7P" });
   calls.windows[0].close();
   await enter("Kavya");
@@ -394,6 +403,7 @@ test("the visitor can tell the assistant where they are", async () => {
 test("with a booking, the clinic's place stays, and starting again takes the new one", async () => {
   const { page, calls, run } = await allowed();
   run("book_slot", { visitor_asked_for: "earliest", offer_id: "B-1035", version: page.version });
+  await soon();
   assert.match(page.chooseOnMap({ x: 1, y: 1 }).reason, /page is still open/);
   calls.windows[0].say("confirmed", { reference: "R" });
   calls.windows[0].close();

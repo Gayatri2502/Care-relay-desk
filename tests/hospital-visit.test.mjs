@@ -31,7 +31,7 @@ function newVisit(options = {}) {
     return response.ok ? { ok: true, ...(await response.json()) } : { ok: false, status: response.status, reason: await response.text() };
   };
   const visit = new HospitalVisit(() => {}, { call, india, ...options });
-  const page = { hospitals: visit, step: "area" };
+  const page = { hospitals: visit, step: "area", showHospitals() { this.step = "hospitals"; return visit.open(); } };
   const actions = Object.fromEntries(careActions(page).map((action) => [action.name, action]));
   return { visit, page, sent, jar, run: (name, args) => runAction(actions[name], args) };
 }
@@ -176,7 +176,10 @@ test("the assistant: type of doctor first, and hospitals only after sign-in", as
   assert.match(found.say_this, /^For this, people usually see: Bones and joints\. The closest that may fit is .+ km away\. Please call before you go\.$/);
   assert.match(found.not_known, /Never call one the best/);
   assert.match((await run("find_doctor", { department: "eyes", pin_code: "560001" })).near, /^560001/);
-  assert.equal(page.hospitals.step, "pin", "a question changes nothing on the page");
+  assert.deepEqual([page.step, page.hospitals.step, page.hospitals.place.pin], ["hospitals", "list", "560001"], "the visitor sees the same list");
+  page.hospitals.step = "ask";
+  await run("find_doctor", { department: "skin", pin_code: "415001" });
+  assert.deepEqual([page.hospitals.step, page.hospitals.place.pin], ["ask", "560001"], "a request that the visitor writes stays as it is");
 });
 
 test("the assistant never gets the patient's name, ID or health record", async () => {

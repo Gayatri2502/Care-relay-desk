@@ -17,6 +17,8 @@ import { showSteps } from "./steps.js";
  *   consentWords    (info) => { title, yes, no } for that card, in the site's own words
  *   onConsent       (info, allowed) => nothing: the visitor answered that card
  *   stopMessage     (text) => true when a message must not be sent to a model
+ *   hand            the assistant's own pointer, see agent-hand.js
+ *   onAnswer        (text) => nothing: the visitor is about to read this answer
  *   notLookedUp     () => the answer to show when a model made one up, see grounding.js
  */
 export class Assistant {
@@ -79,6 +81,7 @@ export class Assistant {
         console.info(`Answer held back: no result has "${fact}"`);
       },
     });
+    this.#showWork(engine);
     if (this.options.stopMessage) this.#watchMessages();
     const { actions } = engine;
     const execute = actions.execute.bind(actions);
@@ -102,6 +105,42 @@ export class Assistant {
       names.textContent = `Actions: ${[...actions.entries.values()].map(({ name, effect }) => `${name.replaceAll("_", " ")}${effect === "read" ? "" : " (asks you first)"}`).join(", ")}.`;
     };
     actions.onChange();
+  }
+
+  /** The pointer and the bar are there from the question to the answer. After Stop, nothing more runs. */
+  #showWork(engine) {
+    const { hand, onAnswer } = this.options;
+    let done = false; // Something was booked or sent for this question.
+    const { actions } = engine;
+    if (hand) {
+      const execute = actions.execute.bind(actions);
+      actions.execute = async (...call) => {
+        hand.check();
+        const receipts = await execute(...call);
+        done ||= call[0][0].entry.effect !== "read" && Boolean(receipts?.some(({ status, result }) => status === "unknown" || (status === "succeeded" && result?.ok)));
+        return receipts;
+      };
+      hand.onStop = () => this.say("You stopped the assistant. The page is yours.");
+    }
+    const runTurn = engine.runTurn.bind(engine);
+    engine.runTurn = async (...turn) => {
+      done = false;
+      hand?.start();
+      try {
+        const result = await runTurn(...turn);
+        // A model may still say that it goes on. What was already booked stays in the answer.
+        if (hand?.stopped && !done) {
+          result.text = "I stopped, and nothing was booked or sent. Ask me again whenever you like.";
+          delete result.presentation;
+          const last = engine.history.at(-1);
+          if (last?.role === "assistant") last.content = result.text;
+        }
+        onAnswer?.(result.text);
+        return result;
+      } finally {
+        hand?.finish();
+      }
+    };
   }
 
   /** Runs before the runtime's own listeners, so a stopped message never reaches a model. */
@@ -134,7 +173,8 @@ export class Assistant {
     const { refusal, ...details } = this.options.reviewDetails?.(item.action, item.arguments) ?? {};
     // A question would offer a button that cannot work. The agent gets the reason instead.
     if (refusal) throw new Error(refusal);
-    const yes = await ask(dialogs[item.action], details, item);
+    const question = ask(dialogs[item.action], details, item);
+    const yes = await (this.options.hand?.waiting(question) ?? question);
     this.step(`Visitor's answer: ${yes ? "yes" : "no"} to ${item.action} on ${new URL(item.origin).host}`);
     // Said by the page itself, so it is true whatever a model says next.
     const no = yes ? "" : dialogs[item.action].declined ?? "You said no, so nothing was done.";
@@ -195,7 +235,7 @@ export class Assistant {
       }
       card.scrollIntoView({ block: "nearest" });
     }
-    const decision = await answer;
+    const decision = await (this.options.hand?.waiting(answer) ?? answer);
     this.step(`Visitor's answer: ${decision} for ${info.peerOrigin}`);
     this.options.onConsent?.(info, decision === "allow" || decision === "always");
     focusChat();

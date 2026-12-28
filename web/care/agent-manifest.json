@@ -15,6 +15,7 @@
       "sample_queries": [
         "Who can see my child soonest?",
         "Ask the soonest one for a visit.",
+        "Move my visit to tomorrow morning.",
         "Which clinic can see me before the doctor's deadline?",
         "My knee has hurt for a week. Who can see me first?",
         "Which hospitals near me have an eye doctor?",
@@ -87,6 +88,9 @@
       "get_visit_state",
       "find_care",
       "book_care",
+      "find_times",
+      "move_care",
+      "show_emergency_help",
       "use_demo_patient",
       "set_place",
       "find_slots",

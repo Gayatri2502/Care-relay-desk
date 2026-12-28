@@ -51,7 +51,7 @@ test("2.1, 3.1: every action has an effect, an input schema and an output schema
   const { page } = await sitePage({ patient: null });
   const { stepsAction } = await import("../web/clinic/js/booking-steps.js");
   const actions = [...careActions(page), slotAction(async () => ({})), stepsAction()];
-  assert.equal(actions.length, 13);
+  assert.equal(actions.length, 16);
   assert.equal(runAction(stepsAction()).hold_seconds, 90);
   const registry = new ActionRegistry();
   for (const { raw, ...action } of actions) {
