@@ -93,7 +93,8 @@ export class Sheet {
 
   #draw(sheet, tone = "") {
     this.html = sheet.html;
-    this.dialog.innerHTML = `<div class="stack"><header class="sheet-top">${badge(tone)}<h2 id="sheet-title" tabindex="-1">${esc(sheet.title)}</h2>${CLOSE}</header>${sheet.html}</div>`;
+    // Not a header element: a page has only one of those, and this pop-up opens over it.
+    this.dialog.innerHTML = `<div class="stack"><div class="sheet-top">${badge(tone)}<h2 id="sheet-title" tabindex="-1">${esc(sheet.title)}</h2>${CLOSE}</div>${sheet.html}</div>`;
   }
 
   /** Changes the text, and leaves what was typed, the focus, the scrolling and the open parts as they were. */
