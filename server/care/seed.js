@@ -6,7 +6,7 @@ import { HOME } from "../../web/care/js/network/records.js";
 import { DEMO_PATIENTS } from "../demo-patients.js";
 import { demoAccounts } from "./accounts.js";
 
-export const VERSION = 5; // Goes up when the shape of the records changes. Older demos start new.
+export const VERSION = 6; // Goes up when the shape of the records changes. Older demos start new.
 const HOUR = 60 * MINUTE;
 const WEEKDAYS = [1, 2, 3, 4, 5, 6];
 
@@ -36,6 +36,8 @@ const PROVIDERS = [
 ];
 /** Lantern Hill answers each request itself. The others confirm a free time at once. */
 const ANSWERS_ITSELF = ["p03"];
+/** Their entrance has no steps. The others say nothing about it. */
+const STEP_FREE = ["p02", "p03", "p05", "p07", "p08", "p11", "p13"];
 
 /**
  * The ten demo patients of the whole site (../demo-patients.js), with the same names and places,
@@ -69,13 +71,13 @@ const HISTORY = [["p02", "general", 3, "completed"], ["p03", "general", 8, "comp
 /** A new state. Every visit in it is at a time when that doctor works, worked out from the time it is made. */
 export function newState(now, centre = HOME) {
   const providers = PROVIDERS.map(([id, kind, name, area, east, north, services, fee, opens, closes, slotMin, noticeMin, accepted, refused, delays, stage, doctors = []]) => ({
-    id, kind, name, area, east, north, services, fee, opens, closes, slotMin, noticeMin, accepted, refused, delays, stage, instant: !ANSWERS_ITSELF.includes(id),
+    id, kind, name, area, east, north, services, fee, opens, closes, slotMin, noticeMin, accepted, refused, delays, stage, instant: !ANSWERS_ITSELF.includes(id), stepFree: STEP_FREE.includes(id),
     available: true, closed: [], about: "", checks: ["verified", "live"].includes(stage) ? ["registration", "address", "services"] : [], since: now - 40 * DAY,
     doctors: doctors.map(([doctor, cares, days, from, to], i) => ({ id: `${id}-d${i + 1}`, name: doctor, services: cares, days, opens: from, closes: to, active: true, closed: [] })),
   }));
   const patients = patientsAt(now);
   const state = {
-    version: VERSION, id: randomUUID(), madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], log: [],
+    version: VERSION, id: randomUUID(), madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], callbacks: [], log: [],
     accounts: demoAccounts(providers, patients), sessions: [],
   };
   const { zone } = centre;

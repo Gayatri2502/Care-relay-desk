@@ -41,6 +41,7 @@ export class CareVisit {
     this.service = "general";
     this.kind = ""; // "", hospital, clinic or doctor
     this.words = "";
+    this.stepFree = false; // Only places whose profile says that the entrance is step-free.
     this.part = "upcoming"; // of My visits: upcoming | history
     this.radiusKm = RADIUS_KM;
     this.finding = false;
@@ -58,6 +59,7 @@ export class CareVisit {
         if (who) this.#leave(); // Signed out here, in another tab, or by itself after 30 minutes.
         who = this.patientId;
         this.#known = null;
+        this.#call = null;
       }
       const from = this.place;
       if (["demo", "home"].includes(from.source)) this.place = this.#ownPlace();
@@ -67,6 +69,7 @@ export class CareVisit {
       if (now !== facts) this.version += 1;
       facts = now;
       this.#news();
+      this.#callNews();
       this.remind();
       if (other) this.onPatient?.(this.patient);
       else if (from.lat !== this.place.lat || from.lon !== this.place.lon) this.onPlace?.();
@@ -78,7 +81,7 @@ export class CareVisit {
   #leave() {
     this.location.stop();
     this.places.write(null);
-    Object.assign(this, { place: this.#demoPlace(), step: "find", part: "upcoming", sheet: null, offered: null, reminded: new Set() });
+    Object.assign(this, { place: this.#demoPlace(), step: "find", part: "upcoming", sheet: null, stepFree: false, offered: null, reminded: new Set() });
     this.onPerson?.(); // The assistant forgets the chat.
   }
 
@@ -160,8 +163,8 @@ export class CareVisit {
   #memo = null; // The last search. The list, the map and the assistant share it.
   search(service = this.service, tried = []) {
     const { lat, lon } = this.place;
-    const key = [service, tried, lat, lon, this.radiusKm, this.patient?.prefer, Math.floor(this.now / MINUTE)].join();
-    if (this.#memo?.key !== key) this.#memo = { key, answer: this.network.search({ service, from: this.place, radiusKm: this.radiusKm, prefer: this.patient?.prefer ?? "", tried, driveTo: (provider) => this.driveTo(provider) }) };
+    const key = [service, tried, lat, lon, this.radiusKm, this.stepFree, this.patient?.prefer, Math.floor(this.now / MINUTE)].join();
+    if (this.#memo?.key !== key) this.#memo = { key, answer: this.network.search({ service, from: this.place, radiusKm: this.radiusKm, prefer: this.patient?.prefer ?? "", stepFree: this.stepFree, tried, driveTo: (provider) => this.driveTo(provider) }) };
     return this.#memo.answer;
   }
   whyFirst(matches) { return whyFirst(matches, (ms) => this.when(ms)); }
@@ -336,7 +339,20 @@ export class CareVisit {
   chooseKind(kind) { this.kind = kind; this.changed(false, "rows"); return OK; }
   searchFor(words) { this.words = words; this.changed(false, "rows"); return OK; }
 
-  /** The whole list again, for the assistant and after a filter found nobody. */
+  /** Part of the search itself, so the list, the map, the next best provider and the assistant all keep to it. */
+  toggleStepFree() {
+    this.stepFree = !this.stepFree;
+    this.version += 1;
+    this.changed(false, "rows");
+    return OK;
+  }
+  /** The button after a search that found nobody. */
+  showEveryone() {
+    if (this.stepFree) this.toggleStepFree();
+    return this.find();
+  }
+
+  /** The whole list again. Only the visitor switches "step-free" off, never the assistant. */
   find() {
     Object.assign(this, { kind: "", words: "", radiusKm: RADIUS_KM });
     if (this.farAway) return this.#open({ name: "far" });
@@ -464,6 +480,19 @@ export class CareVisit {
       const [tone, words] = NEWS[item.status]?.(this.network.providerName(item), this.when(item.slotStart)) ?? [];
       if (words) this.tell(words, tone);
     }
+  }
+
+  /* ---- A call back from headquarters. The Clinics tab asks for it. ---- */
+  #call = null;
+  /** The newest request of this patient: { status: "waiting" | "answered", ... }, or null. */
+  get callback() { return this.patientId ? this.network.state.callbacks.at(-1) ?? null : null; }
+  askCallback() { return this.network.do("askCallback"); }
+  #callNews() {
+    const key = this.callback && `${this.callback.id} ${this.callback.status}`;
+    if (key === this.#call) return;
+    if (this.#call && key === `${this.callback?.id} answered`) this.tell("The care coordinator answered your call-back request.");
+    this.#call = key;
+    this.onCallback?.();
   }
 
   #reminder(item) {

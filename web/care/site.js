@@ -54,7 +54,7 @@ const options = {
     },
     request_callback: {
       title: "Ask for a call back?",
-      sentence: "Your care coordinator gets this request. This is a demo, so nobody will call.",
+      sentence: "Headquarters gets this request, with your name and the phone number in your profile. This is a demo, so nobody will call.",
       confirm: "Yes, ask for a call",
       decline: "No, thanks",
       declined: "You said no, so nobody was asked to call you.",

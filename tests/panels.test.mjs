@@ -6,6 +6,7 @@ import { readdirSync } from "node:fs";
 import test from "node:test";
 import { DEMO_PASSWORD } from "../server/care/accounts.js";
 import { DEMO_PATIENTS } from "../server/demo-patients.js";
+import { figures } from "../web/care/js/network/figures.js";
 import { KEY } from "../web/care/js/network/panel-network.js";
 import { SITE, browser, inDatabase } from "./care-server.mjs";
 import { json, read } from "./helpers.mjs";
@@ -319,4 +320,25 @@ test("no panel's page links to another panel, and only the server holds password
   const rule = json("vercel.json").headers.at(-1);
   assert.match("/hq.html", new RegExp(`^${rule.source}$`));
   assert.match(rule.headers[0].value, /connect-src 'self';.*frame-ancestors 'none'/);
+});
+
+test("a call-back request goes to headquarters only, turns late after ten minutes, and is answered once", async () => {
+  const one = browser({ now: NOON });
+  const [patient, other, partner, hq] = [await enter(one, "patient"), await enter(browser({ now: NOON }), "patient", "kavya-demo"), await enter(one, "partner"), await enter(one, "hq")];
+  assert.equal((await one.network("patient").do("askCallback", {})).ok, true, "the session decides who asks");
+  assert.match((await patient.do("askCallback", { patientId: "u02" })).reason, /already requested/);
+  await Promise.all([patient.look(), other.look(), partner.look(), hq.look()]);
+  const [call] = hq.state.callbacks;
+  assert.deepEqual([hq.state.callbacks.length, call.patientId, call.status, call.callBy - call.askedAt], [1, "u01", "waiting", 10 * MINUTE]);
+  assert.deepEqual([patient.state.callbacks.length, other.state.callbacks.length, partner.state.callbacks.length], [1, 0, 0]);
+
+  const late = (now) => figures(hq.state, hq.providers, now, hq.zone).calls.map((item) => item.late);
+  assert.deepEqual([late(NOON + 9 * MINUTE), late(NOON + 11 * MINUTE)], [[false], [true]]);
+  for (const network of [patient, partner]) assert.equal((await network.do("answerCallback", { id: call.id })).ok, false, "only headquarters answers");
+  assert.equal((await hq.do("answerCallback", { id: call.id })).ok, true);
+  assert.match((await hq.do("answerCallback", { id: call.id })).reason, /answered already/);
+  assert.deepEqual(late(NOON + 11 * MINUTE), []);
+  await patient.look();
+  assert.equal(patient.state.callbacks[0].status, "answered");
+  assert.equal((await patient.do("askCallback")).ok, true, "and the patient can ask again");
 });

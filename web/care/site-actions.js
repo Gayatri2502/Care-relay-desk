@@ -61,7 +61,7 @@ export function visitState(page) {
     booking: bookingFacts(page),
     // What this visitor asked providers on the Book tab for. No name, place or type of care.
     visits: [...page.care.upcoming, ...page.care.history].slice(0, 5).map((item) => ({ provider: page.care.network.provider(item.providerId)?.name ?? "A provider", time: page.care.when(item.slotStart), status: VISIT[item.status] })),
-    callback_requested: Boolean(page.callback),
+    callback_requested: page.waitsForCall,
     coordinator: `${page.data.coordinator.name}, care coordinator`,
     clinics_link: page.link.home,
     emergency: EMERGENCY,
@@ -248,10 +248,11 @@ export async function findCare(page, { department }) {
   return {
     ok: true,
     type_of_doctor: departmentName(department),
+    ...(care.stepFree && { only_step_free: "The visitor asked the page for places with a step-free entrance only, so this list has no others." }),
     ...(child && { child: "The patient is a child. Call this again with department child, unless the visitor asks for someone else." }),
     say_this: first
       ? `${first.provider.name} can see you soonest: the visit is at ${care.when(first.slotStart)}, and you would be seen at about ${care.when(first.seenAt)}. The drive takes about ${minutesText(first.travelMin)}, so leave by ${care.when(care.leaveBy(first))}. ${care.whyFirst(matches)}`
-      : `Nobody within ${care.radiusKm} km has a time for this in the next 36 hours that you can reach.`,
+      : `Nobody ${care.stepFree ? "with a step-free entrance " : ""}within ${care.radiusKm} km has a time for this in the next 36 hours that you can reach.`,
     providers: matches.slice(0, 4).map((item) => ({
       provider_id: item.provider.id, name: item.provider.name, type: KINDS[item.provider.kind], visit_time: care.when(item.slotStart), seen_at_about: care.when(item.seenAt),
       about_drive_minutes: item.travelMin, usual_delay_minutes: item.delayMin, fee_inr: item.provider.fee, ...(item.penalty.minutes && { placed_lower_because: `It ${item.penalty.why}.` }),
@@ -331,7 +332,7 @@ export async function findDoctor(page, { department, pin_code: pin }) {
 
 /** Why a callback that an agent proposes should not go ahead, or null. The visitor's own words count. */
 export function checkCallback(page) {
-  if (page.callback) return "A callback is already requested.";
+  if (page.waitsForCall) return "A callback is already requested.";
   const words = page.lastMessage ?? "";
   return /(?:clinic|क्लिनिक)\s*[A-D]\b/iu.test(words) && !/call|phone|ring|coordinator|कॉल|फोन|फ़ोन/iu.test(words)
     ? "Nothing was asked. The visitor asked about a clinic and not for a callback. Answer that instead." : null;
@@ -502,13 +503,13 @@ export function careActions(page) {
     {
       name: "request_callback",
       effect: "irreversible",
-      description: "Ask the care coordinator for a callback, only when the visitor asks. Use it when no clinic can be reached, the clinics do not answer, or the visitor wants a person. This is a demo, so nobody will call: say so. Never ask for a phone number.",
+      description: "Ask the care coordinator for a callback, only when the visitor asks. Use it when no clinic can be reached, the clinics do not answer, or the visitor wants a person. Headquarters gets the request with the name and phone number in the visitor's profile. This is a demo, so nobody will call: say so. Never ask for a phone number.",
       inputSchema: NOTHING,
-      execute: () => {
+      execute: async () => {
         const refusal = checkCallback(page);
         if (refusal) return { ok: false, reason: refusal };
-        const asked = page.requestCallback();
-        return asked.ok ? { ok: true, requested_at: clockText(page.callback.at), note: "This is a demo, so nobody will call. Tell the visitor." } : asked;
+        const asked = await page.requestCallback();
+        return asked.ok ? { ok: true, requested_at: clockText(page.clock.now()), note: "Headquarters has the request. This is a demo, so nobody will call. Tell the visitor." } : { ok: false, reason: asked.reason };
       },
     },
   ].map((action) => withResult({ ...action, outputSchema: RESULTS[action.name] }));

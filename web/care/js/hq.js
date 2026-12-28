@@ -23,6 +23,7 @@ const percent = (part) => (part === null ? "None yet" : `${Math.round(part * 100
 const patientName = (panel, id) => panel.network.patient(id)?.name ?? "Removed";
 const stageTag = (item) => `${tag(TONE[item.stage], STAGES[item.stage])}${item.stage === "live" && !item.available ? ` ${tag("off", "Not taking patients")}` : ""}`;
 const requests = (panel) => panel.network.state.desk ?? [];
+const callText = (panel, { callBy, late }) => (late ? `It was due ${esc(panel.when(callBy))}.` : `Please call by ${esc(panel.when(callBy))}.`);
 
 const draw = (panel) => `
   <nav class="side glass thick" aria-label="Sections">${Object.entries(TABS).map(([id, label]) => `<button type="button" data-do="tab" data-value="${id}" ${panel.tab === id ? 'aria-current="page"' : ""}>${label}</button>`).join("")}${button("Account", "account", "", "leave")}</nav>
@@ -64,9 +65,10 @@ const SCREENS = {
       <div class="stack">${table(panel, { id: "today", title: "Today's appointments", rows: today, columns: visitColumns(panel, { today: true }), sort: ["at"], size: 8, open: ["openVisit", (item) => item.id], empty: "No appointments today." })}</div>
       <div class="stack">
         <section class="glass thick pane"><h2>Needs your attention</h2><ul class="todo">
+          ${now.calls.map((item) => `<li><div>${link(patientName(panel, item.patientId), "openCallback", item.id)}<p class="small">Asked for a call back. ${callText(panel, item)}</p></div>${item.late ? tag("late", "Late") : ""}${button(`Answer${sr(patientName(panel, item.patientId))}`, "openCallback", item.id, "button mini primary")}</li>`).join("")}
           ${waiting.map((item) => `<li><div>${link(item.patient_name, "openRequest", item.id)}<p class="small">Asked ${esc(item.hospital.name)} for a visit.</p></div>${button(`Answer${sr(item.patient_name)}`, "openRequest", item.id, "button mini primary")}</li>`).join("")}
           ${now.attention.map(({ provider, why }) => `<li><div>${link(provider.name, "openProvider", provider.id)}<p class="small">${esc(why)}</p></div>${tag(TONE[provider.stage], STAGES[provider.stage])}</li>`).join("")}
-          ${waiting.length + now.attention.length ? "" : '<li class="small">Nothing right now.</li>'}</ul></section>
+          ${now.calls.length + waiting.length + now.attention.length ? "" : '<li class="small">Nothing right now.</li>'}</ul></section>
         <section class="glass thick pane"><div class="pane-top"><h2>Latest activity</h2>${button("See all", "tab", "activity", "text-button inline")}</div>${logList(panel, network.state.log.slice(-6).toReversed())}</section>
       </div></div>`;
   },
@@ -180,7 +182,7 @@ const SCREENS = {
 
   activity: (panel) => `<h1 class="sr" tabindex="-1">Activity</h1>${table(panel, {
     id: "activity", title: "Activity", rows: panel.network.state.log.map((item, i) => ({ ...item, id: `log-${i}` })), sort: ["at", true], size: 20, words: (item) => `${item.who} ${item.text}`,
-    filters: [{ id: "kind", label: "About", options: [["visit", "Appointments"], ["provider", "Providers"], ["account", "Patient accounts"]], fits: (item, value) => item.kind === value }],
+    filters: [{ id: "kind", label: "About", options: [["visit", "Appointments"], ["provider", "Providers"], ["account", "Patient accounts"], ["callback", "Call-back requests"]], fits: (item, value) => item.kind === value }],
     columns: [
       { id: "at", label: "When", cell: (item) => `<span class="num">${esc(panel.when(item.at))}</span>`, value: (item) => item.at },
       { id: "who", label: "Who", cell: (item) => `<b>${esc(item.who)}</b>`, value: (item) => item.who },
@@ -237,7 +239,7 @@ const sheets = {
     const extra = penalty(item);
     const action = { verified: "askChecks", paused: "askPause" };
     return { title: item.name, wide: true, html: `<div>${stageTag(item)}</div>
-      <dl class="facts num two"><dt>Type</dt><dd>${KINDS[item.kind]}</dd><dt>Area</dt><dd>${esc(item.area || "Not given")}</dd><dt>Care</dt><dd>${esc(item.services.map(departmentName).join(", "))}</dd><dt>Open</dt><dd>${hoursText(item)}</dd><dt>Fee</dt><dd>₹${item.fee}</dd><dt>Place</dt><dd>${placeText(item)}</dd>
+      <dl class="facts num two"><dt>Type</dt><dd>${KINDS[item.kind]}</dd><dt>Area</dt><dd>${esc(item.area || "Not given")}</dd><dt>Care</dt><dd>${esc(item.services.map(departmentName).join(", "))}</dd><dt>Open</dt><dd>${hoursText(item)}</dd><dt>Fee</dt><dd>₹${item.fee}</dd><dt>Entrance</dt><dd>${item.stepFree ? "Step-free" : "Has steps, or not checked"}</dd><dt>Place</dt><dd>${placeText(item)}</dd>
         <dt>Doctors</dt><dd>${esc(item.doctors.map((one) => one.name).join(", ") || "Works alone")}</dd><dt>Appointments</dt><dd>${network.bookingsOf("providerId", id).length}</dd><dt>Accepts</dt><dd>${percent(acceptance(item))}</dd><dt>Usual delay</dt><dd>${usualDelay(item)} min</dd>${extra.minutes ? `<dt>Placed lower by</dt><dd>${extra.minutes} min: it ${esc(extra.why)}</dd>` : ""}</dl>
       <section class="card stack tight"><h3>Its account</h3><p class="small">Sign-in name: <b>${esc(item.account.user ?? "None yet")}</b>. ${item.account.temporary ? "It has not chosen its own password yet." : "You can't see its password or open its panel."}</p><div>${button("Give a new password", "askNewPassword", id, "button mini")}</div></section>
       <div class="actions">${NEXT[item.stage].map((stage, i) => button(doText(item, stage), action[stage] ?? "setStage", `${id} ${stage}`, i || stage === "paused" ? "button" : "button primary")).join("")}${button("Edit profile", "editProvider", id)}${button("Its appointments", "visitsOf", id)}${button("Remove", "askRemove", id)}</div>` };
@@ -279,6 +281,16 @@ const sheets = {
     if (!item) return gone;
     return { title: "Cancel this appointment?", tone: "danger", html: `<p class="num"><b>${esc(patientName(panel, item.patientId))}</b>, ${esc(panel.when(item.slotStart))} at ${esc(panel.network.providerName(item))}.</p><p>The patient and the provider see it at once, and the time is free again.</p>
       <form class="stack" data-form="cancelVisit" novalidate>${input({ name: "reason", label: "Reason for the patient and the provider", more: 'maxlength="120" required' })}<div class="actions"><button class="button danger" type="submit">Yes, cancel it</button>${button("No, keep it", "closeSheet")}</div></form>` };
+  },
+  callback(panel, { id }) {
+    const item = panel.network.state.callbacks.find((one) => one.id === id);
+    if (!item) return gone;
+    const patient = panel.network.patient(item.patientId);
+    const waits = item.status === "waiting";
+    return { title: `Call ${patient?.name ?? "the patient"} back`, html: `<div>${waits ? tag(...(item.callBy < panel.network.clock() ? ["late", "Late"] : ["wait", "Waiting for a call"])) : tag("good", "Answered")}</div>
+      <dl class="facts num"><dt>Phone</dt><dd>${esc(patient?.phone || "Not given")}</dd><dt>Language</dt><dd>${esc(patient?.language || "Not given")}</dd><dt>Asked</dt><dd>${esc(panel.when(item.askedAt))}</dd><dt>${waits ? "Call by" : "Answered"}</dt><dd>${esc(panel.when(waits ? item.callBy : item.answeredAt))}</dd></dl>
+      <p class="small">The patient asked for this on the Clinics tab, because they want a person's help. This is a demo, and its phone numbers don't work.</p>
+      <div class="actions">${waits ? button("Mark as answered", "answerCallback", id, "button primary") : ""}${patient ? button("Patient record", "openPatient", patient.id) : ""}</div>` };
   },
   request(panel, { id }) {
     const item = requests(panel).find((one) => one.id === id);
@@ -336,6 +348,8 @@ const actions = {
   openVisit: (panel, id) => panel.open("visit", { id }),
   askCancel: (panel, id) => panel.open("cancel", { id }),
   cancelVisit: (panel, values) => then(panel.network.do("cancelVisit", { ...values, id: panel.sheet.id }), () => { panel.close(); return { said: "Appointment cancelled. The time is free again." }; }),
+  openCallback: (panel, id) => panel.open("callback", { id }),
+  answerCallback: (panel, id) => then(panel.network.do("answerCallback", { id }), () => { panel.close(); return { said: "Marked as answered. The patient can see it now." }; }),
   openRequest: (panel, id) => panel.open("request", { id }),
   acceptRequest: (panel, { time }) => then(panel.network.do("answerRequest", { id: panel.sheet.id, answer: "booked", time }), () => { panel.close(); return { said: "Confirmed. The patient can see the time now." }; }),
   declineRequest: (panel, id) => then(panel.network.do("answerRequest", { id, answer: "declined" }), () => { panel.close(); return { said: "Declined. The patient can see it now." }; }),

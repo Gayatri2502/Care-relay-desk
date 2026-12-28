@@ -189,6 +189,7 @@ export function profileForm(provider, { place, account = false, action = "savePr
     <div class="pair">${input({ name: "fee", label: "Fee, ₹", value: item.fee, more: 'inputmode="numeric" maxlength="6" required' })}${select({ name: "slotMin", label: "One visit takes", value: item.slotMin, options: [15, 20, 30, 60].map((n) => [n, `${n} minutes`]) })}</div>
     <div class="pair">${input({ name: "noticeMin", label: "Notice before a visit, minutes", value: item.noticeMin, more: 'inputmode="numeric" maxlength="4" required' })}
     ${select({ name: "instant", label: "New bookings", value: item.instant, options: [[true, "Confirm at once"], [false, "We answer each one"]] })}</div>
+    ${select({ name: "stepFree", label: "Entrance", value: item.stepFree ?? false, options: [[false, "Has steps, or not checked"], [true, "Step-free"]] })}
     ${account ? newAccountFields : ""}
     <div class="actions"><button class="button primary" type="submit">Save</button></div></form>`;
 }

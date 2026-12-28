@@ -16,7 +16,7 @@ const OK = { ok: true };
 const SIGN_IN = "Please sign in first.";
 
 /** What belongs to one patient's visit on the Clinics tab. It is put aside when another patient signs in. */
-const VISIT = ["clinicStep", "place", "drives", "placeState", "demoCode", "slots", "slotsState", "slotsReadAt", "clinicAccess", "booking", "callback", "minutesLater"];
+const VISIT = ["clinicStep", "place", "drives", "placeState", "demoCode", "slots", "slotsState", "slotsReadAt", "clinicAccess", "booking", "minutesLater"];
 
 /**
  * The page object. The page's buttons and the assistant's site actions call the same
@@ -39,6 +39,7 @@ export class Page extends EventTarget {
     // One sign-in for every tab. The care network's session is the one that counts.
     this.care.inView = () => this.step === "care";
     this.care.onPlace = () => this.#followPlace();
+    this.care.onCallback = () => this.#tell({});
     this.care.onPatient = (patient) => this.#changePatient(patient);
     this.hospitals.ready = (again) => (this.care.network.fresh && !again) || this.care.network.look();
     this.hospitals.onEnd = (reason) => this.care.tell(reason, "bad");
@@ -59,7 +60,6 @@ export class Page extends EventTarget {
     this.clinicAccess = "unasked"; // unasked | allowed | declined: may we contact the clinics' site?
     this.booking = null; // { slotId, clinicId, slotStart, status, reference }
     this.notice = "";
-    this.callback = null;
     this.windowOpen = false; // The clinic's booking page is open.
     this.visitNumber = (this.visitNumber ?? 0) + 1; // A late answer to an earlier visit is not used.
     this.version += 1;
@@ -137,7 +137,6 @@ export class Page extends EventTarget {
     this.place = place;
     this.placeState = "loading"; // loading | ready | offline
     this.drives = new Map();
-    this.callback = null;
     this.version += 1;
     const read = await this.readRoads();
     if (number !== this.visitNumber || this.place !== place) return OK; // Another patient or place came first.
@@ -481,11 +480,18 @@ export class Page extends EventTarget {
     return this.link.open("index.html", { now: this.clock.now() }, { onMessage: () => {}, onClose: () => {} }) ? OK : refuse("The clinic's page is already open.");
   }
 
+  /** A request that headquarters has not answered yet, or the last one that it did, or null. */
+  get callback() { return this.care.callback; }
+  get waitsForCall() { return this.callback?.status === "waiting"; }
+
+  /** Headquarters gets the request. The page says so only after the server saved it. */
   requestCallback() {
     if (!this.patient) return refuse(SIGN_IN);
-    if (this.callback) return refuse("A callback is already requested.");
-    this.callback = { at: this.clock.now() };
-    return this.#changed();
+    if (this.waitsForCall) return refuse("A callback is already requested.");
+    return this.care.askCallback().then((answer) => {
+      if (!answer.ok) this.care.tell(answer.reason, "bad"); // Not every screen of this tab has a place for a problem.
+      return answer;
+    });
   }
 
   restart() {

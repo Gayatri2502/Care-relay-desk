@@ -12,7 +12,7 @@ export const RESULTS = {
     coordinator: TEXT, clinics_link: TEXT, emergency: TEXT, demo: TEXT,
   }, ["signed_in", "demo_time", "doctor_deadline", "has_booking"]),
   find_care: answer({
-    type_of_doctor: TEXT, child: TEXT, say_this: TEXT,
+    type_of_doctor: TEXT, only_step_free: TEXT, child: TEXT, say_this: TEXT,
     providers: list(object({
       provider_id: TEXT, name: TEXT, type: TEXT, visit_time: TEXT, seen_at_about: TEXT, about_drive_minutes: WHOLE, usual_delay_minutes: WHOLE, fee_inr: NUMBER, placed_lower_because: TEXT,
     }, ["provider_id", "name"])),

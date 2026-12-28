@@ -8,7 +8,7 @@ import pytest
 from axe_playwright_python.sync_playwright import Axe
 from playwright.sync_api import expect
 
-from conftest import CARE, CLINIC, PLAIN, ScriptedModel, Visitor, demo_in, sign_in
+from conftest import CARE, CLINIC, PLAIN, ScriptedModel, Visitor, demo_in, open_patient, sign_in
 
 BLUE, LANTERN = "blue-kite-clinic", "lantern-hill-hospital"
 POP = "dialog[open]"
@@ -412,6 +412,45 @@ def test_what_hq_changes_reaches_the_patient_and_the_provider(people):
     expect(patient.locator("[data-provider]", has_text="Blue Kite Clinic")).to_have_count(0, timeout=15_000)
     row(hq, "providers", "Blue Kite Clinic").get_by_role("button", name="Go live").click()
     expect(patient.locator("[data-provider]", has_text="Blue Kite Clinic")).to_have_count(1, timeout=15_000)
+
+
+def test_a_call_back_request_reaches_headquarters_and_the_patient_sees_the_answer(people):
+    patient, hq = people["patient"], people["hq"]
+    patient.click("#sign")
+    expect(patient.locator("#sign")).to_have_text("Sign in")
+    patient.goto(f"{CARE}/?tab=clinics")
+    open_patient(patient, "Ananya Das")  # Too far from every clinic, so she needs a person.
+    patient.click("text=Find my clinic")
+    title(patient, "No clinic can see you before 11:00")
+    patient.click("text=Ask for a call back")
+    expect(patient.locator("#view")).to_contain_text("Headquarters has your request")
+    line = hq.locator(".todo li", has_text="Asked for a call back")
+    expect(line).to_contain_text("Ananya Das", timeout=20_000)
+    line.get_by_role("button", name="Answer").click()
+    expect(hq.locator(POP)).to_contain_text("Call Ananya Das back")
+    assert Axe().run(hq).response["violations"] == []
+    hq.click(f"{POP} >> text=Mark as answered")
+    said(hq, "Marked as answered.")
+    expect(line).to_have_count(0)
+    said(patient, "answered your call-back request")
+    expect(patient.locator("#view")).to_contain_text("answered your last request")
+
+
+def test_step_free_only_shows_places_that_say_so(visitor):
+    page = visitor.open(f"{CARE}/").page
+    row_of = lambda name: page.locator("[data-provider]", has=page.get_by_role("heading", name=name))  # Another card's reason can name it too.
+    expect(row_of("Banyan Lane Clinic")).to_have_count(1)
+    page.get_by_label("Only places with a step-free entrance").check()
+    expect(page.locator("[data-provider]").first).not_to_contain_text("nearest to you")  # A nearer one may be hidden.
+    expect(row_of("Banyan Lane Clinic")).to_have_count(0)
+    expect(row_of("Blue Kite Clinic")).to_contain_text("Step-free entrance")
+    expect(page.get_by_label("Only places with a step-free entrance")).to_be_focused()
+    page.select_option("[name=service]", label="Dentist")
+    page.select_option("[name=kind]", label="Clinic")
+    page.click("text=Show everyone")
+    expect(page.get_by_label("Only places with a step-free entrance")).not_to_be_checked()
+    expect(row_of("Two Bridges Dental")).to_have_count(1)
+    assert [p for p in visitor.problems if "ERR_FAILED" not in p] == []
 
 
 def test_what_a_provider_changes_reaches_the_patients_list(people):

@@ -6,7 +6,7 @@ Two linked open agentic websites. The care site has three separate panels, each 
 | --- | --- | --- |
 | Patient | `index.html` | Find who can see you soonest, choose a doctor, a day and a time, book, move or cancel. My visits and history |
 | Provider | `partner.html` | What needs an answer, appointments, patients, doctors and their times, follow-ups |
-| Headquarters | `hq.html` | Providers and their accounts, patient records, every appointment, reports and activity |
+| Headquarters | `hq.html` | Providers and their accounts, patient records, every appointment, call-back requests, reports and activity |
 
 The panels don't link to each other. One press on a sign-in page opens a demo account:
 
@@ -74,7 +74,7 @@ Without `BOOKING_API_URL`, bookings are kept in the visitor's browser, and every
 | Care | `care_matcher` | Finds who can see the patient soonest. The only agent that can book that visit, or ask for it | `find_care`, `set_place`, `book_care` |
 | Care | `doctor_finder` | Suggests a type of doctor and lists hospitals from the map. The only agent that can ask a hospital for a visit | `find_doctor`, `request_visit` |
 | Care | `access_finder` | Works out which slots can be reached, by distance and time. The only agent that can contact the clinics | `find_slots`, `set_place`, `find_hospitals`, `use_demo_patient`, the clinics' network |
-| Care | `booking_desk` | The only agent that can book or ask for a callback | `find_slots`, `book_slot`, `request_callback` |
+| Care | `booking_desk` | The only agent that can book on the Clinics tab, or ask headquarters for a call back | `find_slots`, `book_slot`, `request_callback` |
 | Clinic | `slot_desk` | Says which slots are open and what they cost, to people and to other sites | `list_open_slots`, `booking_guide` |
 | Clinic | `booking_guide` | Explains the booking steps, the 90-second hold, looking up and paying. It cannot book | `get_booking_steps` |
 
@@ -110,6 +110,14 @@ The rules are in `web/care/js/network/matching.js`. They are fixed code, not AI:
 4. Put the soonest first. A provider that often says no or runs late moves down by up to 15 minutes, and
    the patient sees why. Nobody can pay for a better place.
 5. After a no, or no answer in 10 minutes, offer the next best one and ask the patient again.
+
+The patient can also ask for **only places with a step-free entrance**. Each provider says this on its own profile, and
+nobody checks it on site. A profile that says nothing is left out, and the page says why. The four clinics on the Clinics
+tab do not publish this yet, so the filter is on the Book tab only.
+
+**A call back.** When no clinic fits, a signed-in patient can ask a person to call. The request goes to headquarters with
+the patient's name and phone number, after a yes. It is under **Needs your attention**, marked late after 10 minutes, until
+somebody marks it as answered. The patient then sees that. This is a demo, so nobody really calls.
 
 HQ also has a simulation: nearest first against a group method (the Hungarian algorithm), on the same invented patients.
 
