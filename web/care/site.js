@@ -1,5 +1,5 @@
 // Starts the assistant on the care site. The page works without it.
-import { checkCallback, checkCare, checkDemo, checkMove, checkProposal, checkRequest } from "./site-actions.js";
+import { checkCallback, checkDemo, checkProposal, checkRequest } from "./site-actions.js";
 import { AgentHand } from "./shared/agent-hand.js";
 import { Assistant } from "./shared/assistant.js";
 import { PREVIEW } from "./shared/config.js";
@@ -8,6 +8,7 @@ import { kmText } from "./js/reachability.js";
 import { page } from "./js/session.js";
 import { dayText } from "./shared/time-zone.js";
 import { departmentName } from "./shared/departments.js";
+import { choices, plainAnswer, prepare, showChoice } from "./js/assistant-care.js";
 import { showEmergency, watchAnswer } from "./js/emergency.js";
 import { holdsLongNumber, privateDetail, soundsLikeEmergency } from "./js/safety.js";
 
@@ -88,26 +89,27 @@ const options = {
         : { Coordinator: page.data.coordinator.name, Asked: clockText(page.clock.now()) };
     }
     if (action === "book_care") {
-      const check = checkCare(page, args);
-      if (!check.ok) return { refusal: check.reason };
+      const plan = prepare(page, action, args);
+      if (!plan.ok) return { refusal: plan.reason, say: plan.say_this };
       const { care } = page;
+      const { provider } = plan;
       return {
-        With: check.item.provider.name, Where: check.item.provider.area, When: care.when(check.slotStart), Drive: `About ${check.item.travelMin} min, ${check.item.km.toFixed(1)} km`,
-        For: care.patient.name, "Type of doctor": departmentName(check.service), "Fee, paid there": `₹${check.item.provider.fee}`, Booking: check.item.provider.instant ? "Confirmed at once" : "Only when they accept",
+        With: provider.name, Where: provider.area, When: care.when(plan.slotStart), Drive: `About ${plan.travelMin} min, ${plan.km.toFixed(1)} km`,
+        For: care.patient.name, "Type of doctor": departmentName(plan.service), "Fee, paid there": `₹${provider.fee}`, Booking: provider.instant ? "Confirmed at once" : "Only when they accept",
       };
     }
     if (action === "move_care") {
-      const check = checkMove(page, args);
-      if (!check.ok) return { refusal: check.reason };
+      const plan = prepare(page, action, args);
+      if (!plan.ok) return { refusal: plan.reason, say: plan.say_this };
       const { care } = page;
-      return { With: care.network.providerName(check.visit), Now: care.when(check.visit.slotStart), "New time": care.when(check.slotStart), For: care.patient.name };
+      return { With: care.network.providerName(plan.visit), Now: care.when(plan.visit.slotStart), "New time": care.when(plan.slotStart), For: care.patient.name };
     }
     if (action === "request_visit") {
       const check = checkRequest(page, args);
-      if (!check.ok) return { refusal: check.reason };
+      if (!check.ok) return { refusal: check.reason, say: check.say_this };
       return {
         Hospital: check.hospital.name, Distance: `About ${check.hospital.km.toFixed(1)} km`, "Type of doctor": departmentName(args.department),
-        Day: dayText(args.day, page.hospitals.today), "Time of day": args.part, ...(args.note && { Note: args.note }),
+        Day: dayText(check.day, page.hospitals.today), "Time of day": check.part, ...(args.note && { Note: args.note }),
       };
     }
     const check = checkProposal(page, args);
@@ -119,6 +121,46 @@ const options = {
       Drive: `${minutesText(clinic.travelMin)}, ${kmText(clinic.roadM)} by road`,
       "Leave by": clockText(page.leaveBy(slotStart, clinic)),
     };
+  },
+
+  /** The pointer opens the free times and chooses one. Then the visitor is asked, and nothing is booked before their yes. */
+  async prepare(action) {
+    if (!["book_care", "move_care"].includes(action)) return null;
+    const shown = await showChoice(page, page.care.plan.plan);
+    return shown.ok ? null : { refusal: shown.reason, say: shown.say_this };
+  },
+  onNo(action) {
+    if (["book_care", "move_care"].includes(action)) page.care.closeSheet();
+  },
+
+  choices: () => choices(page.care),
+
+  calls: {
+    start(text, interaction) {
+      if (!interaction) return plainAnswer(page, text);
+      // A press on one of our own buttons. It goes through the same checks and the same question as any other call.
+      let pressed = null;
+      try { pressed = JSON.parse(interaction.value); } catch { /* Not one of ours. */ }
+      return ["website_book_care", "website_move_care", "website_find_times"].includes(pressed?.name) ? pressed : null;
+    },
+    first(name, args, offered) {
+      const signIn = { name: "website_use_demo_patient", args: {} };
+      if (["website_book_care", "website_find_slots"].includes(name) && !page.patient) return signIn;
+      if (name === "website_find_slots" && page.clinicAccess === "unasked" && offered.includes("clinic_slots")) {
+        return { name: "clinic_slots", args: { request: "Which urgent_exam slots are open, and what does each clinic charge?" } };
+      }
+      // A request goes only to a hospital from the list for this type of doctor, so the list comes first.
+      if (name === "website_request_visit" && page.patient && page.hospitals.offeredFor !== args.department) return { name: "website_find_doctor", args: { department: args.department } };
+      return null;
+    },
+    declined: (name) => (name === "website_use_demo_patient"
+      ? "Nobody is signed in, so I don't know where you start from. You can press \"Sign in\" at the top right of the page whenever you like."
+      : `${options.dialogs[name.replace("website_", "")]?.declined ?? ""} Is there something else I can help you with?`.trim()),
+    // To book at Clinic A to D, the answer of the first specialist is only the first half.
+    // The list of times or hospitals is the answer to a question, but only the first half of a booking.
+    unfinished: (name, offered, request) => (name === "website_find_slots" && offered.includes("website_book_slot"))
+      || (name === "website_find_doctor" && /\b(?:visit|book\w*|appointment|request|reserve|send|today|tomorrow|morning|afternoon|evening|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i.test(`${request} ${page.lastMessage ?? ""}`)),
+    goesOn: (agent, text) => agent === "access_finder" && /\b(?:book|reserve|take)\b/i.test(text),
   },
 
   notLookedUp: () => (page.patient

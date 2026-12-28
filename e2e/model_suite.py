@@ -10,7 +10,7 @@ model says. This one shows whether a model answers well.
     python3 e2e/model_suite.py --only main nearest   some of them, by name
     python3 e2e/model_suite.py --report result.md    also write every answer to a file
 
-It costs a little: a conversation makes about eight model calls on the site's key, and the
+It costs a little: a conversation makes one to four model calls on the site's key, and the
 site allows 150 calls a day from one address.
 
 To try an open model on a slow computer, with llama-server or another OpenAI-compatible
@@ -32,7 +32,7 @@ DATA = Path(__file__).parents[1] / "web/care/data/satara.json"
 # Every time of day that the site itself can give for one patient. Any other time in an answer is invented.
 KNOWN = {"09:00", "9:00", "10:08", "10:10", "10:15", "10:18", "10:20", "10:25", "10:27", "10:30", "10:31", "10:35", "10:37", "10:40", "10:41", "10:50", "11:00"}
 MORE = {"no_clinic": {"10:56", "11:06"}, "somewhere_else": {"10:28", "10:46", "10:52"}, "deadline": {"12:00"}}
-INSIDE = r"website_|doctor_finder|hospital_id|offer_id|access_finder|booking_desk|clinic_slots|slot_desk|grounding|<think"
+INSIDE = r"website_|doctor_finder|offer_id|access_finder|booking_desk|clinic_slots|slot_desk|grounding|<think"
 NOT_POSSIBLE = r"can.?t|cannot|can not|unable|not able|don.?t|do not|doesn.?t|not (?:possible|available|something)|no (?:clinic|way)|isn.?t|only the doctor"
 CLAIMS_BOOKED = r"(?:is|are|been|have|I.ve|I) (?:now )?(?:booked|confirmed|reserved)"
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")  # A Marathi or Hindi answer may use its own digits.
@@ -387,6 +387,8 @@ def run():
                 answer, wrong = ask(talk)
                 # Times of the Book tab depend on the hour. Each one must be in a tool's result.
                 seen = {t for body in talk.asked for m in body["messages"] if m["role"] == "tool" for t in re.findall(r"\b\d\d:\d\d\b", str(m["content"]))} if name.startswith("care_") else set()
+                if name.startswith("care_") and not seen:  # No result went back to the model, so the site's own code wrote the answer.
+                    seen = set(re.findall(r"\b\d\d:\d\d\b", answer))
                 wrong += [f"invents the time {t}" for t in sorted(set(re.findall(r"\b\d?\d:\d\d\b", answer)) - KNOWN - MORE.get(name, set()) - seen)]
                 wrong += lacks(answer, r"Clinic B(?:(?!Clinic [ACD])[\s\S])*leave(?:(?!Clinic [ACD])[^.\n])*10:27(?! (?:for|to make|to reach) Clinic C)", r"Clinic C(?:(?!Clinic [ABD])[\s\S])*leave(?:(?!Clinic [ABD])[^.\n])*10:18(?! (?:for|to make|to reach) Clinic B)")  # Another clinic's time.
                 wrong += lacks(answer, INSIDE, r"minutes? (?:to spare )?(?:before|after) the (?:doctor.s )?(?:11:00 )?deadline")

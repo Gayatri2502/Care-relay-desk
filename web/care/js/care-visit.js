@@ -371,6 +371,9 @@ export class CareVisit {
     return { provider, km: drive?.km ?? straight, travelMin: drive?.minutes ?? roadMinutes(straight) };
   }
 
+  /** For the assistant: the drive to a provider, { provider, km, travelMin }, or null when nobody can book there. */
+  reach(providerId) { return this.#reach(providerId); }
+
   /** Opens the times of one provider, with the soonest one chosen. */
   chooseProvider(id) { return this.#choose({ id, service: this.service }); }
   bookAgain(id) {

@@ -193,7 +193,7 @@ class ScriptedModel:
         self.steps = {name: list(steps) for name, steps in agents.items()}
         self.requests = []
 
-    AGENTS = {"You are the guide": "guide", "You find the soonest visit": "matcher", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic", "You explain how booking": "steps"}
+    AGENTS = {"You are the guide": "guide", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic", "You explain how booking": "steps"}
 
     def answer(self, route):
         request = route.request

@@ -35,7 +35,7 @@ const ask = (body, headers = {}, more = {}) => chat(new Request("https://care.te
 test("it adds the key and our model, and drops everything else", async () => {
   const answer = await ask({ model: "costly/model", messages, n: 9, plugins: ["web"], max_tokens: 99999 }, { authorization: "Bearer other" });
   assert.match(await answer.text(), /Hello/);
-  assert.deepEqual(seen.at(-1), { key: `Bearer ${KEY}`, body: { messages, model: "our/model", stream: true, max_tokens: 1500 } });
+  assert.deepEqual(seen.at(-1), { key: `Bearer ${KEY}`, body: { messages, model: "our/model", stream: true, max_tokens: 1000 } });
 });
 
 test("other websites, wrong input and long input never reach the provider", async () => {
@@ -91,6 +91,17 @@ test("when one free model is at its limit, the next one answers in the same requ
   assert.deepEqual(last(seen.length - calls), ["odd", "our/model"], "a model at its limit is left alone until its time is up");
   await ask({ messages }, {}, { ...more, now: Date.now() + 61_000 });
   assert.equal(last(3)[0], "full-60");
+});
+
+test("a limit per minute in the middle of a booking: the next model gets the same conversation, with the results so far", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const call = { id: "c1", type: "function", function: { name: "website_find_slots", arguments: "{}" } };
+  const talk = [{ role: "system", content: "x" }, { role: "user", content: "Book it" }, { role: "assistant", content: "", tool_calls: [call] }, { role: "tool", tool_call_id: "c1", content: "{\"status\":\"succeeded\"}" }];
+  const tools = [{ type: "function", function: { name: "website_book_slot", parameters: { type: "object" } } }];
+  const answer = await ask({ messages: talk, tools }, {}, { env: { ...env, MODEL_NAME: "full-7.66, our/model" } });
+  assert.equal(answer.status, 200);
+  assert.deepEqual(last(2), ["full-7.66", "our/model"]);
+  assert.deepEqual([seen.at(-1).body.messages, seen.at(-1).body.tools], [talk, tools]);
 });
 
 test("the spare key is used only when the first one cannot answer", async (t) => {

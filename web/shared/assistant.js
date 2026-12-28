@@ -1,5 +1,7 @@
+import { fewerCalls } from "./fewer-calls.js";
 import { keepToFacts } from "./grounding.js";
 import { esc } from "./html.js";
+import { helpOwnKey } from "./own-key.js";
 import { keepSpecRules } from "./spec-rules.js";
 import { showSteps } from "./steps.js";
 
@@ -18,6 +20,10 @@ import { showSteps } from "./steps.js";
  *   onConsent       (info, allowed) => nothing: the visitor answered that card
  *   stopMessage     (text) => true when a message must not be sent to a model
  *   hand            the assistant's own pointer, see agent-hand.js
+ *   prepare         (action, args) => nothing, or { refusal }: shows on the page what the visitor is about to be asked
+ *   onNo            (action) => nothing: the visitor said no
+ *   calls           { start, first, declined, goesOn, unfinished }: steps that need no AI model, see fewer-calls.js
+ *   choices         () => [{ title, subtitle, value }]: buttons under the answer. "value" comes back to calls.start
  *   onAnswer        (text) => nothing: the visitor is about to read this answer
  *   notLookedUp     () => the answer to show when a model made one up, see grounding.js
  */
@@ -41,6 +47,7 @@ export class Assistant {
         sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", base).href,
       });
       if (inspect) assistant.step = showSteps(engine, document.querySelector("#agent-app"));
+      await helpOwnKey(engine, { ready, tell: (text) => assistant.say(text), step: (text) => assistant.step(text) });
       assistant.attach(engine);
       status.textContent = ready ? "" : "The assistant is not switched on: this site's server has no AI key yet.";
       status.hidden = ready;
@@ -60,6 +67,7 @@ export class Assistant {
     this.options = options;
     this.step = () => {}; // Writes one line for developers.
     this.refused = ""; // What the visitor just said no to, in the page's words.
+    this.refusal = ""; // Why the site's own check said no, in words for the visitor.
   }
 
   attach(engine) {
@@ -67,6 +75,12 @@ export class Assistant {
     this.runtimeConsent = engine.onConsent;
     engine.onActionConfirm = (items) => this.review(items);
     engine.onConsent = (info) => this.consent(info);
+    fewerCalls(engine, {
+      ...this.options.calls,
+      finished: () => (this.options.hand?.stopped ? "I stopped." : ""),
+      refused: () => { const words = this.refusal; this.refusal = ""; return words; },
+      step: (text) => this.step(text),
+    });
     keepSpecRules(engine);
     keepToFacts(engine, {
       instead: () => this.options.notLookedUp?.() ?? "I could not find that on this website, so I won't guess. Please ask me again, or use the page itself.",
@@ -135,6 +149,10 @@ export class Assistant {
           const last = engine.history.at(-1);
           if (last?.role === "assistant") last.content = result.text;
         }
+        const options = this.options.choices?.() ?? [];
+        if (options.length && !result.presentation && !hand?.stopped) {
+          result.presentation = { version: 1, components: [{ kind: "choice", id: "next", title: "Choose one, or just write to me", choosePrefix: "My choice", options }] };
+        }
         onAnswer?.(result.text);
         return result;
       } finally {
@@ -170,9 +188,15 @@ export class Assistant {
     }
     if (!own(items[0])) return this.runtimeReview(items);
     const [item] = items;
-    const { refusal, ...details } = this.options.reviewDetails?.(item.action, item.arguments) ?? {};
+    const { refusal, say = "", ...details } = this.options.reviewDetails?.(item.action, item.arguments) ?? {};
     // A question would offer a button that cannot work. The agent gets the reason instead.
+    this.refusal = say;
     if (refusal) throw new Error(refusal);
+    const shown = await this.options.prepare?.(item.action, item.arguments);
+    if (shown?.refusal) {
+      this.refusal = shown.say ?? "";
+      throw new Error(shown.refusal);
+    }
     const question = ask(dialogs[item.action], details, item);
     const yes = await (this.options.hand?.waiting(question) ?? question);
     this.step(`Visitor's answer: ${yes ? "yes" : "no"} to ${item.action} on ${new URL(item.origin).host}`);
@@ -180,6 +204,7 @@ export class Assistant {
     const no = yes ? "" : dialogs[item.action].declined ?? "You said no, so nothing was done.";
     this.say(no);
     this.refused = item.effect === "irreversible" ? no : "";
+    if (!yes) this.options.onNo?.(item.action);
     focusChat();
     return yes;
   }

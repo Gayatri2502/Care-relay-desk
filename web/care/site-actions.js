@@ -6,38 +6,28 @@
 // and the demo code, so none of them reaches the AI provider.
 import { MINUTE, clockText, minutesText } from "../shared/time.js";
 import { session } from "./js/current.js";
-import { KINDS } from "./js/network/records.js";
 import { explain, nearestNote, rankOffers } from "./js/reachability.js";
 import { DEPARTMENTS, departmentName } from "../shared/departments.js";
-import { STILL, STOPPED, Stopped } from "../shared/agent-hand.js";
 import { withResult } from "../shared/results.js";
 import { RESULTS } from "./js/action-results.js";
 import { whyListed } from "./js/india.js";
-import { BOOK_DAYS, dayNumber, minuteOfDay } from "./js/network/matching.js";
+import { VISIT, bookCare, dayMeant, findCare, findTimes, moveCare } from "./js/assistant-care.js";
+import { drive, handOf, safe, show } from "./js/on-page.js";
 import { directoryRows } from "./js/views.js";
 
-/** The assistant's pointer. It shows each step on the page, and does nothing in the tests. */
-const handOf = (page) => page.hand ?? STILL;
-/** Steps that the visitor can stop. After a stop nothing more happens, and the agent hears why. */
-async function drive(page, steps) {
-  try {
-    return await handOf(page).run(() => steps(handOf(page)));
-  } catch (error) {
-    if (error instanceof Stopped) return { ok: false, reason: STOPPED };
-    throw error;
-  }
-}
-/** Only shows something. What the answer says never depends on it. */
-const show = async (page, steps) => { await drive(page, steps); };
-
-/** For a selector: ids are ours, and anything else is left out. */
-const safe = (id) => String(id).replace(/[^\w.-]/g, "");
+/** The same words in several actions. */
+const DEPARTMENT = { type: "string", enum: DEPARTMENTS.map((item) => item.id), description: DEPARTMENTS.map((item) => `${item.id}: ${item.treats}`).join("; ") };
+const MORE = { type: "boolean", description: "true only if the visitor also asked something else, or does not write in English." };
+const WHEN = {
+  day: { type: "string", maxLength: 22, description: "In their words: today, tomorrow, day after tomorrow, friday, or a date as YYYY-MM-DD. Only if they named a day." },
+  part: { type: "string", enum: ["morning", "afternoon", "evening"], description: "Only if they said so." },
+  time: { type: "string", maxLength: 8, description: "As 16:30, only if they named a time." },
+};
 
 const NOTHING = { type: "object", properties: {}, additionalProperties: false };
 const EMERGENCY = "Call 112 now. Do not wait for this service.";
 
 const SIGN_IN = "The visitor can press \"Sign in\" at the top right of the page. One press there opens a demo patient.";
-const NEEDS_SIGN_IN = { ok: false, reason: `Nothing was changed. The visitor is not signed in. ${SIGN_IN}` };
 /** Said as a step to take, because small models pass a plain reason on and stop. */
 const NEEDS_PATIENT = {
   ok: false,
@@ -60,11 +50,6 @@ const bookingFacts = (page) => {
     clinic: clinic.name, place: clinic.place, slot_time: clockText(slotStart), status, meaning,
     ...(reference && { reference, leave_home_by: clockText(page.leaveBy(slotStart, clinic)) }),
   };
-};
-
-const VISIT = {
-  requested: "waiting for the provider's answer, not booked yet", accepted: "booked and confirmed", declined: "the provider said no", expired: "the provider did not answer in time",
-  cancelled: "cancelled", arrived: "the patient is there", completed: "finished", missed: "missed",
 };
 
 export function visitState(page) {
@@ -110,14 +95,14 @@ export async function findSlots(page, { service_code: service, leave_in_minutes:
     return {
       ok: false,
       reason: "The visitor said no to contacting the clinics' site, so there are no live slots. Do not ask again unless they bring it up. The list below has drive times only, so it cannot say who can see the visitor in time.",
-      say_this: "You said no, so nobody was asked and there are no live times. These are the clinics near you, and the buttons on the page still work.",
+      say_this: `You said no, so nobody was asked and there are no live times. These are the clinics near you: ${new Intl.ListFormat("en").format(directoryRows(page).map(({ name, drive }) => `${name} (${drive})`))}. The buttons on the page still work.`,
       directory_updated: clockText(Date.parse(page.data.updated_at)),
       directory_without_slots: directoryRows(page),
     };
   }
   if (!page.slotsAreFresh) await page.loadSlots();
   if (page.slotsState !== "ready") {
-    return { ok: false, reason: "The clinics' site did not answer, so nobody can say who has a slot in time. Nothing was booked. The visitor can try again, or ask the care coordinator for a callback." };
+    return { ok: false, reason: "The clinics' site did not answer, so nobody can say who has a slot in time. Nothing was booked. The visitor can try again, or ask the care coordinator for a callback.", say_this: "The clinics' site did not answer, so I can't say who has a time for you. Nothing was booked. You can try again, or ask the care coordinator for a call back." };
   }
   const now = page.clock.now() + wait * MINUTE;
   const offers = page.slots
@@ -206,7 +191,7 @@ export async function findHospitals(page, { place = "" }) {
   const first = all.slice(0, 3).map(({ name, drive_min: minutes }) => (minutes ? `${name} (about ${minutesText(minutes)} by car)` : name));
   return {
     ok: true,
-    say_this: first.length ? `The closest hospitals by road are ${new Intl.ListFormat("en").format(first)}. We don't know their open times, so please call before you go.` : "We know no hospital within 20 km.",
+    say_this: first.length ? `The closest hospitals by road are ${new Intl.ListFormat("en").format(first)}. We don't know their open times, and none can be booked here, so please call before you go.` : "We know no hospital within 20 km.",
     from: named ? named.name : "where the patient is now",
     within_20_km: all.length,
     shortest_drives: all.slice(0, 8).map((hospital) => ({
@@ -262,248 +247,26 @@ export async function bookSlot(page, args) {
   };
 }
 
-/**
- * Who can see the visitor soonest, by the same rules as the Book tab (js/network/matching.js).
- * The model gets drive times only: never where the visitor is, and never a name.
- */
-export async function findCare(page, { department }) {
-  const { care } = page;
-  if (!care.network.centre.moved) await page.readRoads(); // Without the roads, the times are estimates from the distance.
-  if (!care.network.ready) return { ok: false, reason: "The list of providers did not load. The visitor can press \"Try again\" on the Book tab. Nothing was booked." };
-  if (care.farAway) return { ok: false, reason: "The demo's providers are far from the place on the page. The Book tab offers to move them to the visitor's area." };
-  const child = care.patient && care.patient.age < 16 && department !== "child";
-  const shown = await drive(page, async (hand) => {
-    await openTab(page, hand, "find");
-    if (care.service !== department) {
-      await hand.press("#f-service", `Type of care: ${departmentName(department)}`);
-      care.chooseService(department);
-    }
-    if (!care.sheet) care.find();
-    return { ok: true };
-  });
-  if (!shown.ok) return shown;
-  const { matches } = care.search(department);
-  // Only these times can be asked for, so the visitor confirms exactly what the answer said.
-  care.offered = new Map(matches.slice(0, 4).map((item) => [item.provider.id, { slotStart: item.slotStart, service: department }]));
-  care.offeredTimes = null;
-  const [first] = matches;
-  if (first) await show(page, (hand) => hand.point(rowOf(first.provider.id), "This one is soonest"));
-  return {
-    ok: true,
-    type_of_doctor: departmentName(department),
-    ...(care.stepFree && { only_step_free: "The visitor asked the page for places with a step-free entrance only, so this list has no others." }),
-    ...(child && { child: "The patient is a child. Call this again with department child, unless the visitor asks for someone else." }),
-    say_this: first
-      ? `${first.provider.name} can see you soonest: the visit is at ${care.when(first.slotStart)}, and you would be seen at about ${care.when(first.seenAt)}. The drive takes about ${minutesText(first.travelMin)}, so leave by ${care.when(care.leaveBy(first))}. ${care.whyFirst(matches)}`
-      : `Nobody ${care.stepFree ? "with a step-free entrance " : ""}within ${care.radiusKm} km has a time for this in the next 36 hours that you can reach.`,
-    providers: matches.slice(0, 4).map((item) => ({
-      provider_id: item.provider.id, name: item.provider.name, type: KINDS[item.provider.kind], visit_time: care.when(item.slotStart), seen_at_about: care.when(item.seenAt),
-      about_drive_minutes: item.travelMin, usual_delay_minutes: item.delayMin, fee_inr: item.provider.fee, ...(item.penalty.minutes && { placed_lower_because: `It ${item.penalty.why}.` }),
-    })),
-    patient_chosen: Boolean(care.patient),
-    advice: "This is not a diagnosis. If the patient is in danger or gets worse, call 112.",
-    demo: "These providers are invented. Say so only if the visitor asks or seems to rely on it for care.",
-    version: care.version,
-  };
-}
-
-/** Opens Book ("find") or My visits ("visits") as a press on its button does. */
-async function openTab(page, hand, step) {
-  if (page.step === "care" && page.care.step === step) return;
-  await hand.press(step === "find" ? "#tab-book" : "#tab-visits", step === "find" ? "Book" : "My visits");
-  if (step === "find") page.showCare(); else page.showVisits();
-}
-const rowOf = (id) => `[data-provider="${safe(id)}"]`;
-
-const PARTS = { morning: [0, 12 * 60], afternoon: [12 * 60, 17 * 60], evening: [17 * 60, 24 * 60] };
-const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-const isoDay = (number) => new Date(number * 86_400_000).toISOString().slice(0, 10);
-
-/** The day that the visitor means, as a number, null for any day, or undefined when it can't be read. */
-function dayMeant(text, today) {
-  const word = String(text).trim().toLowerCase();
-  if (!word) return null;
-  if (word === "today") return today;
-  if (word === "tomorrow") return today + 1;
-  if (WEEKDAYS.includes(word)) return today + ((WEEKDAYS.indexOf(word) - ((today + 4) % 7) + 7) % 7); // 1 January 1970 was a Thursday.
-  return /^\d{4}-\d{2}-\d{2}$/.test(word) && !Number.isNaN(Date.parse(word)) ? Date.parse(word) / 86_400_000 : undefined;
-}
-
-/** The open visit that the visitor wants to move: { visit } or { reason }. */
-function visitMeant(care, name) {
-  const wanted = name.trim().toLowerCase();
-  const open = care.upcoming;
-  const time = wanted.match(/\b\d{1,2}:\d{2}\b/)?.[0].padStart(5, "0") ?? "";
-  const provider = wanted.replace(/\b\d{1,2}:\d{2}\b|\b(?:today|tomorrow|at|on)\b|,/g, " ").replace(/\s+/g, " ").trim();
-  const found = wanted === "next" ? open.slice(0, 1) : open.filter((item) => {
-    const theirs = care.network.providerName(item).toLowerCase();
-    return (provider || time) && (theirs.includes(provider) || provider.includes(theirs)) && care.when(item.slotStart).includes(time);
-  });
-  if (found.length === 1) return { visit: found[0] };
-  const list = open.map((item) => `${care.network.providerName(item)}, ${care.when(item.slotStart)}`).join("; ");
-  return { reason: open.length ? `It is not clear which visit is meant. The open visits are: ${list}.` : "The visitor has no open visit." };
-}
-
-/** Free times to choose from: for a new visit, or for a visit that the patient already has. Changes nothing. */
-export async function findTimes(page, { provider_id: id = "", move_visit: name = "", day = "", part = "" }) {
-  const { care } = page;
-  if (!name && !care.offered?.has(id)) return { ok: false, reason: "That provider_id is not in the last list. Call website_find_care first and use an id from it. To change a visit that the visitor has, use move_visit instead." };
-  if (name && !care.patient) return NEEDS_SIGN_IN;
-  const { visit = null, reason } = name ? visitMeant(care, name) : {};
-  if (reason) return { ok: false, reason };
-  const today = dayNumber(care.now, care.zone);
-  const wanted = dayMeant(day, today);
-  if (wanted === undefined) return { ok: false, reason: "day must be today, tomorrow, a weekday such as friday, or a date as YYYY-MM-DD." };
-  const service = visit?.service ?? care.offered.get(id).service;
-  const all = care.timesFor({ id, service, move: visit?.id });
-  const [from, to] = PARTS[part] ?? [0, 24 * 60];
-  const fits = all.filter(({ at }) => (wanted === null || dayNumber(at, care.zone) === wanted) && minuteOfDay(at, care.zone) >= from && minuteOfDay(at, care.zone) < to && at !== visit?.slotStart);
-  const seen = new Map(); // Without a day, two times of each day say more than eight of the first one.
-  const some = fits.filter(({ at }) => { const key = dayNumber(at, care.zone); seen.set(key, (seen.get(key) ?? 0) + 1); return wanted !== null || seen.get(key) <= 2; }).slice(0, 8);
-  care.offeredTimes = { id, move: visit?.id ?? "", version: care.version, times: new Map(some.map(({ at }, i) => [`t${i + 1}`, at])) };
-  const provider = visit ? care.network.providerName(visit) : care.network.provider(id).name;
-  await show(page, async (hand) => {
-    await openTab(page, hand, visit ? "visits" : "find");
-    await hand.point(visit ? cardOf(visit.id) : rowOf(id), "Free times here");
-  });
-  return {
-    ok: true, provider, today: isoDay(today), ...(visit && { visit_now: care.when(visit.slotStart) }),
-    times: some.map(({ at }, i) => ({ time_id: `t${i + 1}`, time: care.when(at) })),
-    ...(!some.length && { none: `No free time fits. The next free ones are ${all.filter(({ at }) => at !== visit?.slotStart).slice(0, 3).map(({ at }) => care.when(at)).join("; ") || `not in the next ${BOOK_DAYS} days`}.` }),
-    version: care.version,
-  };
-}
-const cardOf = (id) => `[data-care-visit="${safe(id)}"]`;
-
-/** The time behind a time_id of the last website_find_times, or a reason. */
-function timeMeant(care, timeId, { id = "", move = false }) {
-  const last = care.offeredTimes;
-  if (!last?.times.has(timeId) || (move ? !last.move : last.move || last.id !== id)) return { reason: "That time_id is not in the last website_find_times result. Call it again and use an id from it." };
-  return { at: last.times.get(timeId) };
-}
-
-/** Presses Book or Change time, a day, a time and the last button, as the visitor would. */
-async function chooseAndConfirm(page, hand, { open, button, at, last }) {
-  const { care } = page;
-  await hand.press(...button);
-  const opened = open();
-  if (!opened.ok) return opened;
-  const day = dayNumber(at, care.zone);
-  if (care.sheet.day !== day) {
-    await hand.press(`[data-do="care.chooseDay"][data-value="${day}"]`, "This day");
-    care.chooseDay(day);
-  }
-  await hand.press(`[data-do="care.chooseSlot"][data-value="${at}"]`, "This time");
-  if (care.sheet?.name === "book") care.chooseSlot(at);
-  if (care.sheet?.at !== at) return { ok: false, reason: "Nothing was changed. Somebody else took that time just now. Look for the free times again." };
-  await hand.press('[data-do="care.confirmBooking"]', last);
-  hand.check();
-  return care.confirmBooking();
-}
-
-/** The same steps, and what is on the page after them: the visit's card, or the page without a pop-up. */
-async function confirmOnPage(page, tab, steps) {
-  const { care } = page;
-  const sent = await drive(page, async (hand) => {
-    await openTab(page, hand, tab);
-    return chooseAndConfirm(page, hand, steps);
-  });
-  if (!sent.ok) {
-    // After a stop the visitor may want to go on in this pop-up. After a refusal it only covers the chat.
-    if (sent.reason !== STOPPED) care.closeSheet();
-    return { sent };
-  }
-  const visit = care.network.booking(care.sheet.id);
-  await show(page, async (hand) => {
-    await hand.press('[data-do="care.closeSheet"].primary', "Done");
-    care.closeSheet();
-    await hand.point(cardOf(visit.id), "Here is your visit");
-  });
-  if (!handOf(page).stopped) care.closeSheet();
-  return { sent, visit };
-}
-
-/** Checks a new time for a visit before the visitor is asked. */
-export function checkMove(page, { time_id: timeId, version }) {
-  const { care } = page;
-  if (!care.patient) return NEEDS_SIGN_IN;
-  const { at, reason } = timeMeant(care, timeId, { move: true });
-  if (reason) return { ok: false, reason };
-  const visit = care.upcoming.find((item) => item.id === care.offeredTimes.move);
-  if (!visit || version !== care.version) return { ok: false, reason: "Nothing was changed. Something changed after that answer. Call website_find_times again." };
-  return { ok: true, visit, slotStart: at };
-}
-
-/** Moves the visit to the new time, after the visitor's yes. The old time stays until the server saved the new one. */
-export async function moveCare(page, args) {
-  const check = checkMove(page, args);
-  if (!check.ok) return check;
-  const { care } = page;
-  const before = care.when(check.visit.slotStart);
-  const { sent, visit } = await confirmOnPage(page, "visits", {
-    open: () => care.askMove(check.visit.id), button: [`${cardOf(check.visit.id)} [data-do="care.askMove"]`, "Change time"], at: check.slotStart, last: "Save the new time",
-  });
-  if (!sent.ok) return { ok: false, reason: sent.reason };
-  const waits = visit.status === "requested";
-  return {
-    ok: true, status: VISIT[visit.status], provider: care.network.providerName(visit), old_time: before, visit_time: care.when(visit.slotStart), leave_home_by: care.when(care.leaveBy(visit)),
-    meaning: waits ? "The new time was sent. It is NOT booked until this provider accepts." : "The visit is moved to the new time. The page shows it under My visits.",
-  };
-}
-
 /** Shows the page's own 112 panel. The visitor presses Call: this site never calls by itself. */
 export function showEmergencyHelp(page) {
   page.showEmergency?.();
   return { ok: true, say_this: EMERGENCY, meaning: "The page now shows the emergency number 112 with a Call button. Nobody was called: the visitor must press it or dial 112." };
 }
 
-/** Checks a proposed visit before the visitor is asked. */
-export function checkCare(page, { provider_id: id, version, time_id: timeId = "" }) {
-  const { care } = page;
-  const offer = care.offered?.get(id);
-  if (!offer) return { ok: false, reason: "Nothing was sent. That provider_id is not in the last list. Call website_find_care again and use an id from it." };
-  // The visitor's own words count more than what the agent says about them.
-  const said = (page.lastMessage ?? "").toLowerCase();
-  const named = [...care.offered.keys()].map((key) => care.network.provider(key)).filter((item) => item && said.includes(item.name.toLowerCase()));
-  if (named.length === 1 && named[0].id !== id) return { ok: false, reason: `Nothing was sent. The visitor asked for ${named[0].name}, and this is another provider.` };
-  if (!care.patient) return { ok: false, reason: "Nothing was sent. The visitor is not signed in. Ask them to press \"Sign in\" at the top right of the page, and then ask again. Never ask for a password here." };
-  if (version !== care.version) return { ok: false, reason: "Nothing was sent. Something changed after that answer. Call website_find_care again." };
-  const item = care.search(offer.service).matches.find((one) => one.provider.id === id);
-  if (!item) return { ok: false, reason: "Nothing was sent. This provider cannot see the visitor any more. Call website_find_care again." };
-  const { at, reason } = timeId ? timeMeant(care, timeId, { id }) : { at: offer.slotStart };
-  if (reason) return { ok: false, reason: `Nothing was sent. ${reason}` };
-  return { ok: true, item, service: offer.service, slotStart: at };
-}
-
-/** Books the visit, or asks the provider for it, after the visitor's yes. */
-export async function bookCare(page, args) {
-  const check = checkCare(page, args);
-  if (!check.ok) return check;
-  const { care } = page;
-  const { sent, visit } = await confirmOnPage(page, "find", {
-    open: () => care.chooseProvider(args.provider_id), button: [`${rowOf(args.provider_id)} [data-do="care.chooseProvider"]`, "Book"], at: check.slotStart, last: check.item.provider.instant ? "Confirm booking" : "Send the request",
-  });
-  if (!sent.ok) return { ok: false, reason: sent.reason };
-  const waits = visit.status === "requested";
-  return {
-    ok: true, status: VISIT[visit.status], provider: check.item.provider.name, visit_time: care.when(check.slotStart), leave_home_by: care.when(care.leaveBy(visit)),
-    ...(waits && { answer_by: care.when(visit.answerBy) }),
-    meaning: waits ? "The request was sent. It is NOT booked until this provider accepts. The page shows the answer under My visits." : "The visit is booked and confirmed. The page shows it under My visits.",
-  };
-}
-
 const NOT_SIGNED_IN = "The visitor has not signed in, so this site does not know their area. Tell them the type of doctor that usually sees this. Then ask them to press \"Sign in\" at the top right of the page to see hospitals near them. One press opens a demo patient.";
 
 /** Hospitals around the patient for one type of doctor. Facts from the map only. */
-export async function findDoctor(page, { department, pin_code: pin }) {
+export async function findDoctor(page, { department: asked, pin_code: pin }) {
   const visit = page.hospitals;
-  const type = DEPARTMENTS.find((item) => item.id === department);
   if (page.patient && !visit.patient) await visit.open(); // The same patient's record on the Hospitals tab.
-  if (!visit.patient) return { ok: false, type_of_doctor: type.name, reason: NOT_SIGNED_IN };
+  const department = asked === "general" && visit.patient?.age < 16 ? "child" : asked;
+  const type = DEPARTMENTS.find((item) => item.id === department);
+  if (!visit.patient) return { ok: false, type_of_doctor: type.name, reason: NOT_SIGNED_IN, say_this: `For this, people usually see: ${type.name}. To see hospitals near you, please press "Sign in" at the top right of the page. One press opens a demo patient.` };
   const from = pin || visit.place?.pin || visit.patient.pin;
   const answer = await visit.lookAround(from, department);
   if (!answer.ok) return answer;
   const { place, found: { hospitals, radius } } = answer;
+  visit.offeredFor = asked;
   visit.offered = new Map(hospitals.slice(0, 5).map((hospital) => [hospital.id, hospital]));
   const first = hospitals[0];
   // On the page too, unless the visitor is writing a request there.
@@ -527,10 +290,10 @@ export async function findDoctor(page, { department, pin_code: pin }) {
     ...(visit.patient.age < 16 && department !== "child" && { child: "The patient is a child. A children's doctor is usually the right first choice: call this again with department child, unless the visitor asks for someone else." }),
     near: `${place.pin}, ${place.office}, ${place.district}`,
     say_this: first
-      ? `For this, people usually see: ${type.name}. The closest that may fit is ${first.name}, about ${first.km.toFixed(1)} km away. Please call before you go.`
+      ? `For this, people usually see: ${type.name}. The closest that may fit ${hospitals.length > 1 ? "are" : "is"} ${new Intl.ListFormat("en").format(hospitals.slice(0, 3).map((item) => `${item.name} (${item.km.toFixed(1)} km${item.phone ? `, ${item.phone}` : ""})`))}. Please call before you go. If you want a visit there, tell me which hospital, which day and what time of day.`
       : `We know no hospital for this within ${radius} km of ${place.pin}.`,
     hospitals: hospitals.slice(0, 5).map((hospital) => ({
-      hospital_id: hospital.id, name: hospital.name, about_km_straight: Number(hospital.km.toFixed(1)),
+      name: hospital.name, about_km_straight: Number(hospital.km.toFixed(1)),
       ...(hospital.phone && { phone: hospital.phone }),
       why: whyListed(hospital, department) || "A general hospital near you.",
     })),
@@ -548,30 +311,46 @@ export function checkCallback(page) {
     ? "Nothing was asked. The visitor asked about a clinic and not for a callback. Answer that instead." : null;
 }
 
-/** Checks a visit request before the visitor is asked, so a made-up hospital never gets that far. */
-export function checkRequest(page, { hospital_id: id, department, day, part }) {
+/**
+ * Which hospital, day and part of the day a visit request means, before the visitor is asked. Only a
+ * hospital from the last list counts, so a made-up one never gets that far. The visitor's own words
+ * count more than what a model says about them.
+ */
+export function checkRequest(page, { hospital: name = "", department, day = "", part = "", note = "" }) {
   const visit = page.hospitals;
-  if (!visit.patient) return { ok: false, reason: NOT_SIGNED_IN };
-  const hospital = visit.offered?.get(id) ?? visit.found?.hospitals.find((item) => item.id === id);
-  if (!hospital) return { ok: false, reason: "Nothing was sent. That hospital_id is not in the last list. Call website_find_doctor again and use an id from it." };
-  const last = new Date(Date.parse(visit.today) + 14 * 86_400_000).toISOString().slice(0, 10);
-  if (!(day >= visit.today && day <= last)) return { ok: false, reason: `Nothing was sent. The day must be from ${visit.today} to ${last}.` };
-  return { ok: true, hospital, department, part };
+  const no = (words) => ({ ok: false, reason: words, say_this: words });
+  if (!visit.patient) return { ok: false, reason: NOT_SIGNED_IN, say_this: "Nothing was sent, because nobody is signed in. Please press \"Sign in\" at the top right of the page. One press opens a demo patient." };
+  const list = [...(visit.offered?.values() ?? [])];
+  if (!list.length) return no("Nothing was sent. I know no hospital for this near you.");
+  const said = (page.lastMessage ?? "").toLowerCase();
+  const wanted = name.trim().toLowerCase();
+  const isNearest = (words) => /\b(?:nearest|closest|first)\b/.test(words);
+  const hospital = list.find((item) => said.includes(item.name.toLowerCase()))
+    ?? (wanted.length > 3 && !isNearest(wanted) ? list.find((item) => item.name.toLowerCase().includes(wanted) || wanted.includes(item.name.toLowerCase()))
+      : isNearest(wanted) || isNearest(said) ? list[0] : null); // The list starts with the closest one that may have this type of doctor.
+  const names = new Intl.ListFormat("en", { type: "disjunction" }).format(list.slice(0, 3).map((item) => item.name));
+  if (!hospital) return no(wanted ? `Nothing was sent. "${name.trim()}" is not in the list of hospitals near you. Do you want ${names}?` : `Which hospital shall I ask: ${names}?`);
+  const today = Date.parse(visit.today) / 86_400_000;
+  const number = dayMeant(day, today);
+  if (number === null || !part) return no(`Which day${part ? "" : " and what time of day"} do you want at ${hospital.name}?`);
+  if (!(number >= today && number <= today + 14)) return no("Nothing was sent. The day must be in the next two weeks. Which day do you want?");
+  return { ok: true, hospital, department, day: new Date(number * 86_400_000).toISOString().slice(0, 10), part, note };
 }
 
 /** Sends the request after the visitor's yes. It is never a booking. */
 export async function requestVisit(page, args) {
   const check = checkRequest(page, args);
   if (!check.ok) return check;
-  const sent = await page.hospitals.sendRequest(args, check.hospital);
-  if (!sent.ok) return { ok: false, reason: sent.reason };
+  const { hospital, ok: _, ...wanted } = check;
+  const sent = await page.hospitals.sendRequest(wanted, hospital);
+  if (!sent.ok) return { ok: false, reason: sent.reason, say_this: sent.reason };
   page.step = "hospitals";
   page.hospitals.changed(true);
   await show(page, (hand) => hand.point("#view .rows li, #view .card", "Your request"));
   return {
     ok: true,
     say_this: `Your request is waiting for ${check.hospital.name}. It is not booked until the hospital accepts. This is a demo, so please call the hospital to see a doctor.`,
-    status: "waiting for the hospital", hospital: check.hospital.name, type_of_doctor: departmentName(args.department), day: args.day, part: args.part,
+    status: "waiting for the hospital", hospital: check.hospital.name, type_of_doctor: departmentName(check.department), day: check.day, part: check.part,
     meaning: "The request was sent. It is NOT booked until the hospital accepts. The page shows the answer under Your visits. This is a demo, so the hospital does not get it: tell the visitor to call the hospital to see a doctor.",
   };
 }
@@ -589,27 +368,30 @@ export function careActions(page) {
     {
       name: "find_care",
       effect: "read",
-      description: "For a visitor who says what is wrong, asks for a type of doctor or wants to be seen soon: ranks the providers on the Book tab by when they can see this visitor. The site works it out from drive times, free times and usual delays, so never work it out yourself. You choose the department from the visitor's words. It already knows where the visitor starts. Returns provider_id and the version for website_book_care. It shows the same answer on the page and books nothing.",
+      description: "Who can see the visitor soonest or nearest, for a problem or a type of doctor. Ranks the providers on the Book tab from the visitor's place, and shows the answer on the page. Books nothing.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
         required: ["department"],
-        properties: { department: { type: "string", enum: DEPARTMENTS.map((item) => item.id), description: DEPARTMENTS.map((item) => `${item.id}: ${item.treats}`).join("; ") } },
+        properties: {
+          department: DEPARTMENT,
+          by: { type: "string", enum: ["soonest", "nearest"], description: "nearest only if they ask for the nearest place." },
+          more_to_say: MORE,
+        },
       },
       execute: (args) => findCare(page, args),
     },
     {
       name: "book_care",
       effect: "irreversible",
-      description: "Book the visit_time of one provider in the last website_find_care result, only when the visitor asks for it. First call website_find_care in this turn. The browser asks the visitor first. The status in the result says if it is booked, or if it waits for the provider's answer.",
+      description: "Book a visit, as soon as the visitor asks for it. It finds the provider and the free time by itself, so call nothing before it. The page shows the visitor the visit and asks them to confirm.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["provider_id", "version"],
         properties: {
-          provider_id: { type: "string", minLength: 1, maxLength: 24, description: "provider_id from website_find_care." },
-          time_id: { type: "string", maxLength: 4, description: "Only for another time than the visit_time: time_id from website_find_times." },
-          version: { type: "integer", minimum: 0, description: "version from the last result." },
+          provider: { type: "string", maxLength: 60, description: "The provider's name, soonest or nearest. Leave it out for the one that you just suggested." },
+          department: { ...DEPARTMENT, description: "As for website_find_care. Needed when nothing was suggested before." },
+          ...WHEN,
         },
       },
       execute: (args) => bookCare(page, args),
@@ -617,15 +399,17 @@ export function careActions(page) {
     {
       name: "find_times",
       effect: "read",
-      description: "Free times on a certain day or time of day. For a new visit give provider_id from website_find_care. To change a visit that the visitor already has give move_visit. Returns time_id and version for website_book_care or website_move_care. Books nothing.",
+      description: "Free times of one provider for a new visit, or for changing a visit that the visitor has. Only for a question about times. Books nothing.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
         properties: {
-          provider_id: { type: "string", maxLength: 24, description: "For a new visit only." },
-          move_visit: { type: "string", maxLength: 60, description: "Only to change a visit: the provider's name and the visit's time now, as Blue Kite Clinic 14:30, or next for the next visit." },
-          day: { type: "string", maxLength: 12, description: "today, tomorrow, a weekday such as friday, or YYYY-MM-DD. Leave it out for any day." },
-          part: { type: "string", enum: ["morning", "afternoon", "evening"], description: "Leave it out for any time of day." },
+          provider: { type: "string", maxLength: 60, description: "For a new visit: as for website_book_care." },
+          department: { ...DEPARTMENT, description: "For a new visit: as for website_book_care." },
+          move_visit: { type: "string", maxLength: 60, description: "To change a visit: its provider and time now, as Blue Kite Clinic 14:30, or next." },
+          day: WHEN.day,
+          part: WHEN.part,
+          more_to_say: MORE,
         },
       },
       execute: (args) => findTimes(page, args),
@@ -633,14 +417,13 @@ export function careActions(page) {
     {
       name: "move_care",
       effect: "irreversible",
-      description: "Move a visit that the visitor already has to another time, only when the visitor asks for it. First call website_find_times with move_visit in this turn. The browser asks the visitor first.",
+      description: "Move a visit that the visitor has to another time, as soon as they ask for it. It finds the free time by itself. The page asks them to confirm.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["time_id", "version"],
         properties: {
-          time_id: { type: "string", minLength: 1, maxLength: 4, description: "time_id from website_find_times." },
-          version: { type: "integer", minimum: 0, description: "version from the same result." },
+          visit: { type: "string", maxLength: 60, description: "Its provider and time now, as Blue Kite Clinic 14:30. Leave it out when they have one visit." },
+          ...WHEN,
         },
       },
       execute: (args) => moveCare(page, args),
@@ -685,6 +468,7 @@ export function careActions(page) {
         required: ["service_code"],
         properties: {
           service_code: { type: "string", enum: ["urgent_exam"], description: "The service in the doctor's instruction." },
+          more_to_say: MORE,
           leave_in_minutes: { type: "integer", minimum: 0, maximum: 50, description: "Only for \"what if I leave later\": minutes from now. Leave it out otherwise." },
         },
       },
@@ -697,20 +481,21 @@ export function careActions(page) {
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        properties: { place: { type: "string", maxLength: 60, description: "The town or village that the visitor named. Leave it out for hospitals near the patient." } },
+        properties: { place: { type: "string", maxLength: 60, description: "The town or village that the visitor named. Leave it out for hospitals near the patient." }, more_to_say: MORE },
       },
       execute: (args) => findHospitals(page, args),
     },
     {
       name: "find_doctor",
       effect: "read",
-      description: "Only for a visitor who asks about hospitals: lists hospitals near the signed-in patient, from the map, that may have a type of doctor. You choose the department from the visitor's words. Uses the patient's PIN code by itself. Returns hospital_id for website_request_visit. Changes nothing.",
+      description: "Only for a visitor who asks about hospitals: lists hospitals near the signed-in patient, from the map, that may have a type of doctor. You choose the department from the visitor's words. Uses the patient's PIN code by itself. Changes nothing.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
         required: ["department"],
         properties: {
-          department: { type: "string", enum: DEPARTMENTS.map((item) => item.id), description: DEPARTMENTS.map((item) => `${item.id}: ${item.treats}`).join("; ") },
+          department: DEPARTMENT,
+          more_to_say: MORE,
           pin_code: { type: "string", maxLength: 16, description: "Only when the visitor names another PIN code. Leave it out otherwise." },
         },
       },
@@ -719,16 +504,16 @@ export function careActions(page) {
     {
       name: "request_visit",
       effect: "irreversible",
-      description: "Ask one hospital for a visit, only when the visitor asks for it and has named the hospital, the day and the time of day. First call website_find_doctor in this turn and use a hospital_id from it. The browser asks the visitor first. The result is a request that waits for the hospital, never a booking.",
+      description: "Ask one hospital for a visit, as soon as the visitor asks for it. It looks the hospital up by itself, so call nothing before it. The browser asks the visitor first. The result is a request that waits for the hospital, never a booking.",
       inputSchema: {
         type: "object",
         additionalProperties: false,
-        required: ["hospital_id", "department", "day", "part"],
+        required: ["department"],
         properties: {
-          hospital_id: { type: "string", maxLength: 16, description: "hospital_id from website_find_doctor." },
-          department: { type: "string", enum: DEPARTMENTS.map((item) => item.id), description: "The same department as in website_find_doctor." },
-          day: { type: "string", maxLength: 16, description: "The day as YYYY-MM-DD. Count from today in the website_find_doctor result." },
-          part: { type: "string", enum: ["morning", "afternoon", "evening"], description: "The time of day that the visitor chose." },
+          hospital: { type: "string", maxLength: 80, description: "Its name, or nearest. For \"the first one\": nearest." },
+          department: { ...DEPARTMENT, description: "As for website_find_doctor." },
+          day: WHEN.day,
+          part: WHEN.part,
           note: { type: "string", maxLength: 200, description: "Only if the visitor wants to tell the hospital something. Their own words, with no name or number." },
         },
       },
@@ -759,7 +544,7 @@ export function careActions(page) {
         const refusal = checkCallback(page);
         if (refusal) return { ok: false, reason: refusal };
         const asked = await page.requestCallback();
-        return asked.ok ? { ok: true, requested_at: clockText(page.clock.now()), note: "Headquarters has the request. This is a demo, so nobody will call. Tell the visitor." } : { ok: false, reason: asked.reason };
+        return asked.ok ? { ok: true, say_this: "Headquarters has your request for a call back. This is a demo, so nobody will call.", requested_at: clockText(page.clock.now()), note: "Headquarters has the request. This is a demo, so nobody will call. Tell the visitor." } : { ok: false, reason: asked.reason };
       },
     },
   ].map((action) => withResult({ ...action, outputSchema: RESULTS[action.name] }));
