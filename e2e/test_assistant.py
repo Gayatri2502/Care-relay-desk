@@ -263,3 +263,30 @@ def test_a_made_up_hospital_is_never_shown(visitor, name, instead):
     expect(visitor.replies().last).to_contain_text(instead)
     expect(visitor.page.locator("#ns-msgs")).not_to_contain_text("555-0101")
     expect(visitor.page.locator("#ns-msgs")).not_to_contain_text("General Clinic")
+
+
+@pytest.mark.parametrize("width, height", [(320, 568), (390, 844), (667, 375), (768, 1024), (1024, 600), (1440, 900)])
+@pytest.mark.parametrize("query", ["", "?inspect=1"], ids=["visitor", "developer"])
+def test_the_chat_fits_its_panel_on_every_screen(context, width, height, query):
+    """The text is small enough to read a whole answer, and nothing is cut off or wider than the panel."""
+    page = context.new_page()
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(f"{CARE}/{query}")
+    page.wait_for_selector("body.can-ask", timeout=20_000)
+    if not page.locator("#assistant").is_visible():
+        page.click("#assistant-open")
+    page.wait_for_selector("#ns-input")
+    page.evaluate("""() => { document.querySelector("#ns-msgs .ns-msg").textContent = "https://example.test/" + "long".repeat(60); }""")
+    page.locator("#ns-send").scroll_into_view_if_needed()
+    found = page.evaluate("""() => {
+        const panel = document.querySelector("#assistant").getBoundingClientRect(), send = document.querySelector("#ns-send").getBoundingClientRect();
+        const messages = document.querySelector("#ns-msgs");
+        return {
+            wide: [...document.querySelectorAll("#assistant *")].filter((e) => e.checkVisibility() && e.getBoundingClientRect().width)
+                .filter((e) => { const box = e.getBoundingClientRect(); return box.right > panel.right + 1 || box.left < panel.left - 1; }).map((e) => e.outerHTML.slice(0, 80)),
+            send: send.bottom <= panel.bottom + 1 && send.right <= panel.right,
+            sideways: messages.scrollWidth - messages.clientWidth, height: messages.clientHeight,
+            font: getComputedStyle(messages.querySelector(".ns-msg")).fontSize };
+    }""")
+    assert found["wide"] == [] and found["send"] and found["sideways"] <= 0, found
+    assert found["height"] >= 90 and found["font"] == "14px", found
