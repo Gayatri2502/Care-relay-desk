@@ -75,7 +75,7 @@ test("both sites pay for the model, and no published file names a key", () => {
     assert.equal(router.publisher_funded, true);
   }
   for (const name of readdirSync(new URL("../web/", import.meta.url), { recursive: true })) {
-    if (/\.(js|json|html|hocon)$/.test(name)) assert.ok(!read(`web/${name.replaceAll("\\", "/")}`).includes("MODEL_KEY"), name);
+    if (/\.(js|json|html|hocon)$/.test(name)) assert.ok(!read(`web/${name.replaceAll("\\", "/")}`).match(/MODEL_KEY|GROQ_KEY/), name);
   }
 });
 
@@ -117,6 +117,15 @@ test("when every model is at its limit, it waits once for a short time, and then
 test("without any setting, only open models on a free plan are asked", async () => {
   const { data } = await models(null, { MODEL_KEY: "x" }).json();
   assert.deepEqual(data.map(({ id }) => id), ["openai/gpt-oss-120b", "qwen/qwen3.8-27b", "openai/gpt-oss-20b"]);
+});
+
+test("the key may be saved as GROQ_KEY, and then only Groq gets it", async (t) => {
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (url, { headers }) => { sent.push([new URL(url).host, headers.Authorization]); return new Response(""); });
+  const from = { "x-real-ip": "198.51.100.5" };
+  await ask({ messages }, from, { env: { GROQ_KEY: "g", MODEL_URL: "https://other.test/v1" } });
+  await ask({ messages }, from, { env: { GROQ_KEY: "g", MODEL_KEY: "m", MODEL_URL: "https://other.test/v1" } });
+  assert.deepEqual(sent, [["api.groq.com", "Bearer g"], ["other.test", "Bearer m"]]);
 });
 
 test("on Groq the open models think less, and no other provider gets that setting", async (t) => {

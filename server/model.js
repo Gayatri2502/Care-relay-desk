@@ -3,6 +3,7 @@
 // this server: the page only ever calls this site's own /api address, and never sees a key.
 //
 //   MODEL_KEY    a Groq key (required, secret)
+//   GROQ_KEY     the same key under another name, used when MODEL_KEY is empty. Only Groq ever gets it.
 //   MODEL_URL    optional: another OpenAI-compatible address
 //   MODEL_NAME   optional: the models to use, with commas between them
 //   SPARE_KEY    optional: a second key, used only while the first one is at its limit.
@@ -25,6 +26,7 @@ const LIMITS = { visitor: 150, everyone: 3000 }; // Model calls in a day. One qu
 const KEEP = ["messages", "tools", "tool_choice", "temperature"];
 const BY_HAND = "You can still find and book a clinic with the buttons on this page.";
 
+const GROQ = "https://api.groq.com/openai/v1";
 const OPEN_MODELS = "openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b"; // All with open weights.
 const TIME = 55_000; // For one answer, with every model that was tried.
 const REST = 20_000; // For a model that is at its limit and does not say for how long.
@@ -32,8 +34,11 @@ const REST = 20_000; // For a model that is at its limit and does not say for ho
 /** Every model that may answer, in order. */
 function choices(env) {
   const list = (key, url, names) => (key ? names.split(",").map((name) => ({ key, url: url.replace(/\/$/, ""), model: name.trim() })).filter(({ model }) => model) : []);
+  const main = env.MODEL_KEY
+    ? list(env.MODEL_KEY, env.MODEL_URL || GROQ, env.MODEL_NAME || OPEN_MODELS)
+    : list(env.GROQ_KEY, GROQ, env.MODEL_NAME || OPEN_MODELS);
   return [
-    ...list(env.MODEL_KEY, env.MODEL_URL || "https://api.groq.com/openai/v1", env.MODEL_NAME || OPEN_MODELS),
+    ...main,
     ...list(env.SPARE_KEY, env.SPARE_URL || "https://api.otari.ai/api/v1", env.SPARE_NAME || "alibaba/qwen3.8-flash"),
   ];
 }

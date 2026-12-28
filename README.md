@@ -55,7 +55,7 @@ To switch the assistant on, give the server an AI key. Patients never need one:
 MODEL_KEY=... npm start
 ```
 
-Without `MODEL_KEY`, the assistant stays hidden and every step works with the buttons.
+Without `MODEL_KEY` or `GROQ_KEY`, the assistant stays hidden and every step works with the buttons.
 
 With the booking service and its database (needs Docker):
 
@@ -190,6 +190,7 @@ server, in `server/model.js`, and the page only calls its own `/api` address. Tr
 | Variable | What it holds |
 | --- | --- |
 | `MODEL_KEY` | A Groq key. Mark it as Sensitive. Never put it in the code |
+| `GROQ_KEY` | The same key under another name. It is used when `MODEL_KEY` is empty, and only Groq gets it |
 | `MODEL_URL` | Optional: another OpenAI-compatible address |
 | `MODEL_NAME` | Optional: the models, with commas between them. Default: `openai/gpt-oss-120b, qwen/qwen3.8-27b, openai/gpt-oss-20b` |
 | `SPARE_KEY` | Optional: a second key, used only while the first is at its limit |
