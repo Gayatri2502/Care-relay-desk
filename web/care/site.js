@@ -10,7 +10,16 @@ import { dayText } from "./shared/time-zone.js";
 import { departmentName } from "./shared/departments.js";
 import { choices, plainAnswer, prepare, showChoice } from "./js/assistant-care.js";
 import { showEmergency, watchAnswer } from "./js/emergency.js";
-import { holdsLongNumber, privateDetail, soundsLikeEmergency } from "./js/safety.js";
+import { holdsLongNumber, privateDetail, soundsLikeEmergency, soundsWorse } from "./js/safety.js";
+
+/** The visitor asks what the clinics charge, and not also which one they can reach. */
+const asksFees = () => /\b(?:fees?|charges?|costs?|prices?|pay|rupees)\b|₹/i.test(page.lastMessage ?? "");
+const asksOnlyFees = () => asksFees() && !/\b(?:see me|reach|soon\w*|earl\w*|near\w*|book|in time|before)\b/i.test(page.lastMessage);
+/** "Which clinic can I reach?", and the same before the deadline in Hindi and Marathi. */
+const ASKS_CLINIC = /\bwhich clinics? can (?:i|we) (?:still )?(?:reach|get to)\b|(?:पहले|आधी).{0,30}(?:कौन|कोण).{0,12}क्लिनिक|(?:कौन|कोण).{0,12}क्लिनिक.{0,30}(?:पहले|आधी)/iu;
+/** "Ask the care coordinator to call me back." Not a question about one, and not a call to a clinic. */
+const ASKS_CALL = /^(?!.*\b(?:clinic|hospital|doctor|112)\b)(?=.*\b(?:please|ask|want|need|can|could|request|arrange)\b).*\b(?:call|phone|ring) me\b(?! an? )|^(?:please )?(?:request|arrange|i (?:want|need|would like)) a call ?-?back\b/i;
+const ASK_CLINICS = { name: "clinic_slots", args: { request: "Which urgent_exam slots are open, and what does each clinic charge?" } };
 
 const isClinics = (info) => info.peerOrigin === page.link.host;
 
@@ -137,7 +146,13 @@ const options = {
 
   calls: {
     start(text, interaction) {
-      if (!interaction) return plainAnswer(page, text);
+      if (!interaction) {
+        if (soundsWorse(text)) return { name: "website_show_emergency_help", args: {} };
+        // These have one meaning only, so the guide need not think about who answers them.
+        if (page.patient && ASKS_CLINIC.test(text)) return { name: "access_finder", args: { request: text } };
+        if (ASKS_CALL.test(text)) return { name: "booking_desk", args: { request: text } };
+        return plainAnswer(page, text);
+      }
       // A press on one of our own buttons. It goes through the same checks and the same question as any other call.
       let pressed = null;
       try { pressed = JSON.parse(interaction.value); } catch { /* Not one of ours. */ }
@@ -146,20 +161,42 @@ const options = {
     first(name, args, offered) {
       const signIn = { name: "website_use_demo_patient", args: {} };
       if (["website_book_care", "website_find_slots"].includes(name) && !page.patient) return signIn;
-      if (name === "website_find_slots" && page.clinicAccess === "unasked" && offered.includes("clinic_slots")) {
-        return { name: "clinic_slots", args: { request: "Which urgent_exam slots are open, and what does each clinic charge?" } };
+      // "I am in Koregaon now": every drive starts there, before anybody works one out.
+      const here = page.patient && /\b(?:i am|i['’]?m|we are|we['’]?re)(?: \w+)? (?:in|at|near) (.{3,40})/i.exec(page.lastMessage ?? "")?.[1];
+      const town = here && page.placedFor !== page.lastMessage && ["access_finder", "website_find_slots", "website_find_care", "website_book_care"].includes(name) && page.roads?.find(here);
+      if (town) {
+        page.placedFor = page.lastMessage;
+        return { name: "website_set_place", args: { place: town.name } };
       }
+      if (name === "website_find_slots" && page.clinicAccess === "unasked" && offered.includes("clinic_slots")) {
+        return ASK_CLINICS;
+      }
+      // To book at Clinic A to D, the clinics are asked first. A call back needs no clinic.
+      if (name === "booking_desk" && !page.booking && page.clinicAccess === "unasked" && !/call|phone|coordinator/i.test(args.request ?? "")) return { name: "access_finder", args: { request: "Which clinic can the visitor reach before the doctor's deadline?" } };
       // A request goes only to a hospital from the list for this type of doctor, so the list comes first.
       if (name === "website_request_visit" && page.patient && page.hospitals.offeredFor !== args.department) return { name: "website_find_doctor", args: { department: args.department } };
       return null;
+    },
+    // Clinic A to D are booked by their own agent, and "that one" after its answer is one of them.
+    instead(name, { provider = "" }) {
+      if (name === "website_set_place" && page.placedFor === page.lastMessage) return { name: "website_find_slots", args: { service_code: page.data.instruction.service_code } }; // Done already: nobody is asked twice.
+      if (name === "website_find_slots" && asksOnlyFees()) return ASK_CLINICS; // Only their own site knows the fees.
+      // The doctor finder looks around the patient. Around another town, the other list is the right one.
+      const town = /\b(?:near|in|around|at|close to)\s+(?!me\b|my\b|us\b|the\b)([a-z]+)/i.exec(page.lastMessage ?? "")?.[1];
+      if (name === "doctor_finder" && town && page.roads?.find(town)) return { name: "access_finder", args: { request: `Which hospitals are near ${town}?` } };
+      if (name !== "website_book_care") return null;
+      const clinic = /^\s*(?:the )?clinic ([a-d])\b/i.exec(provider)?.[1].toUpperCase();
+      const meant = clinic ? `Clinic ${clinic}` : provider ? "" : page.clinicSuggested;
+      return meant ? { name: "booking_desk", args: { request: `Book ${meant}.` } } : null;
     },
     declined: (name) => (name === "website_use_demo_patient"
       ? "Nobody is signed in, so I don't know where you start from. You can press \"Sign in\" at the top right of the page whenever you like."
       : `${options.dialogs[name.replace("website_", "")]?.declined ?? ""} Is there something else I can help you with?`.trim()),
     // To book at Clinic A to D, the answer of the first specialist is only the first half.
     // The list of times or hospitals is the answer to a question, but only the first half of a booking.
-    unfinished: (name, offered, request) => (name === "website_find_slots" && offered.includes("website_book_slot"))
+    unfinished: (name, offered, request) => (name === "website_find_slots" && (offered.includes("website_book_slot") || asksFees()))
       || (name === "website_find_doctor" && /\b(?:visit|book\w*|appointment|request|reserve|send|today|tomorrow|morning|afternoon|evening|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i.test(`${request} ${page.lastMessage ?? ""}`)),
+    passOn: (name) => name === "clinic_slots" && asksOnlyFees(),
     goesOn: (agent, text) => agent === "access_finder" && /\b(?:book|reserve|take)\b/i.test(text),
   },
 

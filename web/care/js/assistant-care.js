@@ -159,6 +159,7 @@ export async function findCare(page, { department, by = wishOf(page) || "soonest
   if (!care.network.ready) return no("The list of providers did not load. Please press \"Try again\" on the Book tab. Nothing was booked.");
   if (care.farAway) return no("The demo's providers are far from the place on the page. The Book tab offers to move them to your area.");
   const service = rightFor(care, department);
+  page.clinicSuggested = ""; // "Book that one" is about this answer now.
   const shown = await drive(page, async (hand) => {
     await openList(page, hand, service);
     if (!care.sheet) care.find();
@@ -410,6 +411,8 @@ const FILL = "please|it|that|this|one|the|a|my|for|me|us|at|on|and|now|do|so|ahe
 const SOONEST = "soonest|earliest|first";
 const NEAREST = "nearest|closest";
 const only = (words, ...lists) => { const known = new Set(lists.join("|").split("|")); return words.every((word) => known.has(word)); };
+/** Only the visitor can cancel, with the button. A model once said that it had done it. */
+const CANCEL = /^(?:please |kindly |can you |could you |i (?:want|need|would like) to |i['’]d like to )*cancel (?:my|the|this|that|our) (?:\w+[ -]){0,3}(?:booking|appointment|visit|slot)\b/i;
 const NO = /^(?:no|nope|not now|no thanks?|no thank you|cancel that|never ?mind|नहीं|नको|नाही)$/;
 
 /**
@@ -418,6 +421,7 @@ const NO = /^(?:no|nope|not now|no thanks?|no thank you|cancel that|never ?mind|
  */
 export function plainAnswer(page, text) {
   const { care } = page;
+  if (CANCEL.test(text)) return { say: "I cannot cancel a visit from this chat, so nothing has changed. Open My visits and press Cancel beside the visit. If you want another time instead, tell me which day suits you." };
   const last = care.offered;
   if (!last || last.old) return null;
   last.old = true; // "Yes" two questions later is an answer to something else.

@@ -66,6 +66,12 @@ test("a result that is only the first half of a booking goes back to the model",
   assert.deepEqual([ran.length, asked.length], [2, 2]);
 });
 
+test("a similar function that a model chose is put right", async () => {
+  const { engine, ran } = setUp({ model: [call("book", { provider: "Clinic B" }), "Done."], tools: { book: good({}), desk: "Booked." }, instead: (name, { provider }) => (name === "book" && provider === "Clinic B" ? { name: "desk", args: { request: "Book Clinic B." } } : null) });
+  await engine.runTurn("book that one");
+  assert.deepEqual(ran, [["desk", { request: "Book Clinic B." }]]);
+});
+
 test("a step that must come first is taken, and then the step that was asked for", async () => {
   let signedIn = false;
   const { engine, asked, ran } = setUp({
@@ -93,7 +99,7 @@ test("a plain yes needs no model, and a first step that never helps cannot go ro
   assert.equal(yes.asked.length, 0);
   const round = setUp({ model: [call("book"), "I could not do that."], tools: { sign: good({}), book: good({}) }, first: (name) => (name === "book" ? { name: "sign", args: {} } : null) });
   await round.engine.runTurn("book it").catch(() => {});
-  assert.ok(round.ran.length <= 7, String(round.ran.length));
+  assert.deepEqual(round.ran.map(([name]) => name), ["sign", "book"]);
 });
 
 test("the site's own refusal is said as it is, and an unknown failure goes to the model", async () => {

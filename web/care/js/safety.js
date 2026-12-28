@@ -47,3 +47,9 @@ export function privateDetail(text, page) {
   const found = ` ${text.toLowerCase().replace(/[^\p{L}\p{N}\p{M}-]+/gu, " ")} `;
   return words.find(([word]) => word && found.includes(` ${word.toLowerCase()} `))?.[1] ?? null;
 }
+
+/**
+ * Somebody who gets worse hears about 112, and gets no offer for a visit later. The page
+ * opens its 112 panel and says so in the chat, with no AI model.
+ */
+export const soundsWorse = (text) => /\b(?:much|a lot|far|getting|got|gets|feel|feels|feeling|become|becoming) worse\b|\b(?:very|so|too|extremely) weak\b|\bunbearable\b/i.test(text ?? "");

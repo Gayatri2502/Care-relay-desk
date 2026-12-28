@@ -110,6 +110,8 @@ export async function findSlots(page, { service_code: service, leave_in_minutes:
     .filter((offer) => offer.clinic);
   const results = rankOffers({ now, deadline: page.deadline, offers });
   const best = results[0]?.ok ? results[0] : null;
+  page.care.offered = null; // "Book that one" is about this answer now.
+  page.clinicSuggested = best?.clinic.name ?? "";
   if (best && !wait && page.step === "compare") await show(page, (hand) => hand.point(`#offer-${best.clinic.id}`, "You can reach this one"));
   return {
     ok: true,

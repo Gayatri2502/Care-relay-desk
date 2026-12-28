@@ -85,6 +85,26 @@ def test_the_agent_books_only_after_two_confirmations(visitor, db):
     assert visitor.problems == []
 
 
+def test_book_that_one_after_the_clinics_answer_goes_to_the_clinics_desk(visitor, db):
+    """The model takes the similar function for the Book tab. The page's code puts that right."""
+    take = lambda r: ("website_book_slot", {"visitor_asked_for": "Clinic B", "offer_id": r[-1]["result"]["best_offer_id"], "version": r[-1]["result"]["version"]})
+    visitor.sign_in().use_model(finding(guide=[ASK_FINDER, ("website_book_care", {"provider": "Clinic B"}), last], desk=[SLOTS, take, last]))
+    visitor.say("Which clinic can see me?")
+    visitor.page.locator(".ns-consent").get_by_role("button", name="Yes, ask them").click()
+    expect(visitor.replies().last).to_contain_text("Clinic B can see you at 10:35")
+    visitor.say("Please book that one for me.")
+    expect(visitor.page.locator("dialog.review")).to_contain_text("Clinic B, North of Satara")
+
+
+def test_book_the_earliest_asks_the_clinics_first(visitor):
+    """The model goes straight to the booking desk. The page's code lets the clinics be compared first."""
+    take = lambda r: ("website_book_slot", {"visitor_asked_for": "earliest", "offer_id": r[-1]["result"]["best_offer_id"], "version": r[-1]["result"]["version"]})
+    visitor.sign_in().use_model(finding(guide=[ASK_DESK, last], desk=[SLOTS, take, last]))
+    visitor.say("Book the earliest clinic I can reach.")
+    visitor.page.locator(".ns-consent").get_by_role("button", name="Yes, ask them").click()
+    expect(visitor.page.locator("dialog.review")).to_contain_text("Clinic B, North of Satara")
+
+
 def test_no_in_the_dialog_books_nothing_and_opens_nothing(visitor, db):
     visitor.sign_in()
     book(visitor)
@@ -211,8 +231,10 @@ def test_before_sign_in_the_assistant_opens_a_demo_patient_and_answers(visitor):
     assert "Asha" not in json.dumps([m for r in model.requests for m in r["messages"]])
 
 
-def test_the_visitor_can_say_where_they_are(visitor):
-    visitor.sign_in().use_model(finding(finder=[("website_set_place", {"place": "Koregaon"}), SLOTS]))
+@pytest.mark.parametrize("by_model", [True, False])
+def test_the_visitor_can_say_where_they_are(visitor, by_model):
+    """The model may forget the place. The page's code does not."""
+    visitor.sign_in().use_model(finding(finder=[("website_set_place", {"place": "Koregaon"}), SLOTS] if by_model else [SLOTS]))
     visitor.say("I am in Koregaon now. Which clinic can I reach?")
     agree(visitor, "Yes, start there", "Koregaon")
     visitor.page.locator(".ns-consent").get_by_role("button", name="Yes, ask them").click()

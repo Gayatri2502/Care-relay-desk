@@ -22,7 +22,7 @@ import { showSteps } from "./steps.js";
  *   hand            the assistant's own pointer, see agent-hand.js
  *   prepare         (action, args) => nothing, or { refusal }: shows on the page what the visitor is about to be asked
  *   onNo            (action) => nothing: the visitor said no
- *   calls           { start, first, declined, goesOn, unfinished }: steps that need no AI model, see fewer-calls.js
+ *   calls           { start, first, instead, declined, goesOn, passOn, unfinished }: steps that need no AI model, see fewer-calls.js
  *   choices         () => [{ title, subtitle, value }]: buttons under the answer. "value" comes back to calls.start
  *   onAnswer        (text) => nothing: the visitor is about to read this answer
  *   notLookedUp     () => the answer to show when a model made one up, see grounding.js

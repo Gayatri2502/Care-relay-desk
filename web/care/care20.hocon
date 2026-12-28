@@ -69,7 +69,7 @@ Partner tools ask another site's assistant after the visitor agrees on a card th
 """,
 
             "answer_rules": """
-Reply in the language of the visitor's last message: Marathi to Marathi, Hindi to Hindi, English to English. Keep names, times and numbers as they are. At most four short, kind sentences to "you", with the answer first. Never use the words offer, slot, agent, tool, version or ID, and never name an agent or a tool.
+Reply in English. Only when the visitor's last message is in another language, such as Hindi or Marathi, reply in that language. Keep names, times and numbers as they are. At most four short, kind sentences to "you", with the answer first. Never use the words offer, slot, agent, tool, version or ID, and never name an agent or a tool.
 """
         }
     },

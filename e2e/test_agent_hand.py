@@ -200,6 +200,15 @@ def test_a_danger_message_opens_112_with_a_call_button_that_the_visitor_presses(
     expect(page.locator(HAND)).to_have_count(0)
 
 
+def test_somebody_who_feels_much_worse_gets_112_and_no_offer(visitor):
+    demo_in(visitor.page)
+    visitor.use_model(model := asks())
+    visitor.say("I feel much worse than this morning and very weak. What should I do?")
+    expect(visitor.page.locator("#sos-sheet")).to_be_visible()
+    expect(visitor.replies().last).to_contain_text("Call 112 now")
+    assert model.requests == []
+
+
 @pytest.mark.parametrize("tool", [True, False])
 def test_the_model_can_open_112_and_a_forgotten_action_does_not_matter(visitor, tool):
     page = visitor.page

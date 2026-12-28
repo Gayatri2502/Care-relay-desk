@@ -17,10 +17,12 @@
  * Options, all optional:
  *   start      (text, interaction) => { name, args } | { say } | null, for a new message
  *   first      (name, args, offered) => { name, args } | null: what must happen before this call
+ *   instead    (name, args) => { name, args } | null: the right function, when a model chose a similar one
  *   finished   () => words when the visitor stopped the assistant
  *   refused    () => the words for the visitor after the site's own check said no
  *   declined   (action) => the words after the visitor said no
  *   goesOn     (agent, text) => true when the front agent must read this specialist's answer
+ *   passOn     (name) => true when another specialist or site already gave a specialist its finished answer
  *   unfinished (name, offered, request) => true when the agent still has to act on this result, such as
  *              booking one of the times in it. "request" is what the agent was asked to do
  *   step       (text) => nothing: one line for developers
@@ -43,9 +45,11 @@ const MOST = 6; // Steps that the site may take by itself for one message. The r
 
 const parsed = (text) => { try { return JSON.parse(text); } catch { return null; } };
 
-export function fewerCalls(engine, { start = () => null, first = () => null, finished = () => "", refused = () => "", declined = () => "", goesOn = () => false, unfinished = () => false, step = () => {} } = {}) {
+export function fewerCalls(engine, { start = () => null, first = () => null, instead = () => null, finished = () => "", refused = () => "", declined = () => "", goesOn = () => false, passOn = () => false, unfinished = () => false, step = () => {} } = {}) {
   let asked = { text: "", interaction: null };
-  let later = null; // The call that waits for another step.
+  const later = new Map(); // For each agent, by its instructions: the call that waits for another step.
+  const agentOf = (messages) => messages[0].content;
+  const taken = new Set(); // Steps that already came first in this message.
   let own = 0; // Steps for this message that needed no model,
   let calls = 0; // and those that did.
 
@@ -53,10 +57,12 @@ export function fewerCalls(engine, { start = () => null, first = () => null, fin
   const take = ({ name, args }) => ({ content: "", toolCalls: [{ id: `site_${own}_${name}`.slice(0, 40), type: "function", function: { name, arguments: JSON.stringify(args) } }] });
 
   /** The call, or what must happen before it. */
-  const withFirst = (call, offered) => {
+  const withFirst = (call, offered, agent) => {
     const before = first(call.name, call.args, offered);
-    if (!before || !offered.includes(before.name)) return take(call);
-    later = { ...call, before: before.name };
+    // Once for each message: a step that did not help the first time will not help the second time.
+    if (!before || !offered.includes(before.name) || taken.has(before.name)) return take(call);
+    taken.add(before.name);
+    later.set(agent, { ...call, before: before.name });
     return take(before);
   };
 
@@ -68,7 +74,7 @@ export function fewerCalls(engine, { start = () => null, first = () => null, fin
       if (!isFront || messages.at(-2)?.role === "tool") return null; // Words that the visitor added while the agents work.
       const next = start(asked.text, asked.interaction);
       if (next?.say) return inEnglish(asked.text) ? say(next.say) : null;
-      return next && offered.includes(next.name) ? withFirst(next, offered) : null;
+      return next && offered.includes(next.name) ? withFirst(next, offered, agentOf(messages)) : null;
     }
     if (last.role !== "tool") return null;
     if (finished()) return say(finished());
@@ -76,14 +82,14 @@ export function fewerCalls(engine, { start = () => null, first = () => null, fin
     if (made.length !== 1) return null; // Several results at once are for the model to put together.
     const { name } = made[0].function;
     const result = parsed(last.content);
-    if (later?.before === name) {
-      const next = later;
-      later = null;
+    const next = later.get(agentOf(messages));
+    if (next?.before === name) {
+      later.delete(agentOf(messages));
       const failed = /^Error from tool/.test(last.content) || (result?.status !== undefined && !(result.status === "succeeded" && result.result?.ok));
-      if (!failed) return withFirst(next, offered);
+      if (!failed) return withFirst(next, offered, agentOf(messages));
     }
     if (!inEnglish(asked.text)) return null;
-    if (result?.cruse === 1) return isFront && result.text && !result.presentation && !INSIDE.test(result.text) && !goesOn(name, asked.text) ? say(result.text) : null;
+    if (result?.cruse === 1) return (isFront || passOn(name)) && result.text && !result.presentation && !INSIDE.test(result.text) && !goesOn(name, asked.text) ? say(result.text) : null;
     if (result?.status === "succeeded") {
       const args = parsed(made[0].function.arguments) ?? {};
       const { say_this: words, also_possible: more } = result.result ?? {};
@@ -112,8 +118,11 @@ export function fewerCalls(engine, { start = () => null, first = () => null, fin
       if (answer.toolCalls.length !== 1) return answer;
       const [{ id, function: { name, arguments: given } }] = answer.toolCalls;
       const args = parsed(given || "{}");
-      const next = args && !later && withFirst({ name, args }, offered);
-      if (!later || !next) return answer;
+      const agent = agentOf(messages);
+      if (!args) return answer;
+      const other = instead(name, args);
+      const next = withFirst(other && offered.includes(other.name) ? other : { name, args }, offered, agent);
+      if (!later.has(agent) && !other) return answer;
       return { ...answer, toolCalls: [{ ...next.toolCalls[0], id }] };
     };
   };
@@ -128,7 +137,8 @@ export function fewerCalls(engine, { start = () => null, first = () => null, fin
   const runTurn = engine.runTurn.bind(engine);
   engine.runTurn = async (text, options = {}) => {
     asked = { text, interaction: options.interaction ?? null };
-    later = null;
+    later.clear();
+    taken.clear();
     own = 0;
     calls = 0;
     // Old messages are sent again with every call. Five questions and answers are enough to follow a chat.
