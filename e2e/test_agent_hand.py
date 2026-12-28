@@ -125,7 +125,7 @@ def test_the_model_can_open_112_and_a_forgotten_action_does_not_matter(visitor, 
     demo_in(page)
     steps = [("website_show_emergency_help", {})] if tool else []
     visitor.use_model(ScriptedModel(guide=[*steps, "Call 112 now. Do not wait for this service."]))
-    visitor.say("My husband's face hangs on one side and his words are not clear")
+    visitor.say("My husband turned grey and cold and does not answer me")
     expect(page.locator("#sos-sheet")).to_be_visible()
     expect(page.locator("#sos-stopped")).to_be_hidden()
     expect(page.locator(".agent-label")).to_have_text("Press here to call")

@@ -231,8 +231,8 @@ test("a request to another site may not name the patient, her area, her doctor o
 });
 
 test("messages that sound like an emergency are stopped, and ordinary ones are not", () => {
-  for (const text of ["I have chest pain", "she can't breathe", "He is UNCONSCIOUS", "सीने में दर्द है", "छातीत दुखत आहे"]) assert.ok(soundsLikeEmergency(text), text);
-  for (const text of ["Which clinic can see me in time?", "Book the earliest slot", "What if I leave 10 minutes later?"]) assert.ok(!soundsLikeEmergency(text), text);
+  for (const text of ["I have chest pain", "she can't breathe", "He is UNCONSCIOUS", "One side of his face is hanging down", "her mouth is drooping", "his words make no sense", "slurred speech", "he can't move his left arm", "सीने में दर्द है", "छातीत दुखत आहे"]) assert.ok(soundsLikeEmergency(text), text);
+  for (const text of ["Which clinic can see me in time?", "Book the earliest slot", "I have a rash on my face", "My knee hurts when I move my leg", "Which doctor looks at a mouth ulcer?", "What if I leave 10 minutes later?"]) assert.ok(!soundsLikeEmergency(text), text);
 });
 
 test("before the clinics are asked, nobody says that a clinic is full, and no callback takes the place of a booking", async () => {
