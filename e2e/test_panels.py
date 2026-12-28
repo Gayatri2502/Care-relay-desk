@@ -627,9 +627,7 @@ def test_the_booking_stays_after_the_page_is_loaded_again(visitor, site):
 @pytest.mark.parametrize("yes", [True, False])
 def test_the_assistant_books_only_after_a_yes_and_sends_no_name(visitor, yes):
     page = visitor.page
-    choose = lambda r: ("website_book_care", {"provider_id": r[-1]["result"]["providers"][0]["provider_id"], "version": r[-1]["result"]["version"]})
-    model = ScriptedModel(guide=[("care_matcher", {"request": "Book the soonest one."}), lambda r: str(r[-1])],
-                          matcher=[("website_find_care", {"department": "skin"}), choose, lambda r: json.dumps(r[-1])])
+    model = ScriptedModel(guide=[("website_book_care", {"provider": "soonest", "department": "skin"})])
     demo_in(page)
     visitor.use_model(model)
     visitor.say("Book the soonest skin doctor")
@@ -638,7 +636,7 @@ def test_the_assistant_books_only_after_a_yes_and_sends_no_name(visitor, yes):
     assert not [r for r in visitor.to(f"{CARE}/api/care") if '"do":"request"' in (r.post_data or "")], "nothing is sent before the yes"
     dialog.get_by_role("button", name="Yes, book it" if yes else "Not now").click()
     if yes:
-        expect(visitor.replies().last).to_contain_text("booked and confirmed")
+        expect(visitor.replies().last).to_contain_text("under My visits")
         title(page, "My visits")
     else:
         expect(visitor.replies().last).to_contain_text("You chose Not now, so nothing was booked.")

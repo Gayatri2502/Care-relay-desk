@@ -173,7 +173,7 @@ test("the assistant: type of doctor first, and hospitals only after sign-in", as
   const found = await run("find_doctor", { department: "bones" });
   assert.equal(found.hospitals.length, 5);
   assert.match(found.near, /^415001/);
-  assert.match(found.say_this, /^For this, people usually see: Bones and joints\. The closest that may fit is .+ km away\. Please call before you go\.$/);
+  assert.match(found.say_this, /^For this, people usually see: Bones and joints\. The closest that may fit are .+ km.*\)\. Please call before you go\. If you want a visit there, tell me which hospital, which day and what time of day\.$/);
   assert.match(found.not_known, /Never call one the best/);
   assert.match((await run("find_doctor", { department: "eyes", pin_code: "560001" })).near, /^560001/);
   assert.deepEqual([page.step, page.hospitals.step, page.hospitals.place.pin], ["hospitals", "list", "560001"], "the visitor sees the same list");
@@ -194,18 +194,28 @@ test("the assistant never gets the patient's name, ID or health record", async (
 
 test("the assistant is told when the patient is a child", async () => {
   const { run } = await signedIn(DEMO_PATIENTS.at(-1));
-  assert.match((await run("find_doctor", { department: "general" })).child, /children's doctor/);
+  assert.equal((await run("find_doctor", { department: "general" })).type_of_doctor, (await run("find_doctor", { department: "child" })).type_of_doctor, "general becomes the children's doctor");
+  assert.match((await run("find_doctor", { department: "skin" })).child, /children's doctor/);
   assert.equal((await run("find_doctor", { department: "child" })).child, undefined);
 });
 
 test("the assistant can send a request only to a hospital from its last list, on a possible day", async () => {
   const { run, page, visit } = await signedIn();
-  const args = { hospital_id: "n12345", department: "bones", day: visit.today, part: "morning" };
-  assert.match(checkRequest(page, args).reason, /not in the last list/);
+  const args = { hospital: "Dream Hospital", department: "bones", day: "today", part: "morning" };
+  assert.match(checkRequest(page, args).reason, /know no hospital/);
   const { hospitals } = await run("find_doctor", { department: "bones" });
-  const good = { ...args, hospital_id: hospitals[0].hospital_id };
-  assert.match(checkRequest(page, { ...good, day: "2020-01-01" }).reason, /The day must be from/);
-  assert.match(checkRequest(page, { ...good, day: "tomorrow" }).reason, /The day must be from/);
+  assert.match(checkRequest(page, args).say_this, /"Dream Hospital" is not in the list of hospitals near you\. Do you want /);
+  const good = { ...args, hospital: hospitals[0].name };
+  assert.match(checkRequest(page, { ...good, day: "2020-01-01" }).reason, /The day must be in the next two weeks/);
+  assert.match(checkRequest(page, { department: "bones", hospital: "nearest" }).say_this, /^Which day and what time of day do you want at /);
+  assert.match(checkRequest(page, { department: "bones", day: "today", part: "morning" }).say_this, /^Which hospital shall I ask/);
+  const tomorrow = new Date(Date.parse(visit.today) + 86_400_000).toISOString().slice(0, 10);
+  assert.equal(checkRequest(page, { ...good, day: "tomorrow" }).day, tomorrow);
+  page.lastMessage = `Ask ${hospitals[1].name} please`;
+  assert.equal(checkRequest(page, good).hospital.name, hospitals[1].name, "the visitor's own words count");
+  page.lastMessage = "The closest one, tomorrow morning";
+  assert.equal(checkRequest(page, { ...good, hospital: "" }).ok, true);
+  page.lastMessage = "";
   assert.equal(visit.requests.length, 0);
   const sent = await run("request_visit", good);
   assert.deepEqual([sent.ok, sent.status, sent.hospital], [true, "waiting for the hospital", hospitals[0].name]);

@@ -193,7 +193,7 @@ class ScriptedModel:
         self.steps = {name: list(steps) for name, steps in agents.items()}
         self.requests = []
 
-    AGENTS = {"You are the guide": "guide", "You find the soonest visit": "matcher", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic", "You explain how booking": "steps"}
+    AGENTS = {"You are the guide": "guide", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic", "You explain how booking": "steps"}
 
     def answer(self, route):
         request = route.request
@@ -202,7 +202,8 @@ class ScriptedModel:
         self.requests.append(body)
         system = body["messages"][0]["content"]
         agent = next(name for start, name in self.AGENTS.items() if start in system)
-        results = [json.loads(m["content"]) if m["content"][:1] in "{[" else m["content"] for m in body["messages"] if m["role"] == "tool"]
+        told = [m["content"].split("\n\nReply to the visitor in ")[0] for m in body["messages"] if m["role"] == "tool"]  # The page names the language after a result.
+        results = [json.loads(text) if text[:1] in "{[" else text for text in told]
         step = self.steps[agent].pop(0)
         step = step(results) if callable(step) else step
         if isinstance(step, str):

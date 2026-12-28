@@ -23,6 +23,22 @@ test("everything that a result has may be said again, in any usual form", () => 
   ]) assert.equal(madeUp(answer, FOUND, false), "", answer);
 });
 
+test("nobody is told that something was booked, moved or cancelled when no result says so", () => {
+  for (const looked of [true, false]) {
+    for (const answer of ["Your booking has been cancelled.", "I've cancelled your visit.", "I have booked Clinic B for you.", "Your visit has been moved.", "आपकी बुकिंग रद्द कर दी गई है।"]) assert.ok(madeUp(answer, FOUND, looked), answer);
+    assert.equal(madeUp("I cannot cancel a visit. Press Cancel under My visits.", FOUND, looked), "");
+    assert.equal(madeUp("Your visit has been booked.", "Clinic B is booked for 10:35.", looked), "");
+    assert.equal(madeUp("Your visit has been cancelled.", "The clinic's records show that it was cancelled.", looked), "");
+  }
+});
+
+test("nobody is told that a request was passed on when nothing ran", () => {
+  assert.ok(madeUp("I have passed your request on for a call back from the care coordinator.", FOUND, false));
+  assert.ok(madeUp("Your request has been sent.", FOUND, false));
+  assert.equal(madeUp("I have asked the coordinator to call you.", FOUND, true), "");
+  assert.equal(madeUp("Shall I ask the care coordinator to call you?", FOUND, false), "");
+});
+
 test("after a look-up only a phone number is checked, because a result can be said in other words", () => {
   assert.equal(madeUp("That is about 7 km by road.", FOUND, true), "");
   assert.ok(madeUp("Call 555-0101 first.", FOUND, true));

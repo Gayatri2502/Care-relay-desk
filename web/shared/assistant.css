@@ -41,6 +41,11 @@
 
 #agent-app .ns-widget { background: var(--fill); color: var(--ink); border-top-width: 1px; }
 #agent-app .ns-w-choice { background: var(--fill-strong); color: var(--ink); border-width: 2px; }
+/* The next steps under an answer: a place and its time on one line, and several times side by side. */
+#agent-app .ns-w-choices { flex-flow: row wrap; gap: 6px; }
+#agent-app .ns-w-choice .ns-w-ctitle::first-letter { text-transform: uppercase; }
+#agent-app .ns-w-choice { flex: 0 1 auto; min-height: 40px; padding: 7px 12px; }
+#agent-app .ns-w-choice:has(.ns-w-csub) { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
 #agent-app :is(.ns-w-ctitle, .ns-w-head) { font-size: 15px; }
 #agent-app :is(.ns-w-csub, .ns-w-cmeta, .ns-w-desc) { font-size: 13px; }
 
@@ -91,7 +96,7 @@ body:not(.inspect) .ns-turn-status::after { content: "One moment…"; font-size:
   .agent-driving #assistant { visibility: hidden; }
 }
 /* A finger needs more room than a mouse. */
-@media (pointer: coarse) { #agent-app :is(.ns-inputbar, .ns-consent-actions) button:not(#ns-newchat) { min-height: 44px; } }
+@media (pointer: coarse) { #agent-app :is(.ns-inputbar, .ns-consent-actions, .ns-w-choices) button:not(#ns-newchat) { min-height: 44px; } }
 /* A phone on its side: everything under the messages goes on one line. */
 @media (max-height: 480px) {
   .assistant-top { padding-top: 4px; }
