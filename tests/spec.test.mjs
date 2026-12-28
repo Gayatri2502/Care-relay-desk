@@ -75,7 +75,7 @@ test("a result holds only the fields that its format names", async () => {
 test("3.1: two agents with one name, a missing front agent and undeclared code are refused", () => {
   const good = networkOf("care");
   const twice = { ...good, tools: [...good.tools, { ...good.tools[1] }] };
-  assert.match(networkProblems(twice, {}, "care_guide")[0], /2 agents are called "care_matcher"/);
+  assert.match(networkProblems(twice, {}, "care_guide")[0], /2 agents are called "doctor_finder"/);
   assert.match(networkProblems(good, {}, "nobody")[0], /front agent "nobody" is not in the network/);
   assert.match(networkProblems({ tools: [{ name: "run", class: "tool.Run" }] }, {}, "run")[0], /code that the site does not declare/);
   assert.deepEqual(networkProblems({ tools: [{ name: "run", class: "tool.Run" }] }, { coded_tools: { bundle: "./tools.js" } }, "run"), []);

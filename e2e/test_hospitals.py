@@ -326,11 +326,6 @@ def finding(department="bones", **more):
     } | more))
 
 
-def visit_at_first(results):
-    answer = results[-1]["result"]
-    return ("website_request_visit", {"hospital_id": answer["hospitals"][0]["hospital_id"], "department": "bones", "day": answer["today"], "part": "morning"})
-
-
 def test_the_assistant_suggests_a_doctor_and_hospitals_without_private_details(visitor):
     page = visitor.page
     sign_in(page)
@@ -353,7 +348,7 @@ def test_the_assistant_asks_before_it_sends_a_request(visitor, yes):
     visitor.open()
     page.click("#tab-hospitals")
     title(page, "Hello, Asha")
-    visitor.use_model(finding(doctor=[("website_find_doctor", {"department": "bones"}), visit_at_first, lambda r: json.dumps(r[-1])]))
+    visitor.use_model(model := finding(doctor=[("website_request_visit", {"hospital": "nearest", "department": "bones", "day": "today", "part": "morning"}), "Your request was sent."]))
     visitor.say("Ask the nearest one for a visit this morning")
     dialog = page.locator("dialog.review[open]")
     expect(dialog).to_contain_text("Send this request?")
@@ -363,7 +358,8 @@ def test_the_assistant_asks_before_it_sends_a_request(visitor, yes):
     dialog.get_by_role("button", name="Yes, send it" if yes else "Not now").click()
     if yes:
         title(page, "Your request is waiting")
-        expect(visitor.replies().last).to_contain_text("NOT booked")
+        assert len(model.requests) == 2, "the guide and the doctor finder, once each"
+        expect(visitor.replies().last).to_contain_text("It is not booked until the hospital accepts")
         # The page says it too, because a model can forget it.
         expect(page.locator("#assistant-status")).to_have_text("Your request is waiting for the hospital. It is not booked until they accept.")
     else:
@@ -375,9 +371,9 @@ def test_the_assistant_asks_before_it_sends_a_request(visitor, yes):
 def test_an_invented_hospital_is_refused_before_the_visitor_is_asked(visitor):
     page = visitor.page
     sign_in(page)
-    visitor.use_model(finding(doctor=[("website_request_visit", {"hospital_id": "n999", "department": "bones", "day": "2030-01-01", "part": "morning"}), lambda r: str(r[-1])]))
+    visitor.use_model(finding(doctor=[("website_request_visit", {"hospital": "Dream Hospital", "department": "bones", "day": "today", "part": "morning"})]))
     visitor.say("Book the Dream Hospital")
-    expect(visitor.replies().last).to_contain_text("not in the last list")
+    expect(visitor.replies().last).to_contain_text("is not in the list of hospitals near you")
     expect(page.locator("dialog.review")).to_have_count(0)
 
 

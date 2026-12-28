@@ -6,7 +6,7 @@ import { json, mapData, runAction, sitePage } from "./helpers.mjs";
 globalThis.document = { baseURI: "http://127.0.0.1:4173/" };
 const { views } = await import("../web/care/js/views.js");
 const { careActions } = await import("../web/care/site-actions.js");
-const { privateDetail, soundsLikeEmergency } = await import("../web/care/js/safety.js");
+const { privateDetail, soundsLikeEmergency, soundsWorse } = await import("../web/care/js/safety.js");
 
 const published = () => json("web/clinic/data/availability.json").flatMap((file) => file.slots.map((slot) => ({
   slotId: slot.slot_id, clinicId: file.clinic_id, slotStart: Date.parse(slot.start), generatedAt: Date.parse(file.generated_at),
@@ -233,6 +233,11 @@ test("a request to another site may not name the patient, her area, her doctor o
 test("messages that sound like an emergency are stopped, and ordinary ones are not", () => {
   for (const text of ["I have chest pain", "she can't breathe", "He is UNCONSCIOUS", "One side of his face is hanging down", "her mouth is drooping", "his words make no sense", "slurred speech", "he can't move his left arm", "सीने में दर्द है", "छातीत दुखत आहे"]) assert.ok(soundsLikeEmergency(text), text);
   for (const text of ["Which clinic can see me in time?", "Book the earliest slot", "I have a rash on my face", "My knee hurts when I move my leg", "Which doctor looks at a mouth ulcer?", "What if I leave 10 minutes later?"]) assert.ok(!soundsLikeEmergency(text), text);
+});
+
+test("somebody who gets worse hears about 112", () => {
+  for (const text of ["I feel much worse than this morning and very weak", "it is getting worse", "The pain is unbearable"]) assert.ok(soundsWorse(text), text);
+  for (const text of ["I have a rash", "My knee hurts when I climb stairs", "Which is the worst time to come?"]) assert.ok(!soundsWorse(text), text);
 });
 
 test("before the clinics are asked, nobody says that a clinic is full, and no callback takes the place of a booking", async () => {

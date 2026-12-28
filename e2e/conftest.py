@@ -193,7 +193,7 @@ class ScriptedModel:
         self.steps = {name: list(steps) for name, steps in agents.items()}
         self.requests = []
 
-    AGENTS = {"You are the guide": "guide", "You find the soonest visit": "matcher", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic", "You explain how booking": "steps"}
+    AGENTS = {"You are the guide": "guide", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic", "You explain how booking": "steps"}
 
     def answer(self, route):
         request = route.request
@@ -202,7 +202,8 @@ class ScriptedModel:
         self.requests.append(body)
         system = body["messages"][0]["content"]
         agent = next(name for start, name in self.AGENTS.items() if start in system)
-        results = [json.loads(m["content"]) if m["content"][:1] in "{[" else m["content"] for m in body["messages"] if m["role"] == "tool"]
+        told = [m["content"].split("\n\nReply to the visitor in ")[0] for m in body["messages"] if m["role"] == "tool"]  # The page names the language after a result.
+        results = [json.loads(text) if text[:1] in "{[" else text for text in told]
         step = self.steps[agent].pop(0)
         step = step(results) if callable(step) else step
         if isinstance(step, str):
@@ -210,7 +211,9 @@ class ScriptedModel:
         else:
             offered = [tool["function"]["name"] for tool in body.get("tools", [])]
             assert step[0] in offered, f"{agent} is not offered {step[0]}, only {offered}"
-            call = {"index": 0, "id": f"call_{len(self.requests)}", "type": "function", "function": {"name": step[0], "arguments": json.dumps(step[1])}}
+            needed = next(tool["function"] for tool in body["tools"] if tool["function"]["name"] == step[0])["parameters"].get("required", [])
+            given = {**({"only_this": True} if "only_this" in needed else {}), **step[1]}  # What a model says after a plain question.
+            call = {"index": 0, "id": f"call_{len(self.requests)}", "type": "function", "function": {"name": step[0], "arguments": json.dumps(given)}}
             delta, reason = {"role": "assistant", "tool_calls": [call]}, "tool_calls"
         parts = [{"choices": [{"index": 0, "delta": delta, "finish_reason": None}]}, {"choices": [{"index": 0, "delta": {}, "finish_reason": reason}]}]
         stream = "".join(f"data: {json.dumps(part)}\n\n" for part in parts) + "data: [DONE]\n\n"

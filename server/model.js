@@ -16,12 +16,13 @@
 // /api is public, so this file limits every request. The counts are kept in memory for each
 // running copy of the function, so they slow abuse down but are not a hard cap. On the free plan
 // nothing can be charged. For a spare key that costs money, set a spending limit at its provider.
+import { thinking } from "../web/shared/thinking.js";
 import { fromThisSite, plain } from "./http.js";
 
 const MAX_BODY = 200_000;
-const MAX_ANSWER = 1500; // A free plan counts this too, even when the answer is short.
+const MAX_ANSWER = 1000; // A free plan counts this too, even when the answer is short.
 const DAY = 86_400_000;
-const LIMITS = { visitor: 150, everyone: 3000 }; // Model calls in a day. One question takes about eight.
+const LIMITS = { visitor: 150, everyone: 3000 }; // Model calls in a day. A question takes one to four.
 // Everything else in a request is dropped, so nobody can ask for something costly.
 const KEEP = ["messages", "tools", "tool_choice", "temperature"];
 const BY_HAND = "You can still find and book a clinic with the buttons on this page.";
@@ -41,13 +42,6 @@ function choices(env) {
     ...main,
     ...list(env.SPARE_KEY, env.SPARE_URL || "https://api.otari.ai/api/v1", env.SPARE_NAME || "alibaba/qwen3.8-flash"),
   ];
-}
-
-/** Less thinking before each answer: it is quicker, and it saves the free plan's tokens. */
-function thinking({ url, model }) {
-  if (new URL(url).host !== "api.groq.com") return {};
-  if (model.startsWith("openai/gpt-oss")) return { reasoning_effort: "low", include_reasoning: false };
-  return model.startsWith("qwen/") ? { reasoning_effort: "none" } : {};
 }
 
 const resting = new Map(); // "address model" -> when it may be asked again.
@@ -87,7 +81,7 @@ async function askOne(choice, body, signal, now) {
     answer = await fetch(`${url}/chat/completions`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ ...body, ...thinking(choice), model }),
+      body: JSON.stringify({ ...body, ...thinking(url, model), model }),
       signal,
     });
   } catch {

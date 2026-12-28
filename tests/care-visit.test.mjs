@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import test from "node:test";
 import { careActions } from "../web/care/site-actions.js";
+import { choices, clockMeant, plainAnswer, planCare, prepare } from "../web/care/js/assistant-care.js";
 import { careRows, careSheet, careView } from "../web/care/js/care-views.js";
 import { CareVisit } from "../web/care/js/care-visit.js";
 import { CHECK_IN_MIN } from "../web/care/js/reachability.js";
@@ -280,77 +281,160 @@ test("the assistant finds and asks for the same visit as the page", async () => 
   const { care, run, network } = await agentPage();
   const found = await run("find_care", { department: "general" });
   assert.equal(found.providers[0].name, care.search("general").matches[0].provider.name);
-  assert.ok(found.say_this.startsWith(found.providers[0].name));
-  const ask = { provider_id: found.providers[0].provider_id, version: found.version };
-  assert.match((await run("book_care", ask)).reason, /not signed in/);
+  assert.ok(found.say_this.startsWith(found.providers[0].name) && found.say_this.endsWith(`Shall I book ${found.providers[0].name} for you?`), found.say_this);
+  assert.match((await run("book_care", {})).say_this, /not signed in/);
   await asPatient(care, "asha-demo");
-  assert.match((await run("book_care", ask)).reason, /changed after that answer/);
   const again = await run("find_care", { department: "general" });
-  const sent = await run("book_care", { ...ask, version: again.version });
-  assert.equal(sent.ok, true);
+  const sent = await run("book_care", {}); // No id and no version: "it" is the last suggestion.
+  assert.equal(sent.ok, true, sent.reason);
   const [mine] = care.upcoming.filter((item) => item.id.startsWith("b-"));
+  assert.deepEqual([sent.provider, sent.visit_time], [again.providers[0].name, again.providers[0].visit_time], "the time that was suggested");
   assert.equal(sent.status, mine.status === "accepted" ? "booked and confirmed" : "waiting for the provider's answer, not booked yet");
-  assert.equal(network.booking(mine.id).providerId, ask.provider_id);
+  assert.match(sent.say_this, mine.status === "accepted" ? /is booked and confirmed for/ : /not booked until they accept/);
+  assert.equal(network.providerName(network.booking(mine.id)), sent.provider);
+});
+
+test("one call books: the nearest or the soonest, with nothing asked before", async () => {
+  const { care, run } = await agentPage();
+  await asPatient(care, "asha-demo");
+  assert.match((await run("book_care", {})).say_this, /What is wrong/);
+  const { matches } = care.search("general");
+  const nearest = matches.reduce((a, b) => (b.km < a.km ? b : a));
+  const sent = await run("book_care", { provider: "nearest", department: "general" });
+  assert.deepEqual([sent.ok, sent.provider], [true, nearest.provider.name], sent.reason);
+  const near = await run("find_care", { department: "general", by: "nearest" });
+  assert.match(near.say_this, /^\S.* is the nearest: it can see you |can see you soonest/);
+});
+
+test("the visitor's own word counts when a model leaves out nearest, and the day after tomorrow is a day", async () => {
+  const { care, run, page } = await agentPage();
+  await asPatient(care, "asha-demo");
+  const { matches } = care.search("general");
+  page.lastMessage = "Please book the nearest one for my fever";
+  assert.equal(planCare(page, { department: "general" }).provider.name, matches.reduce((a, b) => (b.km < a.km ? b : a)).provider.name);
+  page.lastMessage = "The soonest, not the nearest";
+  assert.equal(planCare(page, { department: "general" }).provider.name, matches[0].provider.name);
+  page.lastMessage = "";
+  const { times } = await run("find_times", { provider: "Blue Kite Clinic", department: "general", day: "day after tomorrow" });
+  assert.ok(times.every((time) => /^Wed 30 Dec/.test(time)), times[0]);
 });
 
 test("the assistant cannot invent a provider, or swap the one that the visitor named", async () => {
   const { care, run, page } = await agentPage();
   await asPatient(care, "asha-demo");
-  const { providers, version } = await run("find_care", { department: "general" });
-  assert.match((await run("book_care", { provider_id: "p99", version })).reason, /not in the last list/);
-  page.lastMessage = `Please ask ${providers[1].name}`;
-  assert.match((await run("book_care", { provider_id: providers[0].provider_id, version })).reason, /another provider/);
+  const { providers } = await run("find_care", { department: "general" });
+  assert.match((await run("book_care", { provider: "Sunrise Super Hospital" })).reason, /can't find "Sunrise Super Hospital"/);
   assert.equal(care.visits.some((item) => item.id.startsWith("b-")), false);
+  page.lastMessage = `Not ${providers[1].name}, please`;
+  assert.equal(planCare(page, { provider: providers[0].name }).provider.name, providers[0].name, "a name that they don't want");
+  page.lastMessage = `Please ask ${providers[1].name}`;
+  assert.equal(planCare(page, { provider: providers[0].name }).provider.name, providers[1].name, "the visitor's own words count");
+  const eyes = care.network.providers.find((item) => !item.services.includes("eyes"));
+  page.lastMessage = "";
+  assert.match(planCare(page, { provider: eyes.name, department: "eyes" }).reason, /does not offer this type of care/);
+});
+
+test("what the visitor confirms is what is booked, also when another time is free by then", async () => {
+  const { care, run, page } = await agentPage();
+  await asPatient(care, "asha-demo");
+  const args = { provider: "Blue Kite Clinic", department: "general", day: "tomorrow", time: "10:00" };
+  const plan = prepare(page, "book_care", args);
+  assert.equal(plan.ok, true, plan.reason);
+  const booked = await run("book_care", args);
+  assert.deepEqual([booked.ok, booked.visit_time], [true, care.when(plan.slotStart)], booked.reason);
+  assert.equal(page.care.plan, null);
+  assert.match((await run("book_care", args)).say_this, /^You already have a visit tomorrow at 10:00, so nothing was booked\. The closest free times are .*Which one shall I book\?/);
 });
 
 test("the assistant finds times on another day, books one, and moves the visit", async () => {
   const { care, run, page } = await agentPage();
-  assert.match((await run("find_times", { provider_id: "p02" })).reason, /not in the last list/);
   await asPatient(care, "asha-demo");
-  const { providers } = await run("find_care", { department: "general" });
-  const { provider_id } = providers.find((item) => item.name === "Blue Kite Clinic");
-  const tomorrow = await run("find_times", { provider_id, day: "tomorrow", part: "morning" });
-  assert.ok(tomorrow.times.length > 1 && tomorrow.times.every(({ time }) => /^tomorrow/i.test(time)), JSON.stringify(tomorrow.times));
-  assert.match((await run("find_times", { provider_id, day: "soonish" })).reason, /day must be/);
+  const provider = "Blue Kite Clinic";
+  const ask = { provider, department: "general", day: "tomorrow", part: "morning" };
+  const tomorrow = await run("find_times", ask);
+  assert.ok(tomorrow.times.length > 1 && tomorrow.times.every((time) => /^tomorrow/i.test(time)), JSON.stringify(tomorrow.times));
+  assert.match(tomorrow.say_this, /^Blue Kite Clinic is free tomorrow at .* Which time shall I book\?$/);
+  assert.match((await run("find_times", { ...ask, day: "soonish" })).reason, /day must be/);
+  assert.match((await run("book_care", { ...ask, time: "late" })).reason, /time must be as 16:30/);
 
-  // Only a time from the last answer, for the provider it was for.
-  await run("find_times", { provider_id, day: "tomorrow", part: "morning" });
-  assert.match((await run("book_care", { provider_id, time_id: "t99", version: care.version })).reason, /time_id is not in/);
   const before = care.upcoming.length;
-  const wanted = (await run("find_times", { provider_id, day: "tomorrow", part: "morning" })).times.at(-1);
-  const booked = await run("book_care", { provider_id, time_id: wanted.time_id, version: care.version });
-  assert.deepEqual([booked.ok, booked.visit_time, care.upcoming.length], [true, wanted.time, before + 1], booked.reason);
+  const wanted = tomorrow.times.at(-1);
+  const booked = await run("book_care", { provider, department: "general", day: "tomorrow", time: wanted.match(/\d\d:\d\d/)[0] });
+  assert.deepEqual([booked.ok, booked.visit_time, care.upcoming.length], [true, wanted, before + 1], booked.reason);
 
   // Two visits with the same clinic: the assistant has to ask which one.
-  const same = care.upcoming.filter((item) => care.network.providerName(item) === "Blue Kite Clinic");
+  const same = care.upcoming.filter((item) => care.network.providerName(item) === provider);
   assert.equal(same.length, 2);
-  assert.match((await run("find_times", { move_visit: "Blue Kite" })).reason, /not clear which/);
+  assert.match((await run("find_times", { move_visit: "Blue Kite" })).say_this, /^Which visit do you mean\? You have /);
+  assert.match((await run("move_care", { day: "tomorrow" })).say_this, /^Which visit do you mean/);
   for (const item of same) {
     const [clock] = care.when(item.slotStart).match(/\d\d:\d\d/);
     for (const words of [`Blue Kite Clinic ${clock}`, `blue kite, tomorrow at ${clock}`, clock]) assert.equal((await run("find_times", { move_visit: words })).visit_now, care.when(item.slotStart), words);
   }
-  assert.match((await run("find_times", { move_visit: "Blue Kite Clinic 03:07" })).reason, /not clear which/);
-  const free = await run("find_times", { move_visit: "next", day: "tomorrow", part: "afternoon" });
+  assert.match((await run("find_times", { move_visit: "Blue Kite Clinic 03:07" })).reason, /Which visit do you mean/);
   const [next] = care.upcoming;
-  assert.match((await run("book_care", { provider_id, time_id: "t1", version: free.version })).reason, /time_id is not in/, "a time for a change books nothing new");
-  assert.match((await run("move_care", { time_id: "t1", version: free.version - 1 })).reason, /changed after that answer/);
-  const moved = await run("move_care", { time_id: "t1", version: free.version });
-  assert.deepEqual([moved.ok, moved.visit_time], [true, free.times[0].time], moved.reason);
+  const free = await run("find_times", { move_visit: "next", day: "tomorrow", part: "afternoon" });
+  // "It" is the visit that the times were for.
+  const moved = await run("move_care", { day: "tomorrow", time: free.times[0].match(/\d\d:\d\d/)[0] });
+  assert.deepEqual([moved.ok, moved.visit_time], [true, free.times[0]], moved.reason);
   assert.equal(care.upcoming.length, before + 1, "moved, not added");
-  assert.equal(care.when(care.network.booking(next.id).slotStart), free.times[0].time);
+  assert.equal(care.when(care.network.booking(next.id).slotStart), free.times[0]);
   assert.equal(care.sheet, null, "no pop-up covers the chat");
   assert.equal(page.care, care);
+});
+
+test("a plain answer to a suggestion needs no model, and anything else does", async () => {
+  const { care, run, page } = await agentPage();
+  await asPatient(care, "asha-demo");
+  assert.equal(plainAnswer(page, "yes"), null, "nothing was suggested");
+  const after = async (text) => { await run("find_care", { department: "general" }); return plainAnswer(page, text); };
+  const first = care.search("general").matches[0];
+  for (const text of ["yes", "Yes, please book it", "ok go ahead", "Book it for me.", "the soonest one", first.provider.name, `book ${first.provider.name} please`, "हो", "हाँ, बुक करो", "haan book kar do"]) {
+    const call = await after(text);
+    assert.deepEqual([call?.name, call?.args.provider, call?.args.time], ["website_book_care", first.provider.name, care.clock(first.slotStart)], text);
+  }
+  const nearest = care.search("general").matches.reduce((a, b) => (b.km < a.km ? b : a));
+  for (const text of ["the nearest one", "book the closest please"]) assert.equal((await after(text)).args.provider, nearest.provider.name, text);
+  for (const text of ["yes but tomorrow", "yes, and my son has a fever too", "is it far?", "what does it cost?", "book the other one", "ok thanks", "my knee hurts", "yes, 16:30"]) assert.equal(await after(text), null, text);
+  assert.match((await after("no thanks")).say, /nothing was booked/);
+  assert.equal(plainAnswer(page, "yes"), null, "the no took the suggestion away");
+  await after("is it far?");
+  assert.equal(plainAnswer(page, "yes"), null, "a later yes may be for something else");
+
+  const { times } = await run("find_times", { provider: "Blue Kite Clinic", department: "general", day: "tomorrow", part: "morning" });
+  const clock = times[1].match(/\d\d:\d\d/)[0];
+  assert.deepEqual(plainAnswer(page, `${clock} please`).args.time, clock);
+  await run("find_times", { provider: "Blue Kite Clinic", department: "general", day: "tomorrow", part: "morning" });
+  assert.equal(plainAnswer(page, "03:07"), null, "not one of the times");
+});
+
+test("the buttons under an answer hold the same calls, and come once", async () => {
+  const { care, run } = await agentPage();
+  await asPatient(care, "asha-demo");
+  await run("find_care", { department: "general" });
+  const buttons = choices(care);
+  assert.match(buttons[0].title, /^Book /);
+  assert.equal(buttons.at(-1).title, "Show other times");
+  assert.deepEqual(choices(care), []);
+  const call = JSON.parse(buttons[0].value);
+  assert.equal(call.name, "website_book_care");
+  const booked = await run("book_care", call.args);
+  assert.deepEqual([booked.ok, booked.visit_time], [true, buttons[0].subtitle], booked.reason);
+});
+
+test("times in words", () => {
+  for (const [text, minutes] of [["16:30", 990], ["4.30 pm", 990], ["4 pm", 960], ["12 am", 0], ["12 pm", 720], ["9", 540], ["", null], ["25:00", undefined], ["13 pm", undefined], ["soon", undefined]]) assert.equal(clockMeant(text), minutes, text);
 });
 
 test("after Stop the assistant books nothing, and the emergency action calls nobody", async () => {
   const { care, run, page } = await agentPage();
   await asPatient(care, "asha-demo");
-  const { providers, version } = await run("find_care", { department: "general" });
+  await run("find_care", { department: "general" });
   const before = care.visits.length;
   let presses = 0;
   // The visitor stops while the pointer is on the last button.
   page.hand = { ...STILL, press: async (selector) => { presses += 1; if (selector.includes("confirmBooking")) throw new Stopped(); } };
-  const answer = await run("book_care", { provider_id: providers[0].provider_id, version });
+  const answer = await run("book_care", {});
   assert.deepEqual([answer.ok, answer.reason], [false, STOPPED]);
   assert.ok(presses > 1);
   assert.equal(care.visits.length, before);
@@ -367,7 +451,7 @@ test("the assistant never gets a name, a phone number or where the visitor is", 
   await care.saveProfile({ ...ACCOUNT, name: "Zubeida Private", age: "44", language: "Urdu", phone: "9999900000" });
   await care.useLiveLocation();
   const found = await run("find_care", { department: "general" });
-  const facts = JSON.stringify([found, await run("book_care", { provider_id: found.providers[0].provider_id, version: found.version })]);
+  const facts = JSON.stringify([found, await run("book_care", { provider: found.providers[0].name })]);
   for (const word of [ACCOUNT.user, ACCOUNT.password, "Zubeida", "Private", "99999", "17.7", "74.0", "Urdu", "Satara", "\"lat\""]) assert.ok(!facts.includes(word), word);
   assert.match(privateDetail("Any time for Zubeida?", page), /name/);
 });
@@ -376,8 +460,10 @@ test("a child is sent to a children's doctor first", async () => {
   const { care, run } = await agentPage();
   care.register();
   await care.saveProfile({ ...ACCOUNT, name: "Young Person", age: "9" });
-  assert.match((await run("find_care", { department: "skin" })).child, /department child/);
-  assert.equal((await run("find_care", { department: "child" })).child, undefined);
+  assert.match((await run("find_care", { department: "skin" })).say_this, /a children's doctor is often the right first choice/);
+  const general = await run("find_care", { department: "general" });
+  assert.equal(general.type_of_doctor, (await run("find_care", { department: "child" })).type_of_doctor, "general becomes the children's doctor");
+  assert.doesNotMatch(general.say_this, /first choice/);
 });
 
 test("text from a form can never become part of the page", async () => {
@@ -431,7 +517,7 @@ test("one tab: no page or script of ours opens another tab or window", () => {
 
 test("the published agents hold the new actions, and one agent only may ask for this visit", () => {
   const { tools } = json("web/care/care20.network.json");
-  assert.deepEqual(tools.filter((tool) => tool.tools?.includes("website_book_care")).map((tool) => tool.name), ["care_matcher"]);
+  assert.deepEqual(tools.filter((tool) => tool.tools?.includes("website_book_care")).map((tool) => tool.name), ["care_guide"]);
 });
 
 // ---- The ten demo patients, each at an exact place, with drives by the actual roads ----
@@ -513,15 +599,13 @@ test("step-free only: the list, the next best provider and the assistant all kee
   const { care, network, visitor, run } = await agentPage();
   const stepFree = (id) => network.provider(id).stepFree;
   const before = care.search().matches.length;
-  const old = await run("find_care", { department: "general" });
   care.toggleStepFree();
   const { matches, excluded } = care.search();
   assert.ok(matches.length && matches.length < before && matches.every((item) => item.provider.stepFree));
   assert.ok(excluded.some((item) => item.reason === "steps"));
   assert.match(careView(care), /id="f-step-free"[^>]* checked/);
-  assert.match((await run("book_care", { provider_id: old.providers[0].provider_id, version: old.version })).reason, /not signed in|changed/);
   const found = await run("find_care", { department: "general" });
-  assert.ok(found.only_step_free && found.providers.every((item) => stepFree(item.provider_id)));
+  assert.ok(found.only_step_free && found.providers.every((item) => stepFree(care.network.providers.find(({ name }) => name === item.name).id)));
   assert.equal(care.stepFree, true, "the assistant did not switch it off");
   assert.match((await run("find_care", { department: "mind" })).say_this, /^Nobody with a step-free entrance within/);
   assert.match(careRows(care), /Few profiles say/);

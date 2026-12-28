@@ -26,7 +26,7 @@ because the runtime leaves that rule to the site.
 | Rule | How it is kept | Proof |
 | --- | --- | --- |
 | Refuse a wrong network, a missing agent, a wrong front agent or unsupported code before any model call | Runtime. Ours: also **two agents with one name**, a front agent that is not there, and undeclared code (`shared/spec-rules.js`) | `test_a_wrong_network_never_starts…`, `test_a_wrong_network_of_the_partner_never_runs` |
-| Agent loop, streaming, delegation, errors and bounded history | Runtime | `test_assistant.py` |
+| Agent loop, streaming, delegation, errors and bounded history | Runtime. Ours: a next step that is already clear is taken without a model call (`shared/fewer-calls.js`) | `test_assistant.py`, `fewer-calls.test.mjs` |
 | Grounded capabilities | 16 registered site actions. We use no MCP server. The runtime supports one, and asks before contact | `test_the_published_network_runs_here…` |
 | Check the arguments, and show the destination and arguments **before a write** or an irreversible action | Runtime for irreversible ones. Ours: every **write** asks too, with "What exactly is sent" (`shared/assistant.js`, `spec-rules.js`) | `test_after_not_now_a_write_changes_nothing`; `spec.test.mjs` 3.1 |
 | A lost answer is "unknown", and is never repeated by the page | `js/page.js`, `book_slot`, `clinic/js/booking-store.js` | `test_a_service_that_stops_gives_unknown…`; `service/tests` |
@@ -91,4 +91,4 @@ because the runtime leaves that rule to the site.
 | A wrong network, a circle, too many calls and a denied site stop with a visible error | `test_a_wrong_network…`, `agent-network.test.mjs`, `test_a_wrong_partner_name_or_a_denied_site…` |
 
 Section 7 lists extensions, which nobody has to build. We use two: actions across sites (the clinic site's read-only
-bridge) and CRUSE choices in the chat.
+bridge) and CRUSE choices in the chat, which the page's own code makes.

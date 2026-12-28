@@ -70,13 +70,25 @@ Without `BOOKING_API_URL`, bookings are kept in the visitor's browser, and every
 
 | Site | Agent | Job | Can use |
 | --- | --- | --- | --- |
-| Care | `care_guide` | Talks to the visitor | `show_emergency_help`, the visit's state, and the four agents below |
-| Care | `care_matcher` | Finds who can see the patient soonest. The only agent that can book that visit, ask for it, or move it to another time | `find_care`, `find_times`, `set_place`, `book_care`, `move_care` |
+| Care | `care_guide` | Talks to the visitor. The only agent that can book, ask for or move a visit on the Book tab | `find_care`, `find_times`, `book_care`, `move_care`, `set_place`, `use_demo_patient`, `show_emergency_help`, the visit's state, and the three agents below |
 | Care | `doctor_finder` | Suggests a type of doctor and lists hospitals from the map. The only agent that can ask a hospital for a visit | `find_doctor`, `request_visit` |
 | Care | `access_finder` | Works out which slots can be reached, by distance and time. The only agent that can contact the clinics | `find_slots`, `set_place`, `find_hospitals`, `use_demo_patient`, the clinics' network |
 | Care | `booking_desk` | The only agent that can book on the Clinics tab, or ask headquarters for a call back | `find_slots`, `book_slot`, `request_callback` |
 | Clinic | `slot_desk` | Says which slots are open and what they cost, to people and to other sites | `list_open_slots`, `booking_guide` |
 | Clinic | `booking_guide` | Explains the booking steps, the 90-second hold, looking up and paying. It cannot book | `get_booking_steps` |
+
+### One AI call where there were many
+
+The AI model is asked to understand the visitor, and the site's own code does the rest
+(`web/shared/fewer-calls.js`, `web/care/js/assistant-care.js`). So a question and its booking take one
+AI call and about 3,000 tokens. Before, they took nine calls and about 27,000 tokens.
+
+- An action takes the visitor's wish in plain words, such as "nearest", "tomorrow" or "16:30". It finds the provider and
+  the free time by itself, so a model never copies an id from one result into the next call.
+- Each result has `say_this`: the finished sentences for the visitor. They are shown as they are.
+- A step that must come first, such as opening a demo patient, is taken by the code. The visitor is still asked.
+- "Yes", "book it", "the nearest one", one of the times, and the buttons under an answer need no AI call.
+- The model still writes the answer when the visitor does not write in English, or asks for something more.
 
 The rules are in code, not in the instructions, so a model cannot change them:
 
@@ -205,13 +217,17 @@ site's own assistant. It fails a site whose assistant does not answer, also when
 calls are used up. So keep a `SPARE_KEY` set while the judges are at work.
 
 **What the free plan allows,** as Groq published it in December 2026: 100 calls and 200,000 tokens a
-day for each model, and 8,000 tokens a minute. One question takes about eight calls, so three models
-together answer about 25 questions a day. When one model is at its limit, the next one answers. When
+day for each model, and 8,000 tokens a minute. A question on the Book tab takes one call and about 2,800 tokens, and one
+about the clinics takes three calls and about 5,100. So three models together answer about 100 to 200 questions a day. When one model is at its limit, the next one answers. When
 all are, the page says so, and every button still works. Check the limits in your own account.
 
 Groq says that it does not train on what is sent, and that its service must not be used for medical
 advice or patients' health records. So use the assistant only with demo patients. The code also
 limits each visitor to 150 calls a day. If a spare key costs money, set a spending limit on it.
+
+**A visitor's own key** (`?inspect=1`) stays in their browser and goes only to the provider that they
+chose. When that key is at its limit or does not work, the site's own AI answers and the page says so
+(`web/shared/own-key.js`). "Use this website's own AI" in the settings goes back to it for good.
 
 **When a clinic pays later,** put the clinic's key in `MODEL_KEY`. Nothing else changes.
 
@@ -304,8 +320,8 @@ python3 -m pytest e2e                        # both sites in Chrome, Firefox and
 
 `e2e/model_suite.py` holds 44 conversations with a live model, on the site's key. It checks the
 facts in each answer, and `--report result.md` saves the answers to read. Run it after every change
-to the agents' instructions, and before you change `MODEL_NAME`. All of them together need more than
-the free plan gives in a day, so choose some each day with `--only`.
+to the agents' instructions, and before you change `MODEL_NAME`. All of them together use a good
+part of what the free plan gives in a day, so choose some with `--only`.
 
 The official check, from a copy of
 [agentic-web](https://github.com/cognizant-ai-labs/agentic-web):
