@@ -174,12 +174,12 @@ const options = {
       // To book at Clinic A to D, the clinics are asked first. A call back needs no clinic.
       if (name === "booking_desk" && !page.booking && page.clinicAccess === "unasked" && !/call|phone|coordinator/i.test(args.request ?? "")) return { name: "access_finder", args: { request: "Which clinic can the visitor reach before the doctor's deadline?" } };
       // A request goes only to a hospital from the list for this type of doctor, so the list comes first.
-      if (name === "website_request_visit" && page.patient && page.hospitals.offeredFor !== args.department) return { name: "website_find_doctor", args: { department: args.department } };
+      if (name === "website_request_visit" && page.patient && page.hospitals.offeredFor !== args.department) return { name: "website_find_doctor", args: { department: args.department, only_this: true } };
       return null;
     },
     // Clinic A to D are booked by their own agent, and "that one" after its answer is one of them.
     instead(name, { provider = "" }) {
-      if (name === "website_set_place" && page.placedFor === page.lastMessage) return { name: "website_find_slots", args: { service_code: page.data.instruction.service_code } }; // Done already: nobody is asked twice.
+      if (name === "website_set_place" && page.placedFor === page.lastMessage) return { name: "website_find_slots", args: { service_code: page.data.instruction.service_code, only_this: true } }; // Done already: nobody is asked twice.
       if (name === "website_find_slots" && asksOnlyFees()) return ASK_CLINICS; // Only their own site knows the fees.
       // The doctor finder looks around the patient. Around another town, the other list is the right one.
       const town = /\b(?:near|in|around|at|close to)\s+(?!me\b|my\b|us\b|the\b)([a-z]+)/i.exec(page.lastMessage ?? "")?.[1];
@@ -189,12 +189,11 @@ const options = {
       const meant = clinic ? `Clinic ${clinic}` : provider ? "" : page.clinicSuggested;
       return meant ? { name: "booking_desk", args: { request: `Book ${meant}.` } } : null;
     },
-    declined: (name) => (name === "website_use_demo_patient"
-      ? "Nobody is signed in, so I don't know where you start from. You can press \"Sign in\" at the top right of the page whenever you like."
-      : `${options.dialogs[name.replace("website_", "")]?.declined ?? ""} Is there something else I can help you with?`.trim()),
     // To book at Clinic A to D, the answer of the first specialist is only the first half.
     // The list of times or hospitals is the answer to a question, but only the first half of a booking.
-    unfinished: (name, offered, request) => (name === "website_find_slots" && (offered.includes("website_book_slot") || asksFees()))
+    // When the model opened the 112 panel, it also writes the answer. The panel is open by then.
+    unfinished: (name, offered, request) => (name === "website_show_emergency_help" && !soundsWorse(page.lastMessage))
+      || (name === "website_find_slots" && (offered.includes("website_book_slot") || asksFees()))
       || (name === "website_find_doctor" && /\b(?:visit|book\w*|appointment|request|reserve|send|today|tomorrow|morning|afternoon|evening|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b/i.test(`${request} ${page.lastMessage ?? ""}`)),
     passOn: (name) => name === "clinic_slots" && asksOnlyFees(),
     goesOn: (agent, text) => agent === "access_finder" && /\b(?:book|reserve|take)\b/i.test(text),

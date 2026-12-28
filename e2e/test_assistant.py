@@ -246,10 +246,10 @@ def test_the_visitor_can_say_where_they_are(visitor, by_model):
 
 @pytest.mark.parametrize("first, tool, said, reply", [
     (None, ("website_use_demo_patient", {}), "You chose Not now, so nobody was signed in.", "Nobody is signed in"),
-    ("Asha Patil", ("website_set_place", {"place": "Koregaon"}), "You chose Not now, so your starting place stays as it was.", "your starting place stays as it was"),
+    ("Asha Patil", ("website_set_place", {"place": "Koregaon"}), "You chose Not now, so your starting place stays as it was.", "Your starting place stays as it was"),
 ])
 def test_after_not_now_a_write_changes_nothing(visitor, first, tool, said, reply):
-    (visitor.sign_in(first) if first else visitor.open()).use_model(finding(finder=[tool]))
+    (visitor.sign_in(first) if first else visitor.open()).use_model(finding(finder=[tool, f"{reply}."]))
     visitor.say("Which clinic can I reach?")
     dialog = visitor.page.locator("dialog.review[open]")
     dialog.locator("summary").click()  # The destination and the arguments, as the spec asks.
