@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { chat, models } from "../server/model.js";
 import { panel } from "../server/care/panels.js";
 import { patients } from "../server/patients.js";
+import { health } from "../server/health.js";
 import { fillAddresses, holdsAddresses } from "./addresses.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -60,7 +61,7 @@ const care = Object.fromEntries(["patient", "partner", "hq"].map((role) => [`POS
 if (!process.env.PATIENT_DATA_KEY && !process.env.DATABASE_URL) process.env.PATIENT_DATA_KEY = randomBytes(32).toString("base64");
 
 async function serveApi(request, response) {
-  const handler = { "GET /api/models": models, "POST /api/chat/completions": chat, "GET /api/patient": patients, "POST /api/patient": patients, ...care }[`${request.method} ${request.url.split("?")[0]}`];
+  const handler = { "GET /api/health": health, "GET /api/models": models, "POST /api/chat/completions": chat, "GET /api/patient": patients, "POST /api/patient": patients, ...care }[`${request.method} ${request.url.split("?")[0]}`];
   if (!handler) return response.writeHead(404).end("Not found");
   const answer = await handler(new Request(`http://${request.headers.host}${request.url}`, {
     method: request.method, headers: request.headers,

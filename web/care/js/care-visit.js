@@ -2,6 +2,7 @@ import { LIVE_LOCATION } from "../../shared/config.js";
 import { departmentName } from "../../shared/departments.js";
 import { timeIn, whenIn } from "../../shared/time-zone.js";
 import { MINUTE } from "../../shared/time.js";
+import { calendarFile, saveFile } from "./calendar.js";
 import { India, kmBetween } from "./india.js";
 import { LiveLocation, placeMemory } from "./location.js";
 import { ACTIVE, BOOK_DAYS, DAY, RADIUS_KM, byDay, dayNumber, doctorsOf, roadMinutes, whyFirst } from "./network/matching.js";
@@ -20,7 +21,7 @@ const NEWS = {
   declined: (name) => ["bad", `${name} declined your appointment. You can find another time under My visits.`],
   expired: (name) => ["bad", `${name} did not answer in time. You can find another time under My visits.`],
   arrived: (name) => ["good", `You are checked in at ${name}.`],
-  completed: (name) => ["good", `Your appointment at ${name} is completed.`],
+  completed: (name, when, advice) => ["good", `Your appointment at ${name} is completed.${advice ? " Their advice is under My visits, in History." : ""}`],
   missed: (name) => ["bad", `${name} marked your appointment as missed.`],
   cancelled: (name, when) => ["bad", `Your appointment at ${name}, ${when}, was cancelled by headquarters.`],
 };
@@ -34,8 +35,8 @@ const NEWS = {
  * checks. Nothing here says "booked" before the server did.
  */
 export class CareVisit {
-  constructor(changed, { network = new PanelNetwork("patient"), location = new LiveLocation(), india = new India(), places = placeMemory, live = LIVE_LOCATION, tell = () => {} } = {}) {
-    Object.assign(this, { changed, network, location, india, places, live, tell });
+  constructor(changed, { network = new PanelNetwork("patient"), location = new LiveLocation(), india = new India(), places = placeMemory, live = LIVE_LOCATION, tell = () => {}, save = saveFile } = {}) {
+    Object.assign(this, { save, changed, network, location, india, places, live, tell });
     this.step = "find"; // find | visits
     this.sheet = null; // { name, ...details, problem, field }
     this.service = "general";
@@ -461,6 +462,16 @@ export class CareVisit {
     return this.#choose({ id: best.provider.id, service: booking.service, tried, again: true });
   }
 
+  /** A file for the patient's own calendar. It reminds them when this page is closed. */
+  addToCalendar(id) {
+    const item = this.network.booking(id);
+    const provider = this.network.provider(item?.providerId);
+    if (item?.status !== "accepted" || !provider) return this.#say(refuse("Only a confirmed visit can go into a calendar."));
+    this.save("visit.ics", calendarFile({ id, turn: item.changes?.length ?? 0, now: this.now, start: item.slotStart, minutes: provider.slotMin, leaveBy: this.leaveBy(item), name: provider.name, area: provider.area }));
+    this.tell("Your calendar file is saved. Open it to add the visit.");
+    return OK;
+  }
+
   askCancel(id) { return this.#open({ name: "cancel", id }); }
 
   async cancelVisit(id) {
@@ -477,7 +488,7 @@ export class CareVisit {
     if (!before) return;
     for (const item of this.visits) {
       if (!before.has(item.id) || before.get(item.id) === item.status || item.changes?.at(-1)?.by === "patient") continue;
-      const [tone, words] = NEWS[item.status]?.(this.network.providerName(item), this.when(item.slotStart)) ?? [];
+      const [tone, words] = NEWS[item.status]?.(this.network.providerName(item), this.when(item.slotStart), item.advice) ?? [];
       if (words) this.tell(words, tone);
     }
   }

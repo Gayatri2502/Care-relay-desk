@@ -89,16 +89,27 @@ function styleFor(c) {
 }
 
 export class IndiaMap {
-  constructor(container, { onPick, onPoint = () => {} }) {
+  /** False when the browser cannot draw it: 3D graphics are switched off, or blocked. */
+  static possible() {
+    const probe = document.createElement("canvas");
+    return Boolean(probe.getContext("webgl2") ?? probe.getContext("webgl"));
+  }
+
+  /** onTiles(true or false): the streets came, or the map service did not answer. */
+  constructor(container, { onPick, onPoint = () => {}, onTiles = () => {} }) {
     this.view = new MapView({
       container, style: styleFor(readColours()), center: [79, 22], zoom: 4, minZoom: 3.5, maxZoom: 17,
       attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false, keyboard: false,
     });
+    let said = null;
+    const tell = (well) => { if (well !== said) onTiles(said = well); };
+    this.again = () => { said = null; this.#repaint(); };
     this.view.touchZoomRotate.disableRotation();
     this.view.getCanvas().tabIndex = -1; // The panel lists the same places, and the zoom buttons work by keyboard.
     this.view.getCanvas().removeAttribute("aria-label");
     this.view.getCanvas().removeAttribute("role");
-    this.view.on("error", (event) => { if (event.error?.message?.startsWith("layers[")) console.error(event.error); }); // A tile that did not load. The rest of the map goes on.
+    this.view.on("error", (event) => { if (event.error?.message?.startsWith("layers[")) console.error(event.error); else if (event.sourceId === "osm") tell(false); }); // The pins still show without the streets.
+    this.view.on("sourcedata", ({ sourceId, tile }) => { if (sourceId === "osm" && tile?.state === "loaded") tell(true); });
     this.view.on("click", (event) => {
       const [hit] = this.ready ? this.view.queryRenderedFeatures(event.point, { layers: ["hospital-hit"] }) : [];
       if (hit) onPick(hit.id ?? hit.properties.id);
@@ -107,10 +118,12 @@ export class IndiaMap {
     this.view.on("mouseenter", "hospital-hit", () => { this.view.getCanvas().style.cursor = "pointer"; });
     this.view.on("mouseleave", "hospital-hit", () => { this.view.getCanvas().style.cursor = ""; });
     this.view.on("style.load", () => { this.ready = true; this.#fill(); });
-    const repaint = () => { this.ready = false; this.view.setStyle(styleFor(readColours()), { diff: false }); };
+    const repaint = () => this.#repaint();
     new MutationObserver(repaint).observe(document.documentElement, { attributeFilter: ["data-theme"] });
     matchMedia("(prefers-color-scheme: dark)").addEventListener("change", repaint);
   }
+
+  #repaint() { this.ready = false; this.view.setStyle(styleFor(readColours()), { diff: false }); }
 
   /** Shows a PIN code's area and the hospitals around it. */
   show({ place, hospitals }) {

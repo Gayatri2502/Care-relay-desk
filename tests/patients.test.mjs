@@ -71,7 +71,7 @@ test("locked text opens only with the right key, in the right place, unchanged",
 test("a database without a key is refused, so nothing is ever stored in the open", async () => {
   const answer = await new Browser({ DATABASE_URL: "postgres://127.0.0.1:1/none" }).get("me");
   assert.equal(answer.status, 503);
-  assert.match(answer.reason, /PATIENT_DATA_KEY is missing/);
+  assert.match(answer.reason, /not fully switched on yet/);
 });
 
 for (const [name, env] of Object.entries(STORES)) {

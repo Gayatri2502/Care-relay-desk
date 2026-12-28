@@ -152,6 +152,52 @@ test("when the website cannot be reached, the pop-up says so and nothing says bo
   assert.match(care.sheet.problem, /could not reach the website/);
 });
 
+test("advice after a visit: the patient reads it, headquarters does not, and a strange answer is refused", async () => {
+  const { care, network, visitor, as, told } = await setUp();
+  await asPatient(care, "asha-demo");
+  open(care, "Blue Kite Clinic");
+  await care.confirmBooking();
+  const { id } = care.sheet;
+  await as("blue-kite-clinic", "answer", { id, answer: "arrived" });
+  const done = { id, answer: "completed", late: "0", advice: "Rest <b>today</b>.", back: "7" };
+  assert.equal((await as("blue-kite-clinic", "answer", { ...done, back: "9999" })).field, "back");
+  assert.equal((await as("blue-kite-clinic", "answer", done)).ok, true);
+  await network.look();
+  assert.match(told.at(-1).text, /completed\. Their advice is under My visits/);
+  care.closeSheet();
+  care.showPart("history");
+  assert.match(careView(care), /Rest &lt;b&gt;today&lt;\/b&gt;\.[^]*Come back around <b>Mon 4 Jan<\/b>/);
+  const hq = await visitor.signedIn("hq", "hq", DEMO_PASSWORD.hq);
+  assert.equal(hq.booking(id).status, "completed");
+  assert.doesNotMatch(JSON.stringify(hq.state), /Rest/);
+});
+
+test("only a confirmed visit goes into a calendar, and moving it sends a newer entry", async () => {
+  const { care, told } = await setUp();
+  const files = [];
+  care.save = (name, text) => files.push({ name, text });
+  await asPatient(care, "asha-demo");
+  open(care, "Lantern Hill Hospital");
+  await care.confirmBooking();
+  assert.doesNotMatch(shown(care), /Add to calendar/);
+  assert.equal(care.addToCalendar(care.sheet.id).ok, false);
+  open(care, "Blue Kite Clinic");
+  care.chooseSlot(care.times[6].at);
+  await care.confirmBooking();
+  const { id } = care.sheet;
+  assert.match(shown(care), /Add to calendar/);
+  care.addToCalendar(id);
+  assert.match(told.at(-1).text, /calendar file is saved/);
+  care.askMove(id);
+  care.chooseSlot(care.times[10].at);
+  await care.confirmBooking();
+  care.addToCalendar(id);
+  const [first, second] = files.map(({ text }) => ({ uid: text.match(/UID:(.*)/)[1], turn: Number(text.match(/SEQUENCE:(\d+)/)[1]), start: text.match(/DTSTART:(.*)/)[1] }));
+  assert.equal(first.uid, second.uid);
+  assert.ok(second.turn > first.turn && second.start !== first.start);
+  assert.doesNotMatch(files[0].text, /General doctor|Asha/, "calendars are often shared");
+});
+
 test("filters, search words and a full day", async () => {
   const { care } = await setUp();
   const names = () => care.list().soon.map((item) => item.provider.name);

@@ -10,7 +10,7 @@ import { change } from "./network/panel-network.js";
 import { KINDS, STAGES } from "./network/records.js";
 import { DAYS, ask, button, daysText, hoursText, link, profileForm, said, signInScreen, sr, startPanel, tag, then } from "./panel.js";
 import { freshTable, table } from "./table.js";
-import { STATUS, statusOptions, statusTag, timeline } from "./visit-parts.js";
+import { STATUS, adviceText, statusOptions, statusTag, timeline } from "./visit-parts.js";
 
 const TABS = { today: "Today", visits: "Appointments", patients: "Patients", doctors: "Doctors and times", tasks: "Follow-ups", profile: "Profile" };
 const LATE = 10 * MINUTE; // After the start. Then somebody should say if the patient came.
@@ -201,6 +201,7 @@ const SCREENS = {
 };
 
 /* ---- Pop-ups ---- */
+const BACK = [["", "No need to come back"], [3, "In 3 days"], [7, "In a week"], [14, "In two weeks"], [30, "In a month"], [90, "In three months"]];
 const DUE = [[0, "Today"], [1, "Tomorrow"], [3, "In 3 days"], [7, "In a week"], [30, "In a month"]];
 const taskForm = (panel, patientId) => `<form class="stack" data-form="addTask" novalidate>
   ${patientId ? `<input type="hidden" name="patientId" value="${esc(patientId)}">` : select({ name: "patientId", label: "Patient", options: panel.network.patientsOf(panel.me).map((item) => [item.id, item.name]) })}
@@ -218,6 +219,7 @@ const sheets = {
     const patient = panel.network.patient(item.patientId);
     return { title: `${patient?.name ?? "A patient"}, ${panel.when(item.slotStart)}`, html: `<div>${statusTag(item.status)}</div>
       <dl class="facts num"><dt>Doctor</dt><dd>${esc(panel.network.doctorName(item))}</dd><dt>Care</dt><dd>${care(item.service)}</dd><dt>Patient</dt><dd>${patient ? `${patient.age} years${patient.language ? `, ${esc(patient.language)}` : ""}${patient.phone ? `, ${esc(patient.phone)}` : ""}` : "Not known"}</dd>${item.reason ? `<dt>Reason</dt><dd>${esc(item.reason)}</dd>` : ""}</dl>
+      ${adviceText(item, (ms) => dayIn(ms, panel.network.zone, panel.network.clock()))}
       ${timeline(item, panel.when)}
       <div class="actions">${steps(panel, item, true)}${button("Patient record", "openPatient", item.patientId, "button mini")}</div>` };
   },
@@ -225,7 +227,9 @@ const sheets = {
     <form class="stack" data-form="decline" novalidate>${input({ name: "reason", label: "Reason for the patient, if you like", more: 'maxlength="120"' })}<div class="actions"><button class="button danger" type="submit">Yes, decline</button>${button("No, go back", "closeSheet")}</div></form>` }),
   miss: (panel, { id }) => ask({ title: "Mark this appointment as missed?", yes: "Yes, they missed it", action: "miss", value: id, no: "No, go back", html: `${visitLine(panel, id)}<p>You can't undo this.</p>` }),
   finish: (panel, { id }) => ({ title: "Complete this appointment", html: `${visitLine(panel, id)}
-    <form class="stack" data-form="finish" novalidate>${input({ name: "late", label: "How many minutes late did it start?", value: 0, hint: "This keeps the times that patients see honest.", more: 'inputmode="numeric" maxlength="3" required' })}<div class="actions"><button class="button primary" type="submit">Complete</button></div></form>` }),
+    <form class="stack" data-form="finish" novalidate>${input({ name: "late", label: "How many minutes late did it start?", value: 0, hint: "This keeps the times that patients see honest.", more: 'inputmode="numeric" maxlength="3" required' })}
+    ${area({ name: "advice", label: "Advice for the patient, if you like", max: 400 })}<p class="small">The patient reads it under My visits. Headquarters does not see it. Please don't write real medical facts in this demo.</p>${select({ name: "back", label: "Come back", options: BACK, value: "" })}
+    <div class="actions"><button class="button primary" type="submit">Complete</button></div></form>` }),
   task: (panel) => ({ title: "Add a follow-up", html: taskForm(panel) }),
   patientTask: (panel, { id }) => ({ title: `Follow-up for ${nameOf(panel, id)}`, html: taskForm(panel, id) }),
   doctor(panel, { id }) {

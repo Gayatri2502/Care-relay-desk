@@ -172,11 +172,18 @@ const DESK = {
   },
 };
 
+/** The visitor gets plain words. Our own log gets the name of the missing setting. */
+const NOT_SET_UP = "This website is not fully switched on yet, so sign-in and booking don't work. We are sorry. In an emergency, dial 112.";
+export function notSetUp() {
+  console.error("PATIENT_DATA_KEY is missing for this environment. Add it, and deploy again.");
+  return new Refusal(NOT_SET_UP, 503);
+}
+
 let shared = null; // One database pool for each running copy of the function.
 function connect(env) {
   const address = databaseUrl(env);
   if (!address) return { vault: new Vault(env.PATIENT_DATA_KEY) };
-  if (!env.PATIENT_DATA_KEY) throw new Refusal("Sign-in is not set up yet: PATIENT_DATA_KEY is missing.", 503);
+  if (!env.PATIENT_DATA_KEY) throw notSetUp();
   shared ??= DatabaseStore.open(address, new Vault(env.PATIENT_DATA_KEY), DEMO);
   // A database that could not be reached once is asked again by the next request.
   return shared.catch((error) => { shared = null; throw error; });

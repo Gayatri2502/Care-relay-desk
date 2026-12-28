@@ -3,6 +3,7 @@ button to headquarters' table, on one device and on two, and what happens when s
 
 import json
 import re
+from pathlib import Path
 
 import pytest
 from axe_playwright_python.sync_playwright import Axe
@@ -621,6 +622,79 @@ def test_the_booking_stays_after_the_page_is_loaded_again(visitor, site):
     tab(page, "Appointments")
     page.fill("#visits-word", "asha")
     expect(row(page, "visits", when)).to_contain_text("Confirmed")
+
+
+def test_a_visit_goes_into_the_calendar_and_the_advice_reaches_only_the_patient(people):
+    patient, provider, hq = people["patient"], people["provider"], people["hq"]
+    when = book(patient, day=2, time=5)
+    visit(patient, when).locator("[data-do='care.openVisit']").first.click()
+    with patient.expect_download() as saved:
+        patient.click(f"{POP} >> text=Add to calendar")
+    text = Path(saved.value.path()).read_text()
+    assert saved.value.suggested_filename == "visit.ics"
+    assert "SUMMARY:Visit at Blue Kite Clinic" in text and text.count("BEGIN:VALARM") == 2 and "Asha" not in text
+    patient.keyboard.press("Escape")
+
+    tab(provider, "Appointments")
+    provider.fill("#visits-word", "Asha")
+    row(provider, "visits", when).get_by_role("button", name="Check in").click()
+    row(provider, "visits", when).get_by_role("button", name="Complete").click()
+    provider.fill(f"{POP} [name=advice]", "Drink water and rest.")
+    provider.select_option(f"{POP} [name=back]", "7")
+    provider.click(f"{POP} button[type=submit]")
+    expect(row(provider, "visits", when)).to_contain_text("Completed")
+    patient.locator("[data-do='care.showPart'][data-value=history]").click()
+    expect(visit(patient, when)).to_contain_text("Drink water and rest.", timeout=15_000)
+    expect(visit(patient, when)).to_contain_text("Come back around")
+    tab(hq, "Appointments")
+    hq.fill("#visits-word", "Asha")
+    expect(row(hq, "visits", when)).to_contain_text("Completed", timeout=15_000)
+    assert "Drink water" not in hq.content()
+
+
+# ---- When something goes wrong ----
+def test_a_first_answer_that_is_lost_comes_by_itself_later(context):
+    page = context.new_page()
+    lost = []
+
+    def lose(route):
+        lost.append(1)
+        route.abort() if len(lost) == 1 else route.continue_()
+
+    page.route("**/api/care/patient", lose)
+    page.goto(CARE)
+    expect(page.locator("[data-provider]").first).to_be_visible(timeout=25_000)
+    assert len(lost) > 1
+
+
+def test_a_slow_start_says_that_it_is_still_working(context):
+    page = context.new_page()
+    page.route("**/api/care/patient", lambda route: None)
+    page.goto(CARE)
+    note = page.locator(".slow-note")
+    expect(note).to_have_css("opacity", "0")
+    expect(note).to_have_css("opacity", "1", timeout=6000)
+
+
+def test_the_map_says_when_it_cannot_load_and_tries_again_on_request(context):
+    page = context.new_page()
+    broken = [True]
+    page.route("**/india-map.js*", lambda route: route.abort() if broken[0] else route.continue_())
+    page.goto(CARE)
+    note = page.locator("#map-note")
+    expect(note).to_contain_text("The map didn't load.")
+    expect(page.locator("[data-provider]").first).to_be_visible()  # The list does not need the map.
+    broken[0] = False
+    page.click("#map-again")
+    expect(note).to_contain_text("The streets didn't load.", timeout=15_000)  # Tests never get the tiles.
+
+
+def test_a_browser_without_3d_graphics_is_told_so(context):
+    page = context.new_page()
+    page.add_init_script("HTMLCanvasElement.prototype.getContext = () => null")
+    page.goto(CARE)
+    expect(page.locator("#map-note")).to_contain_text("can't draw the map")
+    expect(page.locator("#map-again")).to_be_hidden()
 
 
 # ---- The assistant ----
