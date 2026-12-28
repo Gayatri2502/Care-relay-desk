@@ -27,6 +27,10 @@ test("the build puts the environment's addresses into every file", () => {
 
 test("a missing or wrong address stops the build, so no dead link is published", () => {
   assert.match(build({ CARE_URL: "https://care.test/" }).stderr, /CLINIC_URL must be an https address/);
+  const slash = build({ CARE_URL: "https://care.test", CLINIC_URL: " https://clinic.test " });
+  assert.equal(slash.status, 0, "a forgotten / is added");
+  assert.match(slash.stderr, /has no AI key[^]*PATIENT_DATA_KEY is not set/);
+  assert.deepEqual(json("dist/care/agent-manifest.json").allowed_peers, ["https://clinic.test"]);
   assert.match(build({ ...ADDRESSES, CARE_URL: "http://care.test/" }).stderr, /CARE_URL must be/);
   assert.match(build({ ...ADDRESSES, BOOKING_API_URL: "service.test" }).stderr, /BOOKING_API_URL must be/);
 });

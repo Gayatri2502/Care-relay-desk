@@ -188,7 +188,7 @@ export class Network extends Records {
 
   /* ---- The provider ---- */
   /** answer is accepted, declined, arrived, completed or missed. Only the next step is allowed. */
-  answer(id, providerId, answer, { reason = "", late = "0" } = {}) {
+  answer(id, providerId, answer, { reason = "", late = "0", advice = "", back = "" } = {}) {
     return this.#change((draft) => {
       const booking = draft.bookings.find((item) => item.id === id && item.providerId === providerId);
       const provider = draft.providers.find((item) => item.id === providerId);
@@ -198,7 +198,12 @@ export class Network extends Records {
       if (answer === "completed") {
         const minutes = whole(late);
         if (!between(minutes, 0, 240)) return refuse("Please type the minutes, from 0 to 240.", "late");
+        const days = back === "" ? 0 : whole(back);
+        if (!between(days, 0, 365)) return refuse("Please choose when the patient should come back.", "back");
         provider.delays = [...provider.delays, minutes].slice(-20);
+        const text = words(advice, 400);
+        // For the patient only. Headquarters never gets it.
+        if (text || days) booking.advice = { text, backAt: days ? this.clock() + days * DAY : null };
       }
       if (answer === "accepted") provider.accepted += 1;
       if (answer === "declined") {

@@ -239,7 +239,7 @@ then go to the service in `service/`.
 ### The sign-in key
 
 The three panels need this in the **care** project, once for Development and once for Production. Without it they
-say that sign-in is not set up:
+say that the website is not fully switched on yet:
 
 | Variable | What it holds |
 | --- | --- |
@@ -283,6 +283,28 @@ anywhere. It creates its own tables.
 | --- | --- |
 | `DATABASE_URL` | The PostgreSQL address, with its password. Keep it secret |
 | `SITE_ORIGINS` | The two sites, separated by a comma, with no "/" at the end |
+
+## When something goes wrong
+
+Ask the websites themselves first. This only reads, and it says what to do about each problem:
+
+```
+npm run check-live                 # Development
+npm run check-live -- production   # Production
+```
+
+It reads `/api/health`, which says which parts are ready and never what a setting holds. The build log also
+names a missing key. `npm run check-ai` tests the AI key itself.
+
+| What a visitor sees | Likely reason | What the site does | What you do |
+| --- | --- | --- | --- |
+| "Not fully switched on yet" | No `PATIENT_DATA_KEY` | Shows the 112 advice | Add the key, and deploy again |
+| No "Need help?" button | No AI key, or a wrong one | Every button still works | Add the key in both projects, and deploy again |
+| "Still working" on the first visit | The free database slept | Asks again by itself | Nothing |
+| "The clinics aren't answering" | The clinic site is down, or publishes no open times | Offers to try again | Look at the clinic project's newest deployment |
+| "The map didn't load" or "The streets didn't load" | The network, or the free map service | Keeps the list, and offers to reload the map | Nothing |
+| "This browser can't draw the map" | 3D graphics are off in the browser | Keeps the list | Use another browser |
+| Changes are not on the page | The build failed | Keeps the last good version | Read the build log. A missing "/" at the end of an address no longer stops it |
 
 ## Tests
 

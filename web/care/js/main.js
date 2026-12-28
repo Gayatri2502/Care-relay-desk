@@ -57,7 +57,8 @@ function renderView(moved, part) {
     const caret = active?.type === "search" ? active.selectionStart : null;
     view.innerHTML = last = html;
     if (active && !moved) {
-      const target = again && view.querySelector(again);
+      // A form's own button has neither an id nor a name of what it does, so its words find it.
+      const target = again ? view.querySelector(again) : [...view.querySelectorAll(active.tagName)].find((item) => item.textContent === active.textContent);
       (target ?? view.querySelector("h1"))?.focus({ preventScroll: true });
       if (target && caret !== null) target.setSelectionRange(caret, caret);
     }
@@ -155,11 +156,35 @@ function careOnMap() {
   return { place: { pin: `${lat} ${lon} ${care.radiusKm}`, lat, lon, outline }, hospitals, mark: care.step === "find" ? matches[0]?.provider.id : hospitals[0]?.id };
 }
 
+/** Why the map is empty, and what helps. The lists never need the map. */
+const MAP_NOTES = {
+  off: ["This browser can't draw the map: its 3D graphics (WebGL) are off. The list has the same places.", false],
+  failed: ["The map didn't load. The list has the same places.", true],
+  streets: ["The streets didn't load. The places and the list still work.", true],
+};
+let mapNote = "";
+function noteOnMap(name) {
+  if (name === mapNote) return;
+  mapNote = name;
+  const [text, again] = MAP_NOTES[name] ?? ["", false];
+  $("#map-note span").textContent = text;
+  $("#map-again").hidden = !again;
+  $("#map-note").hidden = !text;
+}
+async function mapAgain() {
+  const failed = mapNote === "failed";
+  noteOnMap("");
+  if (failed) return renderMap();
+  (await india)?.again();
+}
+
 let indiaKey = "";
 async function renderIndia({ place, hospitals, mark }) {
+  if (["off", "failed"].includes(mapNote)) return; // Until the visitor asks for it again.
   try {
-    india ??= import("./india-map.js").then(({ IndiaMap }) => new IndiaMap($("#india-map"), { onPick: pickFromMap, onPoint: moveOnIndia }));
+    india ??= import("./india-map.js").then(({ IndiaMap }) => (IndiaMap.possible() ? new IndiaMap($("#india-map"), { onPick: pickFromMap, onPoint: moveOnIndia, onTiles: (well) => noteOnMap(well ? "" : "streets") }) : null));
     const view = await india;
+    if (!view) { india = null; return noteOnMap("off"); }
     const key = `${place.pin} ${hospitals.map(({ id, name }) => id + name).join()} ${mark}`;
     if (key === indiaKey) return;
     indiaKey = key;
@@ -168,6 +193,7 @@ async function renderIndia({ place, hospitals, mark }) {
     if (mark) view.mark(mark);
   } catch (error) {
     india = null; // The panel lists the same places.
+    noteOnMap("failed");
     console.error("The map did not load", error);
   }
 }
@@ -177,7 +203,10 @@ async function startMap() {
   if (starting) return;
   starting = true;
   const { ok } = await page.readHospitals();
-  if (!ok) return; // The panel lists the same places.
+  if (!ok) { // The panel lists the same places. The next time that the page draws it, it tries again.
+    setTimeout(() => { starting = false; }, 5000);
+    return;
+  }
   map = new AreaMap($("#map"), { data: page.realMap, onPick: pickFromMap, onPoint: moveOnMap });
   measure();
   renderMap();
@@ -241,7 +270,7 @@ function measure() {
   const free = freeSpace();
   $("#map-tools").style.right = wide.matches ? `${innerWidth - free.x - free.width + 20}px` : "";
   map?.setFreeSpace(free);
-  india?.then((view) => view.setFreeSpace(indiaSpace())).catch(() => {});
+  india?.then((view) => view?.setFreeSpace(indiaSpace())).catch(() => {});
 }
 addEventListener("resize", measure);
 
@@ -310,6 +339,7 @@ for (const type of ["pointerover", "focusin"]) {
 }
 $("#zoom-in").addEventListener("click", () => zoomMap(1));
 $("#zoom-out").addEventListener("click", () => zoomMap(-1));
+$("#map-again").addEventListener("click", mapAgain);
 $("#sos-sheet").addEventListener("toggle", (event) => { if (event.newState === "closed") { $("#sos-stopped").hidden = true; page.hand?.offer(""); } });
 $("#assistant-open").addEventListener("click", () => showAssistant(true));
 $("#assistant-close").addEventListener("click", () => showAssistant(false));

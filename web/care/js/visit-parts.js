@@ -10,6 +10,9 @@ export const STATUS = {
 export const statusTag = (status) => `<span class="tag ${STATUS[status][0]}">${STATUS[status][1]}</span>`;
 export const statusOptions = Object.entries(STATUS).map(([id, [, label]]) => [id, label]);
 
+/** What the provider told the patient after the visit. */
+export const adviceText = ({ advice }, day) => (advice ? `<div class="advice"><h3 class="small">Advice after the visit</h3>${advice.text ? `<p>${esc(advice.text)}</p>` : ""}${advice.backAt ? `<p class="num">Come back around <b>${esc(day(advice.backAt))}</b>.</p>` : ""}</div>` : "");
+
 /** A patient asks for a time or books it. The other steps have the name of their status. */
 const DID = { requested: "Asked for", accepted: "Booked" };
 const BY = { patient: "by the patient", provider: "by the provider", HQ: "by headquarters" };

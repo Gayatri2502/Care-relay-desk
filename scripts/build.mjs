@@ -6,6 +6,7 @@ import { extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fillAddresses, holdsAddresses } from "./addresses.mjs";
 import { addVersions } from "./versions.mjs";
+import { models } from "../server/model.js";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const from = (...parts) => join(root, "web", ...parts);
@@ -28,18 +29,26 @@ function replaceOnce(file, pattern, text) {
   writeFileSync(file, after);
 }
 
+/** The site works without these, but not all of it. The build says so in its log and goes on. */
+function noteMissing(env) {
+  if (!models(null, env).ok) console.warn("Note: the assistant has no AI key in this environment. It stays hidden, and the contest's official check fails. The README says how to add one.");
+  if (!env.PATIENT_DATA_KEY) console.warn("Note: PATIENT_DATA_KEY is not set for this environment. On the care site, nobody can sign in. The clinic site does not need it.");
+}
+
 /** This environment's addresses, or null for a build on your own computer. */
 function readAddresses() {
   const { CARE_URL, CLINIC_URL, BOOKING_API_URL, VERCEL } = process.env;
   if (!CARE_URL && !CLINIC_URL && !VERCEL) return null;
   const site = (name) => {
-    const value = process.env[name];
+    // A forgotten "/" at the end is not worth a failed build.
+    const value = process.env[name]?.trim().replace(/^(https:\/\/[a-z0-9.-]+)$/, "$1/");
     // Stops the build, so a site with dead links is never published.
     if (!/^https:\/\/[a-z0-9.-]+\/$/.test(value ?? "")) {
       throw new Error(`${name} must be an https address that ends with "/". It is: ${value ?? "not set"}`);
     }
     return value.slice(0, -1);
   };
+  if (VERCEL) noteMissing(process.env);
   const bookingApi = BOOKING_API_URL ? site("BOOKING_API_URL") : "";
   return {
     care: site("CARE_URL"),

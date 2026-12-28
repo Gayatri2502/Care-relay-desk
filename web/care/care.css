@@ -46,6 +46,8 @@
 .map-tools { position: fixed; z-index: 3; left: calc(var(--gap) * 2 + var(--wide)); right: var(--gap); bottom: var(--gap); display: flex; justify-content: space-between; align-items: end; pointer-events: none; }
 .map-tools > * { pointer-events: auto; }
 .credit { padding: 3px 9px; border-radius: 8px; background: var(--solid); color: var(--ink); font-size: 12px; }
+.map-note { position: absolute; left: 0; bottom: 34px; max-width: min(100%, 440px); padding: 7px 11px; border-radius: 10px; background: var(--solid); color: var(--ink); font-size: 13px; }
+body:not(.nationwide) .map-note { display: none; }
 .zoom { display: grid; padding: 4px; margin-bottom: 58px; border-radius: 30px; font-size: 20px; line-height: 1; }
 .zoom button:disabled { opacity: .35; }
 
@@ -119,6 +121,9 @@
 .next time { font-weight: 700; }
 .reference { font-size: 20px; font-weight: 700; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .loading { height: 96px; border-radius: var(--r-card); background: var(--fill); animation: pulse 1.2s infinite alternate ease-in-out; }
+/* Shows by itself when the server takes longer than usual. */
+.slow-note { margin-top: 10px; animation: late-in .3s 2.5s both; }
+@keyframes late-in { from { opacity: 0; } }
 @keyframes pulse { to { opacity: .45; } }
 .sos-lines { display: grid; gap: 8px; font-size: 16px; font-weight: 600; line-height: 1.4; }
 
@@ -145,6 +150,7 @@
   .panel { position: relative; left: auto; top: auto; width: auto; max-width: 620px; max-height: none; margin: calc(var(--top) + 26dvh) auto 76px; }
   .scroller { overflow: visible; }
   .map-tools { position: absolute; left: 14px; right: 14px; top: calc(var(--top) + 26dvh - 54px); bottom: auto; }
+  .map-note { bottom: calc(100% + 6px); }
   .zoom { display: flex; margin: 0; }
   /* Round, small and on the left, so it never hides a booking button. */
   .ask { right: auto; left: var(--gap); width: 48px; height: 48px; min-height: 0; padding: 0; justify-content: center; }

@@ -100,6 +100,8 @@ The panels don't link to each other, so open each address yourself. Each sign-in
 7. Sign out, sign in as `ananya-demo`, choose **Clinics** and **Find my clinic**. No clinic fits, so choose **Ask for a call back**.
    `hq.html` shows it under **Needs your attention**. Press **Answer**, then **Mark as answered**, and the care site says so.
 8. On **Book**, tick **Only places with a step-free entrance**. The list keeps only places whose profile says so.
+9. Press **Add to calendar** on a confirmed visit. The file reminds you one day before, and 10 minutes before you must leave.
+10. In `partner.html`, press **Complete** and write some advice. The patient reads it in **My visits**, **History**. Headquarters never sees it.
 
 To use a second device, open **Account** on the first one, and type its demo code on the second one's sign-in page.
 
@@ -131,4 +133,4 @@ picture: do not mark a hospital on the map, and do not scroll the list.
 - [ ] Take one screenshot of the assistant's real answer. `docs/screenshots/` has six of the pages
 - [ ] Upload the video to YouTube as public
 - [ ] Confirm that every entrant is eligible, and name one representative
-- [ ] Release to `main`, run the official check on Production, and submit on Devpost
+- [ ] Release to `main`, run `npm run check-live -- production` and the official check on Production, and submit on Devpost

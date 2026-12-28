@@ -12,6 +12,7 @@
     "agents": "node scripts/agents.mjs",
     "build": "node scripts/build.mjs",
     "test": "node --test --test-timeout=60000 tests/*.test.mjs",
+    "check-live": "node scripts/check-live.mjs",
     "check-ai": "node scripts/check-ai.mjs"
   },
   "dependencies": {

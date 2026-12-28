@@ -315,3 +315,7 @@ details[open] > summary { margin-bottom: 10px; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
 }
+
+/* What the provider told the patient after a visit. */
+.advice { padding: 10px 12px; border-left: 3px solid var(--accent); border-radius: 8px; background: var(--fill); }
+.advice p { overflow-wrap: anywhere; }

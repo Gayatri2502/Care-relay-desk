@@ -8,7 +8,7 @@ import { CHECK_IN_MIN } from "./reachability.js";
 import { BOOK_DAYS, EXCLUDED, minuteOfDay, usualDelay } from "./network/matching.js";
 import { KINDS } from "./network/records.js";
 import { demoCode, demoPatients, newAccountFields, openDemoForm, passwordForm, personFields, signInForm } from "./sign-in.js";
-import { statusTag, timeline } from "./visit-parts.js";
+import { adviceText, statusTag, timeline } from "./visit-parts.js";
 
 const button = (label, action, { value = "", kind = "button", more = "" } = {}) =>
   `<button class="${kind}" type="button" data-do="care.${action}"${value === "" ? "" : ` data-value="${esc(value)}"`} ${more}>${label}</button>`;
@@ -120,6 +120,7 @@ function visit(care, item) {
     <header><h3>${button(`${esc(name)}${sr("Show the details")}`, "openVisit", { value: item.id, kind: "link" })}</h3>${statusTag(item.status)}</header>
     <p class="num"><b>${first(care.when(item.slotStart))}</b>${doctor && doctor !== name ? ` with ${esc(doctor)}` : ""}</p>
     <p class="small num">${esc(departmentName(item.service))}.${item.status === "accepted" ? ` Leave by ${esc(care.when(care.leaveBy(item)))}.` : ""}${item.status === "requested" ? ` They answer by ${esc(care.when(item.answerBy))}.` : ""}${item.reason ? ` They wrote: ${esc(item.reason)}` : ""}</p>
+    ${adviceText(item, (ms) => dayIn(ms, care.zone, care.now))}
     ${act[item.status] && still ? `<div class="actions">${act[item.status]}</div>` : ""}
   </li>`;
 }
@@ -127,12 +128,13 @@ function visit(care, item) {
 /** Before the server's first answer there is nothing to compare, and "nobody can see you" would be false. */
 const notReady = ({ network }) => (network.problem
   ? `<h1 tabindex="-1">We can't show doctors right now</h1><p class="lead">${esc(network.problem)}</p><div>${button("Try again", "tryAgain", { kind: "button primary" })}</div>`
-  : '<h1 tabindex="-1">Book a doctor</h1><div class="loading"></div>');
+  : '<h1 tabindex="-1">Book a doctor</h1><div class="loading"></div><p class="small slow-note">Still working. The first visit of the day can take a few seconds.</p>');
 
 export const careView = (care) => `<div class="stack">${care.network.ready ? (care.step === "visits" && care.patient ? visits : find)(care) : notReady(care)}</div>`;
 
 /* ---- Pop-ups ---- */
 const PARTS = [["Night", 0, 6 * 60], ["Morning", 6 * 60, 12 * 60], ["Afternoon", 12 * 60, 17 * 60], ["Evening", 17 * 60, 24 * 60]];
+const toCalendar = (id) => button("Add to calendar", "addToCalendar", { value: id });
 const gone = { title: "Not possible any more", tone: "ask", html: `<p>This provider is not taking patients any more. Please choose another one.</p><div class="actions">${button("Back to the list", "open", { kind: "button primary" })}</div>` };
 
 const SHEETS = {
@@ -172,7 +174,7 @@ const SHEETS = {
     const waits = item.status === "requested";
     const line = `<p class="num"><b>${first(care.when(item.slotStart))}</b><br>${esc(name)}, ${esc(care.network.doctorName(item))}</p>`;
     if (what === "cancelled") {
-      return { title: "Your appointment has been successfully cancelled.", tone: "done", html: `${line}<p class="small">The time is free again for someone else.</p>
+      return { title: "Your appointment has been successfully cancelled.", tone: "done", html: `${line}<p class="small">The time is free again for someone else. If you added this visit to your calendar, please delete it there.</p>
         <div class="actions">${button("Done", "closeSheet", { kind: "button primary", more: "data-focus" })}${button("Book another", "open")}</div>` };
     }
     return {
@@ -180,7 +182,8 @@ const SHEETS = {
       tone: waits ? "ask" : "done",
       html: `${line}${waits ? `<p>It is not booked yet. They answer by ${esc(care.when(item.answerBy))}, and you will see it here.</p>`
         : `<p>Your appointment is scheduled. Please arrive a few minutes before your appointment. Leave by <b class="num">${esc(care.when(care.leaveBy(item)))}</b>.</p>`}
-        <div class="actions">${button("Done", "closeSheet", { kind: "button primary", more: "data-focus" })}</div>`,
+        <div class="actions">${button("Done", "closeSheet", { kind: "button primary", more: "data-focus" })}${waits ? "" : toCalendar(id)}</div>
+        ${what === "moved" && !waits ? '<p class="small">Did you add the old time to your calendar? Add it again, and check that the old entry is gone.</p>' : ""}`,
     };
   },
 
@@ -199,8 +202,9 @@ const SHEETS = {
       html: `<div>${statusTag(item.status)}</div>
       <dl class="facts num"><dt>When</dt><dd>${first(care.when(item.slotStart))}</dd><dt>Doctor</dt><dd>${esc(care.network.doctorName(item))}</dd><dt>Care</dt><dd>${esc(departmentName(item.service))}</dd>
         ${provider ? `<dt>Where</dt><dd>${esc(provider.area)}${provider.stepFree ? ". Step-free entrance" : ""}</dd><dt>Fee, paid there</dt><dd>₹${provider.fee}</dd>` : ""}${item.status === "accepted" ? `<dt>Leave by</dt><dd>${first(care.when(care.leaveBy(item)))}</dd>` : ""}${item.reason ? `<dt>They wrote</dt><dd>${esc(item.reason)}</dd>` : ""}</dl>
+      ${adviceText(item, (ms) => dayIn(ms, care.zone, care.now))}
       ${item.changes?.length ? `<section class="stack tight"><h3>What happened</h3>${timeline(item, (ms) => care.when(ms))}</section>` : ""}
-      <div class="actions">${open ? button("Change time", "askMove", { value: id }) + button("Cancel visit", "askCancel", { value: id }) : ""}${button("Close", "closeSheet")}</div>`,
+      <div class="actions">${item.status === "accepted" ? toCalendar(id) : ""}${open ? button("Change time", "askMove", { value: id }) + button("Cancel visit", "askCancel", { value: id }) : ""}${button("Close", "closeSheet")}</div>`,
     };
   },
 

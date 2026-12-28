@@ -98,7 +98,7 @@ export class PanelNetwork extends Records {
   /** The answer got lost, so nobody knows what the server did. The next look finds out. */
   #fail(name, guess, reason) {
     this.problem = reason;
-    if (name !== "look") this.#stale = true;
+    if (name !== "look" || !this.fresh) this.#stale = true; // Also a page that has never had an answer keeps trying by itself.
     this.#guesses.delete(guess);
     if (guess || !this.fresh) this.#show();
     return { ok: false, reason, field: "" };

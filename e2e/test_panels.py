@@ -3,6 +3,7 @@ button to headquarters' table, on one device and on two, and what happens when s
 
 import json
 import re
+from pathlib import Path
 
 import pytest
 from axe_playwright_python.sync_playwright import Axe
@@ -27,9 +28,14 @@ def tab(page, name):
     page.locator("#view nav [data-do=tab]", has_text=name).first.click()
 
 
+def card(page, provider):
+    """A provider's card in the patient's list. By its heading, because another card's reason can name it too."""
+    return page.locator("[data-provider]", has=page.get_by_role("heading", name=provider))
+
+
 def pick(page, provider, day=1, time=2):
     """Opens a provider in the patient's list, and chooses a day and a time. Returns the time's words."""
-    page.locator("[data-provider]", has_text=provider).get_by_role("button", name="Book").click()
+    card(page, provider).get_by_role("button", name="Book").click()
     page.locator(f"{POP} [data-do='care.chooseDay']").nth(day).click()
     page.locator(f"{POP} .times-box button").nth(time).click()
     return page.locator(f"{POP} .chosen b").text_content()
@@ -195,7 +201,7 @@ def test_two_devices_share_one_demo_and_only_one_of_them_gets_the_time(chrome, c
     # Dr. Tara alone does skin care in the evening, so there is one place for each time.
     for page in (laptop, mobile):
         page.select_option("#f-service", "teeth")
-        page.locator("[data-provider]", has_text="Two Bridges Dental").get_by_role("button", name="Book").click()
+        card(page, "Two Bridges Dental").get_by_role("button", name="Book").click()
         page.locator(f"{POP} [data-do='care.chooseDoctor']", has_text="Dr. Aman Example").click()
         page.locator(f"{POP} [data-do='care.chooseDay']").nth(2).click()
         page.locator(f"{POP} .times-box button").nth(6).click()
@@ -409,9 +415,9 @@ def test_what_hq_changes_reaches_the_patient_and_the_provider(people):
     expect(row(hq, "providers", "Blue Kite Clinic")).to_contain_text("Paused")
     expect(provider.locator("#view")).to_contain_text("Headquarters paused your profile", timeout=15_000)
     patient.click("#tab-book")
-    expect(patient.locator("[data-provider]", has_text="Blue Kite Clinic")).to_have_count(0, timeout=15_000)
+    expect(card(patient, "Blue Kite Clinic")).to_have_count(0, timeout=15_000)
     row(hq, "providers", "Blue Kite Clinic").get_by_role("button", name="Go live").click()
-    expect(patient.locator("[data-provider]", has_text="Blue Kite Clinic")).to_have_count(1, timeout=15_000)
+    expect(card(patient, "Blue Kite Clinic")).to_have_count(1, timeout=15_000)
 
 
 def test_a_call_back_request_reaches_headquarters_and_the_patient_sees_the_answer(people):
@@ -438,7 +444,7 @@ def test_a_call_back_request_reaches_headquarters_and_the_patient_sees_the_answe
 
 def test_step_free_only_shows_places_that_say_so(visitor):
     page = visitor.open(f"{CARE}/").page
-    row_of = lambda name: page.locator("[data-provider]", has=page.get_by_role("heading", name=name))  # Another card's reason can name it too.
+    row_of = lambda name: card(page, name)
     expect(row_of("Banyan Lane Clinic")).to_have_count(1)
     page.get_by_label("Only places with a step-free entrance").check()
     expect(page.locator("[data-provider]").first).not_to_contain_text("nearest to you")  # A nearer one may be hidden.
@@ -457,9 +463,9 @@ def test_what_a_provider_changes_reaches_the_patients_list(people):
     patient, provider = people["patient"], people["provider"]
     provider.get_by_role("switch", name="Taking new patients").click()
     said(provider, "You are paused.")
-    expect(patient.locator("[data-provider]", has_text="Blue Kite Clinic")).to_have_count(0, timeout=15_000)
+    expect(card(patient, "Blue Kite Clinic")).to_have_count(0, timeout=15_000)
     provider.get_by_role("switch", name="Taking new patients").click()
-    expect(patient.locator("[data-provider]", has_text="Blue Kite Clinic")).to_have_count(1, timeout=15_000)
+    expect(card(patient, "Blue Kite Clinic")).to_have_count(1, timeout=15_000)
 
     tab(provider, "Doctors")
     provider.click("text=Add a doctor")
@@ -467,7 +473,7 @@ def test_what_a_provider_changes_reaches_the_patients_list(people):
     provider.check(f"{POP} >> text=General doctor")
     provider.click(f"{POP} button[type=submit]")
     said(provider, "Dr. Extra Invented can take visits now.")
-    patient.locator("[data-provider]", has_text="Blue Kite Clinic").get_by_role("button", name="Book").click()
+    card(patient, "Blue Kite Clinic").get_by_role("button", name="Book").click()
     expect(patient.locator(f"{POP} [data-do='care.chooseDoctor']", has_text="Dr. Extra Invented")).to_have_count(1, timeout=15_000)
     patient.keyboard.press("Escape")
     provider.get_by_role("switch", name="Dr. Extra Invented takes visits").click()
@@ -621,6 +627,79 @@ def test_the_booking_stays_after_the_page_is_loaded_again(visitor, site):
     tab(page, "Appointments")
     page.fill("#visits-word", "asha")
     expect(row(page, "visits", when)).to_contain_text("Confirmed")
+
+
+def test_a_visit_goes_into_the_calendar_and_the_advice_reaches_only_the_patient(people):
+    patient, provider, hq = people["patient"], people["provider"], people["hq"]
+    when = book(patient, day=2, time=5)
+    visit(patient, when).locator("[data-do='care.openVisit']").first.click()
+    with patient.expect_download() as saved:
+        patient.click(f"{POP} >> text=Add to calendar")
+    text = Path(saved.value.path()).read_text()
+    assert saved.value.suggested_filename == "visit.ics"
+    assert "SUMMARY:Visit at Blue Kite Clinic" in text and text.count("BEGIN:VALARM") == 2 and "Asha" not in text
+    patient.keyboard.press("Escape")
+
+    tab(provider, "Appointments")
+    provider.fill("#visits-word", "Asha")
+    row(provider, "visits", when).get_by_role("button", name="Check in").click()
+    row(provider, "visits", when).get_by_role("button", name="Complete").click()
+    provider.fill(f"{POP} [name=advice]", "Drink water and rest.")
+    provider.select_option(f"{POP} [name=back]", "7")
+    provider.click(f"{POP} button[type=submit]")
+    expect(row(provider, "visits", when)).to_contain_text("Completed")
+    patient.locator("[data-do='care.showPart'][data-value=history]").click()
+    expect(visit(patient, when)).to_contain_text("Drink water and rest.", timeout=15_000)
+    expect(visit(patient, when)).to_contain_text("Come back around")
+    tab(hq, "Appointments")
+    hq.fill("#visits-word", "Asha")
+    expect(row(hq, "visits", when)).to_contain_text("Completed", timeout=15_000)
+    assert "Drink water" not in hq.content()
+
+
+# ---- When something goes wrong ----
+def test_a_first_answer_that_is_lost_comes_by_itself_later(context):
+    page = context.new_page()
+    lost = []
+
+    def lose(route):
+        lost.append(1)
+        route.abort() if len(lost) == 1 else route.continue_()
+
+    page.route("**/api/care/patient", lose)
+    page.goto(CARE)
+    expect(page.locator("[data-provider]").first).to_be_visible(timeout=25_000)
+    assert len(lost) > 1
+
+
+def test_a_slow_start_says_that_it_is_still_working(context):
+    page = context.new_page()
+    page.route("**/api/care/patient", lambda route: None)
+    page.goto(CARE)
+    note = page.locator(".slow-note")
+    expect(note).to_have_css("opacity", "0")
+    expect(note).to_have_css("opacity", "1", timeout=6000)
+
+
+def test_the_map_says_when_it_cannot_load_and_tries_again_on_request(context):
+    page = context.new_page()
+    broken = [True]
+    page.route("**/india-map.js*", lambda route: route.abort() if broken[0] else route.continue_())
+    page.goto(CARE)
+    note = page.locator("#map-note")
+    expect(note).to_contain_text("The map didn't load.")
+    expect(page.locator("[data-provider]").first).to_be_visible()  # The list does not need the map.
+    broken[0] = False
+    page.click("#map-again")
+    expect(note).to_contain_text("The streets didn't load.", timeout=15_000)  # Tests never get the tiles.
+
+
+def test_a_browser_without_3d_graphics_is_told_so(context):
+    page = context.new_page()
+    page.add_init_script("HTMLCanvasElement.prototype.getContext = () => null")
+    page.goto(CARE)
+    expect(page.locator("#map-note")).to_contain_text("can't draw the map")
+    expect(page.locator("#map-again")).to_be_hidden()
 
 
 # ---- The assistant ----

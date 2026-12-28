@@ -6,7 +6,7 @@
  * records, and each gets only the part that it may see. store.js knows where the records are kept.
  */
 import { fromThisSite, plain } from "../http.js";
-import { desk } from "../patients.js";
+import { desk, notSetUp } from "../patients.js";
 import { Vault } from "../vault.js";
 import { SESSION_LIFE, accountProblem, addAccount, changePassword, demoSignIns, endSession, resetAccount, signIn, startSession, whoIs } from "./accounts.js";
 import { Network } from "./network.js";
@@ -77,7 +77,7 @@ const ACTIONS = {
       saveDoctor: ({ network, me, body }) => network.saveDoctor(me.who, doctorFrom(body)),
       setDoctor: ({ network, me, body }) => network.setDoctor(me.who, text(body.id), body.active === true),
       removeDoctor: ({ network, me, body }) => network.removeDoctor(me.who, text(body.id)),
-      answer: ({ network, me, body }) => network.answer(text(body.id), me.who, text(body.answer), { reason: text(body.reason), late: text(body.late) }).then(done),
+      answer: ({ network, me, body }) => network.answer(text(body.id), me.who, text(body.answer), { reason: text(body.reason), late: text(body.late), advice: text(body.advice), back: text(body.back) }).then(done),
       addNote: ({ network, me, body }) => network.addNote({ providerId: me.who, patientId: text(body.patientId), text: text(body.text) }),
       addTask: ({ network, me, body }) => network.addTask({ providerId: me.who, patientId: text(body.patientId), text: text(body.text), days: text(body.days) }),
       setTask: ({ network, me, body }) => network.setTask(text(body.id), me.who, body.done === true),
@@ -139,7 +139,7 @@ const VIEWS = {
     return {
       providers: state.providers.filter((item) => item.id === who),
       // Not how far the patient lives, and not which other providers they asked.
-      bookings: bookings.map((item) => pick(item, VISIT)),
+      bookings: bookings.map((item) => pick(item, [...VISIT, "advice"])),
       patients: state.patients.filter((item) => asked.has(item.id)).map((item) => pick(item, PERSON)),
       notes: own(state.notes), tasks: own(state.tasks),
     };
@@ -204,7 +204,7 @@ async function turn({ role, name, body, cookie, now, askDesk }, state) {
 export const panel = (role) => async function care(request, env = process.env, now = Date.now()) {
   if (request.method !== "POST") return plain("Not found", 404);
   if (!fromThisSite(request)) return plain("Only this website can use this address.", 403);
-  if (!env.PATIENT_DATA_KEY) return plain("Sign-in is not set up yet: PATIENT_DATA_KEY is missing.", 503);
+  if (!env.PATIENT_DATA_KEY) return plain(notSetUp().message, 503);
   try {
     const sent = await request.text();
     if (sent.length > MOST) return plain("This demo is full. Please start it again at headquarters.", 413);
