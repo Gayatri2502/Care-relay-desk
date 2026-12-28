@@ -28,9 +28,14 @@ def tab(page, name):
     page.locator("#view nav [data-do=tab]", has_text=name).first.click()
 
 
+def card(page, provider):
+    """A provider's card in the patient's list. By its heading, because another card's reason can name it too."""
+    return page.locator("[data-provider]", has=page.get_by_role("heading", name=provider))
+
+
 def pick(page, provider, day=1, time=2):
     """Opens a provider in the patient's list, and chooses a day and a time. Returns the time's words."""
-    page.locator("[data-provider]", has_text=provider).get_by_role("button", name="Book").click()
+    card(page, provider).get_by_role("button", name="Book").click()
     page.locator(f"{POP} [data-do='care.chooseDay']").nth(day).click()
     page.locator(f"{POP} .times-box button").nth(time).click()
     return page.locator(f"{POP} .chosen b").text_content()
@@ -196,7 +201,7 @@ def test_two_devices_share_one_demo_and_only_one_of_them_gets_the_time(chrome, c
     # Dr. Tara alone does skin care in the evening, so there is one place for each time.
     for page in (laptop, mobile):
         page.select_option("#f-service", "teeth")
-        page.locator("[data-provider]", has_text="Two Bridges Dental").get_by_role("button", name="Book").click()
+        card(page, "Two Bridges Dental").get_by_role("button", name="Book").click()
         page.locator(f"{POP} [data-do='care.chooseDoctor']", has_text="Dr. Aman Example").click()
         page.locator(f"{POP} [data-do='care.chooseDay']").nth(2).click()
         page.locator(f"{POP} .times-box button").nth(6).click()
@@ -410,9 +415,9 @@ def test_what_hq_changes_reaches_the_patient_and_the_provider(people):
     expect(row(hq, "providers", "Blue Kite Clinic")).to_contain_text("Paused")
     expect(provider.locator("#view")).to_contain_text("Headquarters paused your profile", timeout=15_000)
     patient.click("#tab-book")
-    expect(patient.locator("[data-provider]", has_text="Blue Kite Clinic")).to_have_count(0, timeout=15_000)
+    expect(card(patient, "Blue Kite Clinic")).to_have_count(0, timeout=15_000)
     row(hq, "providers", "Blue Kite Clinic").get_by_role("button", name="Go live").click()
-    expect(patient.locator("[data-provider]", has_text="Blue Kite Clinic")).to_have_count(1, timeout=15_000)
+    expect(card(patient, "Blue Kite Clinic")).to_have_count(1, timeout=15_000)
 
 
 def test_a_call_back_request_reaches_headquarters_and_the_patient_sees_the_answer(people):
@@ -439,7 +444,7 @@ def test_a_call_back_request_reaches_headquarters_and_the_patient_sees_the_answe
 
 def test_step_free_only_shows_places_that_say_so(visitor):
     page = visitor.open(f"{CARE}/").page
-    row_of = lambda name: page.locator("[data-provider]", has=page.get_by_role("heading", name=name))  # Another card's reason can name it too.
+    row_of = lambda name: card(page, name)
     expect(row_of("Banyan Lane Clinic")).to_have_count(1)
     page.get_by_label("Only places with a step-free entrance").check()
     expect(page.locator("[data-provider]").first).not_to_contain_text("nearest to you")  # A nearer one may be hidden.
@@ -458,9 +463,9 @@ def test_what_a_provider_changes_reaches_the_patients_list(people):
     patient, provider = people["patient"], people["provider"]
     provider.get_by_role("switch", name="Taking new patients").click()
     said(provider, "You are paused.")
-    expect(patient.locator("[data-provider]", has_text="Blue Kite Clinic")).to_have_count(0, timeout=15_000)
+    expect(card(patient, "Blue Kite Clinic")).to_have_count(0, timeout=15_000)
     provider.get_by_role("switch", name="Taking new patients").click()
-    expect(patient.locator("[data-provider]", has_text="Blue Kite Clinic")).to_have_count(1, timeout=15_000)
+    expect(card(patient, "Blue Kite Clinic")).to_have_count(1, timeout=15_000)
 
     tab(provider, "Doctors")
     provider.click("text=Add a doctor")
@@ -468,7 +473,7 @@ def test_what_a_provider_changes_reaches_the_patients_list(people):
     provider.check(f"{POP} >> text=General doctor")
     provider.click(f"{POP} button[type=submit]")
     said(provider, "Dr. Extra Invented can take visits now.")
-    patient.locator("[data-provider]", has_text="Blue Kite Clinic").get_by_role("button", name="Book").click()
+    card(patient, "Blue Kite Clinic").get_by_role("button", name="Book").click()
     expect(patient.locator(f"{POP} [data-do='care.chooseDoctor']", has_text="Dr. Extra Invented")).to_have_count(1, timeout=15_000)
     patient.keyboard.press("Escape")
     provider.get_by_role("switch", name="Dr. Extra Invented takes visits").click()

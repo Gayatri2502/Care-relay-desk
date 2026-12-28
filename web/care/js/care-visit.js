@@ -506,6 +506,16 @@ export class CareVisit {
     this.onCallback?.();
   }
 
+  /** For the assistant: the free times of a provider, or for moving a visit, as in the pop-up. Opens nothing. */
+  timesFor({ id = "", service = this.service, move = "" }) {
+    const visit = move ? this.network.booking(move) : null;
+    const provider = visit?.providerId ?? id;
+    const reach = this.#reach(provider);
+    if (!reach) return [];
+    const travelMin = visit ? this.#driveOf(visit) : reach.travelMin;
+    return this.network.calendar(provider, { from: this.now + (travelMin + CHECK_IN_MIN) * MINUTE, service: visit?.service ?? service, doctorId: visit?.doctorId ?? "", except: move, days: BOOK_DAYS });
+  }
+
   #reminder(item) {
     const left = item.slotStart - this.now;
     const name = left < 0 || left > DAY || item.status !== "accepted" ? "" : left <= HOUR ? "hour" : "day";

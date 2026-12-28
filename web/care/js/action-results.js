@@ -19,6 +19,9 @@ export const RESULTS = {
     patient_chosen: YES, advice: TEXT, demo: TEXT, version: WHOLE,
   }),
   book_care: answer({ status: TEXT, provider: TEXT, visit_time: TEXT, leave_home_by: TEXT, answer_by: TEXT, meaning: TEXT }),
+  find_times: answer({ provider: TEXT, today: TEXT, visit_now: TEXT, times: list(object({ time_id: TEXT, time: TEXT }, ["time_id", "time"])), none: TEXT, version: WHOLE }),
+  move_care: answer({ status: TEXT, provider: TEXT, old_time: TEXT, visit_time: TEXT, leave_home_by: TEXT, meaning: TEXT }),
+  show_emergency_help: answer({ say_this: TEXT, meaning: TEXT }),
   use_demo_patient: answer({ signed_in: YES, meaning: TEXT }),
   set_place: answer({ meaning: TEXT, version: WHOLE }),
   find_slots: answer({

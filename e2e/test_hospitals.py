@@ -299,6 +299,25 @@ def test_the_whole_visit_by_keyboard_on_a_small_phone(chrome, db):
     context.close()
 
 
+def test_news_that_draws_the_page_again_leaves_the_focus_on_the_forms_button(visitor):
+    page = visitor.page
+    page.goto(CARE)
+    page.click("#tab-hospitals")
+    sign_in(page)
+    title(page, "Hello, Asha")
+
+    def with_news(route):
+        answer = route.fetch()
+        news = {"id": "r1", "status": "waiting", "hospital": {"id": "n1", "name": "Test"}, "department": "general", "day": "2027-01-04", "part": "morning"}
+        route.fulfill(response=answer, json=answer.json() | {"requests": [news]})
+
+    page.route("**/api/patient?do=me", with_news)
+    page.focus("text=Show hospitals")
+    page.evaluate("dispatchEvent(new Event('focus'))")
+    expect(page.locator("#view")).to_contain_text("Your visits")
+    assert page.evaluate("document.activeElement.textContent") == "Show hospitals"
+
+
 # ---- The assistant ----
 def finding(department="bones", **more):
     return ScriptedModel(**({

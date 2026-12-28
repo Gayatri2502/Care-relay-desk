@@ -16,6 +16,7 @@ import { kmBetween } from "../web/care/js/india.js";
 import { DEMO_PASSWORD } from "../server/care/accounts.js";
 import { Network } from "../server/care/network.js";
 import { browser } from "./care-server.mjs";
+import { STILL, STOPPED, Stopped } from "../web/shared/agent-hand.js";
 import { json, read, runAction, sitePage } from "./helpers.mjs";
 
 const NOON = Date.parse("2026-12-28T12:00:00+05:30");
@@ -300,6 +301,64 @@ test("the assistant cannot invent a provider, or swap the one that the visitor n
   page.lastMessage = `Please ask ${providers[1].name}`;
   assert.match((await run("book_care", { provider_id: providers[0].provider_id, version })).reason, /another provider/);
   assert.equal(care.visits.some((item) => item.id.startsWith("b-")), false);
+});
+
+test("the assistant finds times on another day, books one, and moves the visit", async () => {
+  const { care, run, page } = await agentPage();
+  assert.match((await run("find_times", { provider_id: "p02" })).reason, /not in the last list/);
+  await asPatient(care, "asha-demo");
+  const { providers } = await run("find_care", { department: "general" });
+  const { provider_id } = providers.find((item) => item.name === "Blue Kite Clinic");
+  const tomorrow = await run("find_times", { provider_id, day: "tomorrow", part: "morning" });
+  assert.ok(tomorrow.times.length > 1 && tomorrow.times.every(({ time }) => /^tomorrow/i.test(time)), JSON.stringify(tomorrow.times));
+  assert.match((await run("find_times", { provider_id, day: "soonish" })).reason, /day must be/);
+
+  // Only a time from the last answer, for the provider it was for.
+  await run("find_times", { provider_id, day: "tomorrow", part: "morning" });
+  assert.match((await run("book_care", { provider_id, time_id: "t99", version: care.version })).reason, /time_id is not in/);
+  const before = care.upcoming.length;
+  const wanted = (await run("find_times", { provider_id, day: "tomorrow", part: "morning" })).times.at(-1);
+  const booked = await run("book_care", { provider_id, time_id: wanted.time_id, version: care.version });
+  assert.deepEqual([booked.ok, booked.visit_time, care.upcoming.length], [true, wanted.time, before + 1], booked.reason);
+
+  // Two visits with the same clinic: the assistant has to ask which one.
+  const same = care.upcoming.filter((item) => care.network.providerName(item) === "Blue Kite Clinic");
+  assert.equal(same.length, 2);
+  assert.match((await run("find_times", { move_visit: "Blue Kite" })).reason, /not clear which/);
+  for (const item of same) {
+    const [clock] = care.when(item.slotStart).match(/\d\d:\d\d/);
+    for (const words of [`Blue Kite Clinic ${clock}`, `blue kite, tomorrow at ${clock}`, clock]) assert.equal((await run("find_times", { move_visit: words })).visit_now, care.when(item.slotStart), words);
+  }
+  assert.match((await run("find_times", { move_visit: "Blue Kite Clinic 03:07" })).reason, /not clear which/);
+  const free = await run("find_times", { move_visit: "next", day: "tomorrow", part: "afternoon" });
+  const [next] = care.upcoming;
+  assert.match((await run("book_care", { provider_id, time_id: "t1", version: free.version })).reason, /time_id is not in/, "a time for a change books nothing new");
+  assert.match((await run("move_care", { time_id: "t1", version: free.version - 1 })).reason, /changed after that answer/);
+  const moved = await run("move_care", { time_id: "t1", version: free.version });
+  assert.deepEqual([moved.ok, moved.visit_time], [true, free.times[0].time], moved.reason);
+  assert.equal(care.upcoming.length, before + 1, "moved, not added");
+  assert.equal(care.when(care.network.booking(next.id).slotStart), free.times[0].time);
+  assert.equal(care.sheet, null, "no pop-up covers the chat");
+  assert.equal(page.care, care);
+});
+
+test("after Stop the assistant books nothing, and the emergency action calls nobody", async () => {
+  const { care, run, page } = await agentPage();
+  await asPatient(care, "asha-demo");
+  const { providers, version } = await run("find_care", { department: "general" });
+  const before = care.visits.length;
+  let presses = 0;
+  // The visitor stops while the pointer is on the last button.
+  page.hand = { ...STILL, press: async (selector) => { presses += 1; if (selector.includes("confirmBooking")) throw new Stopped(); } };
+  const answer = await run("book_care", { provider_id: providers[0].provider_id, version });
+  assert.deepEqual([answer.ok, answer.reason], [false, STOPPED]);
+  assert.ok(presses > 1);
+  assert.equal(care.visits.length, before);
+  let shown = 0;
+  page.showEmergency = () => { shown += 1; };
+  const help = await run("show_emergency_help", {});
+  assert.equal(shown, 1);
+  assert.match(help.meaning, /Nobody was called/);
 });
 
 test("the assistant never gets a name, a phone number or where the visitor is", async () => {

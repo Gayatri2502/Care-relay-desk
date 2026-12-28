@@ -9,15 +9,35 @@ import { session } from "./js/current.js";
 import { KINDS } from "./js/network/records.js";
 import { explain, nearestNote, rankOffers } from "./js/reachability.js";
 import { DEPARTMENTS, departmentName } from "../shared/departments.js";
+import { STILL, STOPPED, Stopped } from "../shared/agent-hand.js";
 import { withResult } from "../shared/results.js";
 import { RESULTS } from "./js/action-results.js";
 import { whyListed } from "./js/india.js";
+import { BOOK_DAYS, dayNumber, minuteOfDay } from "./js/network/matching.js";
 import { directoryRows } from "./js/views.js";
+
+/** The assistant's pointer. It shows each step on the page, and does nothing in the tests. */
+const handOf = (page) => page.hand ?? STILL;
+/** Steps that the visitor can stop. After a stop nothing more happens, and the agent hears why. */
+async function drive(page, steps) {
+  try {
+    return await handOf(page).run(() => steps(handOf(page)));
+  } catch (error) {
+    if (error instanceof Stopped) return { ok: false, reason: STOPPED };
+    throw error;
+  }
+}
+/** Only shows something. What the answer says never depends on it. */
+const show = async (page, steps) => { await drive(page, steps); };
+
+/** For a selector: ids are ours, and anything else is left out. */
+const safe = (id) => String(id).replace(/[^\w.-]/g, "");
 
 const NOTHING = { type: "object", properties: {}, additionalProperties: false };
 const EMERGENCY = "Call 112 now. Do not wait for this service.";
 
 const SIGN_IN = "The visitor can press \"Sign in\" at the top right of the page. One press there opens a demo patient.";
+const NEEDS_SIGN_IN = { ok: false, reason: `Nothing was changed. The visitor is not signed in. ${SIGN_IN}` };
 /** Said as a step to take, because small models pass a plain reason on and stop. */
 const NEEDS_PATIENT = {
   ok: false,
@@ -105,6 +125,7 @@ export async function findSlots(page, { service_code: service, leave_in_minutes:
     .filter((offer) => offer.clinic);
   const results = rankOffers({ now, deadline: page.deadline, offers });
   const best = results[0]?.ok ? results[0] : null;
+  if (best && !wait && page.step === "compare") await show(page, (hand) => hand.point(`#offer-${best.clinic.id}`, "You can reach this one"));
   return {
     ok: true,
     leaving_at: clockText(now),
@@ -147,8 +168,16 @@ export async function useDemoPatient(page, args) {
   if (!care.network.fresh) await care.network.look();
   const { ok, reason, found } = checkDemo(page, args);
   if (!ok) return { ok, reason };
-  const opened = await care.demoByAssistant(found.user);
-  if (!opened.ok) return { ok: false, reason: opened.reason };
+  const opened = await drive(page, async (hand) => {
+    await hand.press("#sign", "Sign in");
+    care.sign();
+    await hand.press(`[data-do="care.demoIn"][data-value="${safe(found.user)}"]`, "This demo patient");
+    return care.demoByAssistant(found.user);
+  });
+  if (!opened.ok) {
+    care.closeSheet();
+    return { ok: false, reason: opened.reason };
+  }
   await page.placeReady;
   page.openedByAssistant = true; // Every answer then says that it is for a demo patient.
   return { ok: true, signed_in: true, meaning: "A demo patient is signed in now, and this site knows where the patient is. Go on with the visitor's question, and say that the answer is for a demo patient." };
@@ -159,6 +188,7 @@ export async function setPlace(page, { place }) {
   await page.placeReady;
   const moved = await page.chooseNamed(place);
   if (!moved.ok) return { ok: false, reason: moved.reason };
+  await show(page, (hand) => hand.point(".near", "You start from here"));
   return { ok: true, meaning: "The page now starts every drive there. Call website_find_slots or website_find_care for the new answer.", version: page.version };
 }
 
@@ -210,9 +240,12 @@ export async function bookSlot(page, args) {
   const { offer_id: slotId, version } = args;
   const check = checkProposal(page, args);
   if (!check.ok) return check;
-  const opened = page.book(slotId, version);
-  if (!opened.ok) return opened;
-  const outcome = await opened.done;
+  const opened = await drive(page, async (hand) => {
+    await hand.press(`#offer-${check.offer.clinicId} .button`, "Book this time");
+    return page.book(slotId, version);
+  });
+  if (!opened.ok) return { ok: false, reason: opened.reason };
+  const outcome = await handOf(page).waiting(opened.done, "Your turn: please finish on the clinic's page");
   if (outcome === "confirmed") {
     const booking = bookingFacts(page);
     return { ok: true, say_this: `${booking.clinic} is booked for ${booking.slot_time}. Your reference is ${booking.reference}. Leave home by ${booking.leave_home_by}.`, booking };
@@ -239,12 +272,22 @@ export async function findCare(page, { department }) {
   if (!care.network.ready) return { ok: false, reason: "The list of providers did not load. The visitor can press \"Try again\" on the Book tab. Nothing was booked." };
   if (care.farAway) return { ok: false, reason: "The demo's providers are far from the place on the page. The Book tab offers to move them to the visitor's area." };
   const child = care.patient && care.patient.age < 16 && department !== "child";
-  if (care.service !== department) care.chooseService(department);
+  const shown = await drive(page, async (hand) => {
+    await openTab(page, hand, "find");
+    if (care.service !== department) {
+      await hand.press("#f-service", `Type of care: ${departmentName(department)}`);
+      care.chooseService(department);
+    }
+    if (!care.sheet) care.find();
+    return { ok: true };
+  });
+  if (!shown.ok) return shown;
   const { matches } = care.search(department);
   // Only these times can be asked for, so the visitor confirms exactly what the answer said.
   care.offered = new Map(matches.slice(0, 4).map((item) => [item.provider.id, { slotStart: item.slotStart, service: department }]));
-  if (page.step === "care" && !care.sheet) care.find();
+  care.offeredTimes = null;
   const [first] = matches;
+  if (first) await show(page, (hand) => hand.point(rowOf(first.provider.id), "This one is soonest"));
   return {
     ok: true,
     type_of_doctor: departmentName(department),
@@ -264,8 +307,158 @@ export async function findCare(page, { department }) {
   };
 }
 
+/** Opens Book ("find") or My visits ("visits") as a press on its button does. */
+async function openTab(page, hand, step) {
+  if (page.step === "care" && page.care.step === step) return;
+  await hand.press(step === "find" ? "#tab-book" : "#tab-visits", step === "find" ? "Book" : "My visits");
+  if (step === "find") page.showCare(); else page.showVisits();
+}
+const rowOf = (id) => `[data-provider="${safe(id)}"]`;
+
+const PARTS = { morning: [0, 12 * 60], afternoon: [12 * 60, 17 * 60], evening: [17 * 60, 24 * 60] };
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const isoDay = (number) => new Date(number * 86_400_000).toISOString().slice(0, 10);
+
+/** The day that the visitor means, as a number, null for any day, or undefined when it can't be read. */
+function dayMeant(text, today) {
+  const word = String(text).trim().toLowerCase();
+  if (!word) return null;
+  if (word === "today") return today;
+  if (word === "tomorrow") return today + 1;
+  if (WEEKDAYS.includes(word)) return today + ((WEEKDAYS.indexOf(word) - ((today + 4) % 7) + 7) % 7); // 1 January 1970 was a Thursday.
+  return /^\d{4}-\d{2}-\d{2}$/.test(word) && !Number.isNaN(Date.parse(word)) ? Date.parse(word) / 86_400_000 : undefined;
+}
+
+/** The open visit that the visitor wants to move: { visit } or { reason }. */
+function visitMeant(care, name) {
+  const wanted = name.trim().toLowerCase();
+  const open = care.upcoming;
+  const time = wanted.match(/\b\d{1,2}:\d{2}\b/)?.[0].padStart(5, "0") ?? "";
+  const provider = wanted.replace(/\b\d{1,2}:\d{2}\b|\b(?:today|tomorrow|at|on)\b|,/g, " ").replace(/\s+/g, " ").trim();
+  const found = wanted === "next" ? open.slice(0, 1) : open.filter((item) => {
+    const theirs = care.network.providerName(item).toLowerCase();
+    return (provider || time) && (theirs.includes(provider) || provider.includes(theirs)) && care.when(item.slotStart).includes(time);
+  });
+  if (found.length === 1) return { visit: found[0] };
+  const list = open.map((item) => `${care.network.providerName(item)}, ${care.when(item.slotStart)}`).join("; ");
+  return { reason: open.length ? `It is not clear which visit is meant. The open visits are: ${list}.` : "The visitor has no open visit." };
+}
+
+/** Free times to choose from: for a new visit, or for a visit that the patient already has. Changes nothing. */
+export async function findTimes(page, { provider_id: id = "", move_visit: name = "", day = "", part = "" }) {
+  const { care } = page;
+  if (!name && !care.offered?.has(id)) return { ok: false, reason: "That provider_id is not in the last list. Call website_find_care first and use an id from it. To change a visit that the visitor has, use move_visit instead." };
+  if (name && !care.patient) return NEEDS_SIGN_IN;
+  const { visit = null, reason } = name ? visitMeant(care, name) : {};
+  if (reason) return { ok: false, reason };
+  const today = dayNumber(care.now, care.zone);
+  const wanted = dayMeant(day, today);
+  if (wanted === undefined) return { ok: false, reason: "day must be today, tomorrow, a weekday such as friday, or a date as YYYY-MM-DD." };
+  const service = visit?.service ?? care.offered.get(id).service;
+  const all = care.timesFor({ id, service, move: visit?.id });
+  const [from, to] = PARTS[part] ?? [0, 24 * 60];
+  const fits = all.filter(({ at }) => (wanted === null || dayNumber(at, care.zone) === wanted) && minuteOfDay(at, care.zone) >= from && minuteOfDay(at, care.zone) < to && at !== visit?.slotStart);
+  const seen = new Map(); // Without a day, two times of each day say more than eight of the first one.
+  const some = fits.filter(({ at }) => { const key = dayNumber(at, care.zone); seen.set(key, (seen.get(key) ?? 0) + 1); return wanted !== null || seen.get(key) <= 2; }).slice(0, 8);
+  care.offeredTimes = { id, move: visit?.id ?? "", version: care.version, times: new Map(some.map(({ at }, i) => [`t${i + 1}`, at])) };
+  const provider = visit ? care.network.providerName(visit) : care.network.provider(id).name;
+  await show(page, async (hand) => {
+    await openTab(page, hand, visit ? "visits" : "find");
+    await hand.point(visit ? cardOf(visit.id) : rowOf(id), "Free times here");
+  });
+  return {
+    ok: true, provider, today: isoDay(today), ...(visit && { visit_now: care.when(visit.slotStart) }),
+    times: some.map(({ at }, i) => ({ time_id: `t${i + 1}`, time: care.when(at) })),
+    ...(!some.length && { none: `No free time fits. The next free ones are ${all.filter(({ at }) => at !== visit?.slotStart).slice(0, 3).map(({ at }) => care.when(at)).join("; ") || `not in the next ${BOOK_DAYS} days`}.` }),
+    version: care.version,
+  };
+}
+const cardOf = (id) => `[data-care-visit="${safe(id)}"]`;
+
+/** The time behind a time_id of the last website_find_times, or a reason. */
+function timeMeant(care, timeId, { id = "", move = false }) {
+  const last = care.offeredTimes;
+  if (!last?.times.has(timeId) || (move ? !last.move : last.move || last.id !== id)) return { reason: "That time_id is not in the last website_find_times result. Call it again and use an id from it." };
+  return { at: last.times.get(timeId) };
+}
+
+/** Presses Book or Change time, a day, a time and the last button, as the visitor would. */
+async function chooseAndConfirm(page, hand, { open, button, at, last }) {
+  const { care } = page;
+  await hand.press(...button);
+  const opened = open();
+  if (!opened.ok) return opened;
+  const day = dayNumber(at, care.zone);
+  if (care.sheet.day !== day) {
+    await hand.press(`[data-do="care.chooseDay"][data-value="${day}"]`, "This day");
+    care.chooseDay(day);
+  }
+  await hand.press(`[data-do="care.chooseSlot"][data-value="${at}"]`, "This time");
+  if (care.sheet?.name === "book") care.chooseSlot(at);
+  if (care.sheet?.at !== at) return { ok: false, reason: "Nothing was changed. Somebody else took that time just now. Look for the free times again." };
+  await hand.press('[data-do="care.confirmBooking"]', last);
+  hand.check();
+  return care.confirmBooking();
+}
+
+/** The same steps, and what is on the page after them: the visit's card, or the page without a pop-up. */
+async function confirmOnPage(page, tab, steps) {
+  const { care } = page;
+  const sent = await drive(page, async (hand) => {
+    await openTab(page, hand, tab);
+    return chooseAndConfirm(page, hand, steps);
+  });
+  if (!sent.ok) {
+    // After a stop the visitor may want to go on in this pop-up. After a refusal it only covers the chat.
+    if (sent.reason !== STOPPED) care.closeSheet();
+    return { sent };
+  }
+  const visit = care.network.booking(care.sheet.id);
+  await show(page, async (hand) => {
+    await hand.press('[data-do="care.closeSheet"].primary', "Done");
+    care.closeSheet();
+    await hand.point(cardOf(visit.id), "Here is your visit");
+  });
+  if (!handOf(page).stopped) care.closeSheet();
+  return { sent, visit };
+}
+
+/** Checks a new time for a visit before the visitor is asked. */
+export function checkMove(page, { time_id: timeId, version }) {
+  const { care } = page;
+  if (!care.patient) return NEEDS_SIGN_IN;
+  const { at, reason } = timeMeant(care, timeId, { move: true });
+  if (reason) return { ok: false, reason };
+  const visit = care.upcoming.find((item) => item.id === care.offeredTimes.move);
+  if (!visit || version !== care.version) return { ok: false, reason: "Nothing was changed. Something changed after that answer. Call website_find_times again." };
+  return { ok: true, visit, slotStart: at };
+}
+
+/** Moves the visit to the new time, after the visitor's yes. The old time stays until the server saved the new one. */
+export async function moveCare(page, args) {
+  const check = checkMove(page, args);
+  if (!check.ok) return check;
+  const { care } = page;
+  const before = care.when(check.visit.slotStart);
+  const { sent, visit } = await confirmOnPage(page, "visits", {
+    open: () => care.askMove(check.visit.id), button: [`${cardOf(check.visit.id)} [data-do="care.askMove"]`, "Change time"], at: check.slotStart, last: "Save the new time",
+  });
+  if (!sent.ok) return { ok: false, reason: sent.reason };
+  const waits = visit.status === "requested";
+  return {
+    ok: true, status: VISIT[visit.status], provider: care.network.providerName(visit), old_time: before, visit_time: care.when(visit.slotStart), leave_home_by: care.when(care.leaveBy(visit)),
+    meaning: waits ? "The new time was sent. It is NOT booked until this provider accepts." : "The visit is moved to the new time. The page shows it under My visits.",
+  };
+}
+
+/** Shows the page's own 112 panel. The visitor presses Call: this site never calls by itself. */
+export function showEmergencyHelp(page) {
+  page.showEmergency?.();
+  return { ok: true, say_this: EMERGENCY, meaning: "The page now shows the emergency number 112 with a Call button. Nobody was called: the visitor must press it or dial 112." };
+}
+
 /** Checks a proposed visit before the visitor is asked. */
-export function checkCare(page, { provider_id: id, version }) {
+export function checkCare(page, { provider_id: id, version, time_id: timeId = "" }) {
   const { care } = page;
   const offer = care.offered?.get(id);
   if (!offer) return { ok: false, reason: "Nothing was sent. That provider_id is not in the last list. Call website_find_care again and use an id from it." };
@@ -277,7 +470,9 @@ export function checkCare(page, { provider_id: id, version }) {
   if (version !== care.version) return { ok: false, reason: "Nothing was sent. Something changed after that answer. Call website_find_care again." };
   const item = care.search(offer.service).matches.find((one) => one.provider.id === id);
   if (!item) return { ok: false, reason: "Nothing was sent. This provider cannot see the visitor any more. Call website_find_care again." };
-  return { ok: true, item, ...offer };
+  const { at, reason } = timeId ? timeMeant(care, timeId, { id }) : { at: offer.slotStart };
+  if (reason) return { ok: false, reason: `Nothing was sent. ${reason}` };
+  return { ok: true, item, service: offer.service, slotStart: at };
 }
 
 /** Books the visit, or asks the provider for it, after the visitor's yes. */
@@ -285,13 +480,14 @@ export async function bookCare(page, args) {
   const check = checkCare(page, args);
   if (!check.ok) return check;
   const { care } = page;
-  const sent = await care.request({ providerId: args.provider_id, slotStart: check.slotStart, service: check.service });
+  const { sent, visit } = await confirmOnPage(page, "find", {
+    open: () => care.chooseProvider(args.provider_id), button: [`${rowOf(args.provider_id)} [data-do="care.chooseProvider"]`, "Book"], at: check.slotStart, last: check.item.provider.instant ? "Confirm booking" : "Send the request",
+  });
   if (!sent.ok) return { ok: false, reason: sent.reason };
-  page.showVisits();
-  const waits = sent.status === "requested";
+  const waits = visit.status === "requested";
   return {
-    ok: true, status: VISIT[sent.status], provider: check.item.provider.name, visit_time: care.when(check.slotStart), leave_home_by: care.when(care.leaveBy(sent.booking)),
-    ...(waits && { answer_by: care.when(sent.booking.answerBy) }),
+    ok: true, status: VISIT[visit.status], provider: check.item.provider.name, visit_time: care.when(check.slotStart), leave_home_by: care.when(care.leaveBy(visit)),
+    ...(waits && { answer_by: care.when(visit.answerBy) }),
     meaning: waits ? "The request was sent. It is NOT booked until this provider accepts. The page shows the answer under My visits." : "The visit is booked and confirmed. The page shows it under My visits.",
   };
 }
@@ -310,6 +506,20 @@ export async function findDoctor(page, { department, pin_code: pin }) {
   const { place, found: { hospitals, radius } } = answer;
   visit.offered = new Map(hospitals.slice(0, 5).map((hospital) => [hospital.id, hospital]));
   const first = hospitals[0];
+  // On the page too, unless the visitor is writing a request there.
+  if (!(page.step === "hospitals" && visit.step === "ask")) {
+    const shown = await drive(page, async (hand) => {
+      if (page.step !== "hospitals") {
+        await hand.press("#tab-hospitals", "Hospitals");
+        await page.showHospitals();
+      }
+      if (visit.place?.pin !== place.pin || visit.step !== "list") await visit.choosePin({ pin: place.pin });
+      if (visit.department !== department) await visit.chooseDepartment(department);
+      if (first) await hand.point(`[data-hospital="${safe(first.id)}"]`, "The closest that may fit");
+      return { ok: true };
+    });
+    if (!shown.ok) return shown;
+  }
   return {
     ok: true,
     type_of_doctor: type.name,
@@ -357,6 +567,7 @@ export async function requestVisit(page, args) {
   if (!sent.ok) return { ok: false, reason: sent.reason };
   page.step = "hospitals";
   page.hospitals.changed(true);
+  await show(page, (hand) => hand.point("#view .rows li, #view .card", "Your request"));
   return {
     ok: true,
     say_this: `Your request is waiting for ${check.hospital.name}. It is not booked until the hospital accepts. This is a demo, so please call the hospital to see a doctor.`,
@@ -397,10 +608,49 @@ export function careActions(page) {
         required: ["provider_id", "version"],
         properties: {
           provider_id: { type: "string", minLength: 1, maxLength: 24, description: "provider_id from website_find_care." },
-          version: { type: "integer", minimum: 0, description: "version from the same website_find_care result." },
+          time_id: { type: "string", maxLength: 4, description: "Only for another time than the visit_time: time_id from website_find_times." },
+          version: { type: "integer", minimum: 0, description: "version from the last result." },
         },
       },
       execute: (args) => bookCare(page, args),
+    },
+    {
+      name: "find_times",
+      effect: "read",
+      description: "Free times on a certain day or time of day. For a new visit give provider_id from website_find_care. To change a visit that the visitor already has give move_visit. Returns time_id and version for website_book_care or website_move_care. Books nothing.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          provider_id: { type: "string", maxLength: 24, description: "For a new visit only." },
+          move_visit: { type: "string", maxLength: 60, description: "Only to change a visit: the provider's name and the visit's time now, as Blue Kite Clinic 14:30, or next for the next visit." },
+          day: { type: "string", maxLength: 12, description: "today, tomorrow, a weekday such as friday, or YYYY-MM-DD. Leave it out for any day." },
+          part: { type: "string", enum: ["morning", "afternoon", "evening"], description: "Leave it out for any time of day." },
+        },
+      },
+      execute: (args) => findTimes(page, args),
+    },
+    {
+      name: "move_care",
+      effect: "irreversible",
+      description: "Move a visit that the visitor already has to another time, only when the visitor asks for it. First call website_find_times with move_visit in this turn. The browser asks the visitor first.",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["time_id", "version"],
+        properties: {
+          time_id: { type: "string", minLength: 1, maxLength: 4, description: "time_id from website_find_times." },
+          version: { type: "integer", minimum: 0, description: "version from the same result." },
+        },
+      },
+      execute: (args) => moveCare(page, args),
+    },
+    {
+      name: "show_emergency_help",
+      effect: "read",
+      description: "Open the page's emergency panel with the number 112 and a Call button. Use it at once, before anything else, when someone may be in danger. It does not call by itself.",
+      inputSchema: NOTHING,
+      execute: () => showEmergencyHelp(page),
     },
     {
       name: "use_demo_patient",
