@@ -39,6 +39,7 @@ const find = (care) => `
     ${select({ name: "service", label: "Type of care", value: care.service, options: DEPARTMENTS.map(({ id, name }) => [id, name]), more: 'data-change="care.chooseService"' })}
     ${select({ name: "kind", label: "Where", value: care.kind, options: [["", "Anywhere"], ...Object.entries(KINDS)], more: 'data-change="care.chooseKind"' })}
   </div>
+  <div class="ticks one"><label><input type="checkbox" id="f-step-free" data-change="care.toggleStepFree" ${care.stepFree ? "checked" : ""}> Only places with a step-free entrance</label></div>
   <div class="field"><label class="sr" for="f-words">Search by hospital, clinic, doctor or street</label>
     <input id="f-words" type="search" autocomplete="off" maxlength="60" placeholder="Hospital, clinic, doctor or street" value="${esc(care.words)}" data-input="care.searchFor"></div>
   <p class="near small">${PLACE}<span>From <b>${esc(care.place.label)}</b></span> ${button(`Change${sr("where you start from")}`, "choosePlace", { kind: "text-button inline" })}</p>
@@ -59,13 +60,13 @@ export function careRows(care) {
     return `<div class="card stack tight"><p>The demo's providers are far from ${esc(care.place.label)}.</p><div class="actions">${button("Move them around me", "bringNetwork", { kind: "button primary" })}${ownPlace(care)}</div></div>`;
   }
   const { soon, later, no } = care.list();
-  const filtered = care.kind || care.words.trim();
+  const filtered = care.kind || care.words.trim() || care.stepFree;
   const what = departmentName(care.service).toLowerCase();
   const count = soon.length + later.length;
   if (!count) {
     return `<div class="card stack tight"><p role="status"><b>${filtered ? "Nothing matches your search" : `Nobody offers ${esc(what)} here right now`}</b></p>
-      <p class="small">${filtered ? "Please try another name or another kind of place." : `We looked up to ${care.radiusKm} km away and ${BOOK_DAYS} days ahead.`} If you feel worse, dial 112.</p>
-      <div class="actions">${filtered ? button("Show everyone", "find", { kind: "button primary" }) : care.radiusKm < 50 ? button("Look up to 50 km away", "lookFurther", { kind: "button primary" }) : ""}</div></div>${notNow(no)}`;
+      <p class="small">${filtered ? care.stepFree ? "Few profiles say that the entrance is step-free." : "Please try another name or another kind of place." : `We looked up to ${care.radiusKm} km away and ${BOOK_DAYS} days ahead.`} If you feel worse, dial 112.</p>
+      <div class="actions">${filtered ? button("Show everyone", "showEveryone", { kind: "button primary" }) : care.radiusKm < 50 ? button("Look up to 50 km away", "lookFurther", { kind: "button primary" }) : ""}</div></div>${notNow(no)}`;
   }
   const [best] = care.search().matches;
   return `
@@ -81,7 +82,7 @@ const row = (care, item, soonest) => {
   <li class="card offer" data-provider="${esc(provider.id)}">
     <div><h3>${esc(provider.name)}</h3>
       <p class="small">${esc(KINDS[provider.kind])}, ${esc(provider.area)}</p>
-      <p class="small num">${first(kmText(item.km))}, ${longText(item.travelMin)} drive. ₹${provider.fee}.${item.delayMin ? ` Usual delay ${item.delayMin} min.` : ""}</p>
+      <p class="small num">${first(kmText(item.km))}, ${longText(item.travelMin)} drive. ₹${provider.fee}.${item.delayMin ? ` Usual delay ${item.delayMin} min.` : ""}${provider.stepFree ? " Step-free entrance." : ""}</p>
       ${soonest ? `<p class="small why">${esc(care.whyFirst(care.search().matches))}</p>` : item.penalty?.minutes ? `<p class="small">Placed ${item.penalty.minutes} min lower: it ${esc(item.penalty.why)}.</p>` : ""}</div>
     <div class="offer-end"><p class="num"><span class="small">${at === day ? "Today" : first(day)}</span><b class="time">${esc(at)}</b></p>
       ${button(`Book${sr(`at ${provider.name}`)}`, "chooseProvider", { value: provider.id, kind: `button mini ${soonest ? "primary" : ""}` })}</div>
@@ -197,7 +198,7 @@ const SHEETS = {
       title: care.network.providerName(item),
       html: `<div>${statusTag(item.status)}</div>
       <dl class="facts num"><dt>When</dt><dd>${first(care.when(item.slotStart))}</dd><dt>Doctor</dt><dd>${esc(care.network.doctorName(item))}</dd><dt>Care</dt><dd>${esc(departmentName(item.service))}</dd>
-        ${provider ? `<dt>Where</dt><dd>${esc(provider.area)}</dd><dt>Fee, paid there</dt><dd>₹${provider.fee}</dd>` : ""}${item.status === "accepted" ? `<dt>Leave by</dt><dd>${first(care.when(care.leaveBy(item)))}</dd>` : ""}${item.reason ? `<dt>They wrote</dt><dd>${esc(item.reason)}</dd>` : ""}</dl>
+        ${provider ? `<dt>Where</dt><dd>${esc(provider.area)}${provider.stepFree ? ". Step-free entrance" : ""}</dd><dt>Fee, paid there</dt><dd>₹${provider.fee}</dd>` : ""}${item.status === "accepted" ? `<dt>Leave by</dt><dd>${first(care.when(care.leaveBy(item)))}</dd>` : ""}${item.reason ? `<dt>They wrote</dt><dd>${esc(item.reason)}</dd>` : ""}</dl>
       ${item.changes?.length ? `<section class="stack tight"><h3>What happened</h3>${timeline(item, (ms) => care.when(ms))}</section>` : ""}
       <div class="actions">${open ? button("Change time", "askMove", { value: id }) + button("Cancel visit", "askCancel", { value: id }) : ""}${button("Close", "closeSheet")}</div>`,
     };

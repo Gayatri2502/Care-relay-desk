@@ -124,7 +124,7 @@ export function penalty(provider) {
  * Returns { matches, excluded }. Each match has the provider, the doctor who is free, km, travelMin, slotStart, readyAt,
  * delayMin, seenAt, penalty and score. Each excluded one has the provider and a reason.
  */
-export function match({ providers, bookings = [], service, from, now, zone, radiusKm = RADIUS_KM, prefer = "", tried = [], driveTo = () => null }) {
+export function match({ providers, bookings = [], service, from, now, zone, radiusKm = RADIUS_KM, prefer = "", stepFree = false, tried = [], driveTo = () => null }) {
   const matches = [];
   const excluded = [];
   for (const provider of providers) {
@@ -135,6 +135,7 @@ export function match({ providers, bookings = [], service, from, now, zone, radi
     if (provider.stage !== "live") { no("not_live"); continue; }
     if (!provider.services.includes(service)) { no("no_service"); continue; }
     if (straight > radiusKm) { no("too_far"); continue; }
+    if (stepFree && !provider.stepFree) { no("steps"); continue; }
     if (!provider.available) { no("paused"); continue; }
     if (tried.includes(provider.id)) { no("tried"); continue; }
     const travelMin = drive?.minutes ?? roadMinutes(straight);
@@ -157,6 +158,7 @@ export const EXCLUDED = {
   not_live: "HQ has not opened this profile to patients.",
   no_service: "Does not offer this type of care.",
   too_far: "Too far away for this search.",
+  steps: "Its profile does not say that the entrance is step-free.",
   paused: "Not taking new patients right now.",
   tried: "Already asked for this visit.",
   full: "No free time that you can reach in the next 36 hours.",
@@ -167,7 +169,7 @@ export function whyFirst(matches, timeText) {
   const [best] = matches;
   if (!best) return "";
   const nearest = matches.reduce((a, b) => (b.km < a.km ? b : a));
-  if (nearest === best) return "It is the nearest to you, and also the soonest.";
+  if (nearest === best) return "It is the nearest of these, and also the soonest.";
   if (nearest.seenAt > best.seenAt) return `${nearest.provider.name} is nearer, but sees you later: ${timeText(nearest.seenAt)}.`;
   return `${nearest.provider.name} is nearer, but it ${nearest.penalty.why || "is less certain"}.`;
 }

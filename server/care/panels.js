@@ -21,7 +21,7 @@ const signInOf = (body) => ({ user: text(body.user).trim().toLowerCase(), passwo
 const pick = (item, names) => Object.fromEntries(names.map((name) => [name, item[name]]));
 const done = (answer) => (answer.ok ? { ok: true } : answer);
 
-const PROFILE = ["kind", "name", "area", "about", "fee", "opens", "closes", "slotMin", "noticeMin", "instant"];
+const PROFILE = ["kind", "name", "area", "about", "fee", "opens", "closes", "slotMin", "noticeMin", "instant", "stepFree"];
 const profileOf = (body) => ({ ...Object.fromEntries(PROFILE.map((name) => [name, text(body[name])])), services: list(body.services) });
 const doctorFrom = (body) => ({ id: text(body.id), name: text(body.name), opens: text(body.opens), closes: text(body.closes), services: list(body.services), days: list(body.days) });
 const personOf = (body) => Object.fromEntries(["name", "age", "language", "phone", "prefer"].map((name) => [name, text(body[name])]));
@@ -54,6 +54,7 @@ const ACTIONS = {
         return answer.ok ? { ok: true, id: answer.booking.id, status: answer.booking.status } : answer;
       },
       cancel: ({ network, me, body }) => network.cancel(text(body.id), me.who).then(done),
+      askCallback: ({ network, me }) => network.askCallback(me.who),
     },
   },
 
@@ -103,6 +104,7 @@ const ACTIONS = {
       /** Corrects a patient's details. The patient keeps the account. */
       savePatient: ({ network, body }) => (text(body.id) ? network.savePatient({ ...personOf(body), id: text(body.id) }, { by: "HQ" }).then(done) : refuse("Please choose a patient.")),
       cancelVisit: ({ network, body }) => network.cancel(text(body.id), "", { byHQ: true, reason: text(body.reason) }).then(done),
+      answerCallback: ({ network, body }) => network.answerCallback(text(body.id)),
       /** Requests to listed hospitals that are not in the network. HQ passes the hospital's answer on. */
       answerRequest: ({ askDesk, body }) => askDesk("answer", { id: text(body.id), answer: text(body.answer), time: text(body.time) }),
       /** All records and accounts start again, and every session ends. */
@@ -112,7 +114,7 @@ const ACTIONS = {
 };
 
 /* ---- What a panel may see ---- */
-const PUBLIC = ["id", "kind", "name", "area", "about", "east", "north", "services", "doctors", "instant", "fee", "opens", "closes", "slotMin", "noticeMin", "delays", "accepted", "refused", "available", "closed", "stage"];
+const PUBLIC = ["id", "kind", "name", "area", "about", "east", "north", "services", "doctors", "instant", "stepFree", "fee", "opens", "closes", "slotMin", "noticeMin", "delays", "accepted", "refused", "available", "closed", "stage"];
 const busy = ({ providerId, doctorId, slotStart, status }, i) => ({ id: `busy-${i}`, providerId, doctorId, slotStart, status });
 const VISIT = ["id", "patientId", "providerId", "providerName", "doctorId", "doctorName", "service", "slotStart", "status", "askedAt", "answerBy", "reason", "changes"];
 const PERSON = ["id", "name", "age", "language", "phone", "since"];
@@ -124,6 +126,7 @@ const VIEWS = {
     return {
       providers: state.providers.filter((item) => item.stage === "live" || known.has(item.id)).map((item) => pick(item, PUBLIC)),
       patients: state.patients.filter((item) => item.id === who),
+      callbacks: state.callbacks.filter((item) => who && item.patientId === who),
       bookings: [...mine, ...state.bookings.filter((item) => !mine.includes(item) && ["requested", "accepted", "arrived"].includes(item.status)).map(busy)],
     };
   },
@@ -149,6 +152,7 @@ const VIEWS = {
       bookings: state.bookings.map((item) => pick(item, VISIT)),
       patients: state.patients.map((item) => ({ ...pick(item, [...PERSON, "prefer"]), user: state.accounts.find((one) => one.role === "patient" && one.who === item.id)?.user ?? "" })),
       tasks: state.tasks.map((item) => pick(item, ["id", "providerId", "due", "done"])),
+      callbacks: state.callbacks,
       log: state.log,
     };
   },

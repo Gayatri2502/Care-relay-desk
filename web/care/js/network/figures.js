@@ -37,6 +37,7 @@ export function figures(state, providers, now, zone) {
     tasks: tasks.length,
     lateTasks: tasks.filter((item) => item.due < now).length,
     attention,
+    calls: state.callbacks.filter((item) => item.status === "waiting").sort((a, b) => a.callBy - b.callBy).map((item) => ({ ...item, late: item.callBy < now })),
     perDay: Array.from({ length: BACK + 1 + AHEAD }, (_, i) => ({ at: now + (i - BACK) * DAY, value: perDay.get(today + i - BACK) ?? 0, now: i === BACK })),
     perStatus,
     perCare: [...perCare].sort((a, b) => b[1] - a[1]),

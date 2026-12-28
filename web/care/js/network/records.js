@@ -16,7 +16,7 @@ export function place(provider, centre) {
   return { ...provider, lat, lon: centre.lon + provider.east / (111.32 * Math.cos((lat * Math.PI) / 180)) };
 }
 
-export const nothing = () => ({ centre: HOME, providers: [], patients: [], bookings: [], notes: [], tasks: [], log: [] });
+export const nothing = () => ({ centre: HOME, providers: [], patients: [], bookings: [], notes: [], tasks: [], callbacks: [], log: [] });
 
 export class Records extends EventTarget {
   state = nothing();
@@ -40,8 +40,8 @@ export class Records extends EventTarget {
     return this.state.patients.filter((item) => ids.has(item.id));
   }
 
-  search({ service, from, radiusKm, prefer, tried, driveTo }) {
-    return match({ providers: this.providers, bookings: this.state.bookings, service, from, now: this.clock(), zone: this.zone, radiusKm, prefer, tried, driveTo });
+  search({ service, from, radiusKm, prefer, stepFree, tried, driveTo }) {
+    return match({ providers: this.providers, bookings: this.state.bookings, service, from, now: this.clock(), zone: this.zone, radiusKm, prefer, stepFree, tried, driveTo });
   }
 
   timesOf(providerId, { from, limit = 12, except, service, doctorId, ahead } = {}) {

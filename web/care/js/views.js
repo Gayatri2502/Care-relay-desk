@@ -151,8 +151,8 @@ function coordinator(page, main = true) {
   const { name, role } = page.data.coordinator;
   return `<section class="card stack" aria-label="Care coordinator">
     <div class="person"><span class="avatar" aria-hidden="true">${esc(name[0])}</span><p><b>${esc(name)}</b><br><span class="small">${esc(role)}</span></p></div>
-    ${page.callback ? `<p><b>You asked for a call at ${clockText(page.callback.at)}.</b> This is a demo, so nobody will call.</p>`
-      : doButton("Ask for a call back", "requestCallback", { kind: `button ${main ? "primary" : ""} wide` })}
+    ${page.waitsForCall ? "<p role=\"status\"><b>You asked for a call back.</b> Headquarters has your request. This is a demo, so your phone will not ring.</p>"
+      : `${page.callback ? '<p role="status"><b>The care coordinator answered your last request.</b> You can ask again.</p>' : ""}${doButton("Ask for a call back", "requestCallback", { kind: `button ${main ? "primary" : ""} wide` })}`}
   </section>`;
 }
 

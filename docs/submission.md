@@ -40,15 +40,16 @@ records are encrypted.
 
 **Three panels, one network.** A patient sees who can see them soonest, chooses a doctor, a day and a time, and
 books. A hospital, clinic or freelance doctor runs its day: appointments, patients, doctors' times and
-follow-ups. Headquarters creates and checks every provider, sees every appointment, and finds the areas with no cover. A
+follow-ups. Headquarters creates and checks every provider, sees every appointment, answers the patients who asked for a call, and finds the areas with no cover. A
 change on one panel shows on the others within seconds. Each panel has its own accounts and its own session, and the
 server sends it only what it may see: a provider's notes never reach headquarters. Everything works in one tab, and the matching is fixed code that nobody can pay to change.
 
 **For others to use.** An open availability format with a JSON Schema, sample files and a small
 checker, and tests for lost replies, races for one slot and hidden instructions.
 
-**What is invented for the demo.** The patients, their IDs, the doctor, four clinics, times, fees and
-callbacks. No hospital gets the visit requests.
+**What is invented for the demo.** The patients, their IDs, the doctor, four clinics, times and fees.
+A request for a call back reaches the demo's headquarters page, but nobody really calls. Which entrances are step-free is
+invented too. No hospital gets the visit requests.
 It is not a medical service.
 
 **Built with.** Open models on a free plan (gpt-oss and Qwen), the Agentic Web browser runtime, HOCON and JSON agent networks, JavaScript with
@@ -96,6 +97,9 @@ The panels don't link to each other, so open each address yourself. Each sign-in
 4. Open `hq.html` and sign in. **Appointments** shows the same visit with the same status. Press the row to see each step.
 5. On the care site, press **Change time** or **Cancel** on the other visit. All three pages show it.
 6. Book at **Lantern Hill Hospital** too. It answers each request itself, so the visit waits until you accept it in `partner.html`.
+7. Sign out, sign in as `ananya-demo`, choose **Clinics** and **Find my clinic**. No clinic fits, so choose **Ask for a call back**.
+   `hq.html` shows it under **Needs your attention**. Press **Answer**, then **Mark as answered**, and the care site says so.
+8. On **Book**, tick **Only places with a step-free entrance**. The list keeps only places whose profile says so.
 
 To use a second device, open **Account** on the first one, and type its demo code on the second one's sign-in page.
 

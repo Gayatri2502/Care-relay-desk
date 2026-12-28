@@ -12,6 +12,7 @@ import { VERSION, newState } from "./seed.js";
 
 export const ANSWER_MIN = 10; // A provider has this long to answer. Then the patient can ask the next one.
 const STALE = 12 * 60 * MINUTE;
+export const CALL_MIN = 10; // Headquarters has this long to answer a call-back request. Then its page marks it as late.
 const MAX_OPEN = 5;
 
 const refuse = (reason, field = "") => ({ ok: false, reason, field });
@@ -162,6 +163,29 @@ export class Network extends Records {
     });
   }
 
+  /* ---- Call-back requests: from the Clinics tab to headquarters ---- */
+  askCallback(patientId) {
+    return this.#change((draft) => {
+      const patient = draft.patients.find((item) => item.id === patientId);
+      if (!patient) return refuse(GONE);
+      if (draft.callbacks.some((item) => item.patientId === patientId && item.status === "waiting")) return refuse("A callback is already requested.");
+      const now = this.clock();
+      draft.callbacks = [...draft.callbacks, { id: this.#id("c"), patientId, askedAt: now, callBy: now + CALL_MIN * MINUTE, status: "waiting", answeredAt: null }].slice(-100);
+      this.#log(draft, patient.name, "Asked for a call back", "callback");
+      return { ok: true };
+    });
+  }
+
+  answerCallback(id) {
+    return this.#change((draft) => {
+      const callback = draft.callbacks.find((item) => item.id === id);
+      if (callback?.status !== "waiting") return refuse("This request was answered already.");
+      Object.assign(callback, { status: "answered", answeredAt: this.clock() });
+      this.#log(draft, "HQ", `Answered the call-back request of ${draft.patients.find((item) => item.id === callback.patientId)?.name ?? "a patient"}`, "callback");
+      return { ok: true };
+    });
+  }
+
   /* ---- The provider ---- */
   /** answer is accepted, declined, arrived, completed or missed. Only the next step is allowed. */
   answer(id, providerId, answer, { reason = "", late = "0" } = {}) {
@@ -309,6 +333,7 @@ export class Network extends Records {
       const record = {
         kind: values.kind, name: words(values.name, 80), area: words(values.area, 80), about: words(values.about, 240), services,
         fee: whole(values.fee), opens: values.opens, closes: values.closes, slotMin: whole(values.slotMin), noticeMin: whole(values.noticeMin), instant: String(values.instant) !== "false",
+        stepFree: String(values.stepFree) === "true", // Only a clear yes counts.
       };
       if (!Object.hasOwn(KINDS, record.kind)) return refuse("Please choose a type.", "kind");
       if (record.name.length < 3) return refuse("Please type a name with at least 3 letters.", "name");

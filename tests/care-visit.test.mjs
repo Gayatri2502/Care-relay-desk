@@ -403,3 +403,55 @@ test("a provider and headquarters never get a patient's place", async () => {
   }
   assert.equal(page.care.patient.at.name, "Shelar Road, Satara");
 });
+
+test("step-free only: the list, the next best provider and the assistant all keep to it, and only the visitor switches it off", async () => {
+  const { care, network, visitor, run } = await agentPage();
+  const stepFree = (id) => network.provider(id).stepFree;
+  const before = care.search().matches.length;
+  const old = await run("find_care", { department: "general" });
+  care.toggleStepFree();
+  const { matches, excluded } = care.search();
+  assert.ok(matches.length && matches.length < before && matches.every((item) => item.provider.stepFree));
+  assert.ok(excluded.some((item) => item.reason === "steps"));
+  assert.match(careView(care), /id="f-step-free"[^>]* checked/);
+  assert.match((await run("book_care", { provider_id: old.providers[0].provider_id, version: old.version })).reason, /not signed in|changed/);
+  const found = await run("find_care", { department: "general" });
+  assert.ok(found.only_step_free && found.providers.every((item) => stepFree(item.provider_id)));
+  assert.equal(care.stepFree, true, "the assistant did not switch it off");
+  assert.match((await run("find_care", { department: "mind" })).say_this, /^Nobody with a step-free entrance within/);
+  assert.match(careRows(care), /Few profiles say/);
+  care.showEveryone();
+  assert.equal(care.search("mind").matches.length + care.search("mind").excluded.filter((item) => item.reason === "full").length, 1);
+
+  // A provider says it in its own profile. Nothing else in a request counts as a yes.
+  const partner = await visitor.signedIn("partner", "blue-kite-clinic", DEMO_PASSWORD.partner);
+  const profile = { ...network.provider("p02"), fee: "400", slotMin: "15", noticeMin: "10", instant: "true" };
+  assert.equal((await partner.do("saveProfile", { ...profile, stepFree: "maybe" })).ok, true);
+  await network.look();
+  assert.equal(stepFree("p02"), false);
+});
+
+test("the Clinics tab says that headquarters has the call-back request only when it does", async () => {
+  const { page, visitor } = await sitePage({ patient: "Ananya" });
+  const { views } = await import("../web/care/js/views.js");
+  const told = [];
+  page.care.tell = (text) => told.push(text);
+  page.clinicAccess = "allowed";
+  Object.assign(page, { slots: [], slotsState: "ready", step: "compare" });
+  const text = () => views.compare(page);
+  assert.match(text(), /Ask for a call back/);
+  const { send } = page.care.network;
+  page.care.network.send = async () => { throw new Error("offline"); };
+  assert.equal((await page.requestCallback()).ok, false);
+  assert.match(told.at(-1), /could not reach/);
+  assert.doesNotMatch(text(), /You asked for a call back/);
+  page.care.network.send = send;
+  assert.equal((await page.requestCallback()).ok, true);
+  assert.match(text(), /You asked for a call back\.<\/b> Headquarters has your request/);
+  assert.match(page.requestCallback().reason, /already requested/);
+  const hq = await visitor.signedIn("hq", "hq", DEMO_PASSWORD.hq);
+  await hq.do("answerCallback", { id: hq.state.callbacks[0].id });
+  await page.care.network.look();
+  assert.match(told.at(-1), /answered your call-back request/);
+  assert.match(text(), /answered your last request/);
+});
