@@ -15,16 +15,16 @@ async function askForKey() {
 }
 
 const env = { ...process.env };
-if (!env.MODEL_KEY && !env.SPARE_KEY) env.MODEL_KEY = await askForKey();
+if (!env.MODEL_KEY && !env.GROQ_KEY && !env.SPARE_KEY) env.MODEL_KEY = await askForKey();
 if (models(null, env).status !== 200) {
   console.error("No key was given.");
   process.exit(1);
 }
 const main = (await models(null, { ...env, SPARE_KEY: "" }).json?.().catch(() => null))?.data ?? [];
-const spare = env.SPARE_KEY ? (await models(null, { ...env, MODEL_KEY: "" }).json()).data : [];
+const spare = env.SPARE_KEY ? (await models(null, { ...env, MODEL_KEY: "", GROQ_KEY: "" }).json()).data : [];
 const tools = [{ type: "function", function: { name: "find_slots", description: "Finds open times.", parameters: { type: "object", properties: { service: { type: "string", enum: ["urgent_exam"] } }, required: ["service"] } } }];
 let failed = 0;
-for (const [list, only] of [[main, { SPARE_KEY: "" }], [spare, { MODEL_KEY: "" }]]) {
+for (const [list, only] of [[main, { SPARE_KEY: "" }], [spare, { MODEL_KEY: "", GROQ_KEY: "" }]]) {
   for (const { id } of list) {
     const request = new Request("https://check.test/api/chat/completions", {
       method: "POST", headers: { host: "check.test", origin: "https://check.test" },
