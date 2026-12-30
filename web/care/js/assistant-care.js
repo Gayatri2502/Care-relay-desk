@@ -5,7 +5,7 @@
 // does the whole job by the page's own rules. So a model has to choose one function once, and
 // never has to copy an id or a version from one answer into the next call. Every answer has
 // "say_this": the complete sentences for the visitor, made from the page's own facts.
-import { departmentName } from "../../shared/departments.js";
+import { departmentName, isDepartment } from "../../shared/departments.js";
 import { STOPPED } from "../../shared/agent-hand.js";
 import { minutesText } from "../../shared/time.js";
 import { drive, handOf, safe, show } from "./on-page.js";
@@ -16,7 +16,7 @@ const SIGN_IN = "Please press \"Sign in\" at the top right of the page. One pres
 
 export const VISIT = {
   requested: "waiting for the provider's answer, not booked yet", accepted: "booked and confirmed", declined: "the provider said no", expired: "the provider did not answer in time",
-  cancelled: "cancelled", arrived: "the patient is there", completed: "finished", missed: "missed",
+  cancelled: "cancelled", arrived: "the patient is there", completed: "finished", missed: "missed", moved: "moved to another place",
 };
 
 /** A refusal in words that the visitor can read as they are. */
@@ -261,6 +261,7 @@ export function planMove(page, args) {
   const asked = !args.visit && last?.move && care.upcoming.find(({ id }) => id === last.move);
   const { visit, ...refused } = asked ? { visit: asked } : visitMeant(care, args.visit ?? "");
   if (!visit) return refused;
+  if (!isDepartment(visit.service)) return no("Only the hospital can move a scan. Nothing was changed. You can cancel it under My visits.");
   const times = freeTimes(care, { move: visit.id });
   const { fits, near, reason } = choose(care, times, args);
   if (reason) return { ok: false, reason: `Nothing was changed. ${reason}` };

@@ -6,6 +6,7 @@ import { India, kmBetween } from "./india.js";
 import { LiveLocation, placeMemory } from "./location.js";
 import { ACTIVE, BOOK_DAYS, DAY, RADIUS_KM, byDay, dayNumber, doctorsOf, roadMinutes, whyFirst } from "./network/matching.js";
 import { PanelNetwork } from "./network/panel-network.js";
+import { standing } from "./network/rescue.js";
 import { CHECK_IN_MIN } from "./reachability.js";
 
 const refuse = (reason, field = "") => ({ ok: false, reason, field });
@@ -60,12 +61,13 @@ export class CareVisit {
         who = this.patientId;
         this.#known = null;
         this.#call = null;
+        this.#asked = null;
       }
       const from = this.place;
       if (["demo", "home"].includes(from.source)) this.place = this.#ownPlace();
       // The page asks for news every few seconds. An answer stays good when nothing is new.
       const { centre, providers, bookings } = network.state;
-      const now = JSON.stringify([who, centre, providers, bookings]);
+      const now = JSON.stringify([who, centre, providers, bookings, network.state.offers]);
       if (now !== facts) this.version += 1;
       facts = now;
       this.#news();
@@ -125,6 +127,23 @@ export class CareVisit {
   get visits() { return this.patientId ? this.network.bookingsOf("patientId", this.patientId) : []; }
   /** Still open, soonest first. */
   get upcoming() { return this.visits.filter((item) => ACTIVE.includes(item.status)); }
+  /** Questions of a hospital where something broke. "open" is true while the patient can still answer. */
+  get offers() {
+    return this.patientId ? this.network.state.offers.map((item) => ({ ...item, open: standing(item, this.now) === "offered" })) : [];
+  }
+  /** This visit can't happen where it was booked, so nobody should leave home for it. */
+  isBroken(id) { return this.offers.some((item) => item.bookingId === id); }
+  acceptOffer(id) { return this.#answerOffer(id, true); }
+  refuseOffer(id) { return this.#answerOffer(id, false); }
+  /** Only the patient's own press on one of the two buttons. The assistant has no action for it. */
+  async #answerOffer(id, yes) {
+    const answer = await this.network.do("answerOffer", { id, yes });
+    if (!answer.ok) return this.#say(answer);
+    if (!answer.moved) { this.tell("Your answer is sent. The hospital will call you."); this.changed(false); return answer; }
+    this.part = "upcoming";
+    this.#go("visits");
+    return this.#open({ name: "done", id: answer.id, what: "moved" });
+  }
   /** Over, newest first. */
   get history() { return this.visits.filter((item) => !ACTIVE.includes(item.status)).toReversed(); }
   get farAway() { return kmBetween(this.place, this.network.centre) > FAR_KM; }
@@ -474,7 +493,11 @@ export class CareVisit {
 
   /* ---- News and reminders. Only while the page is open: this demo sends no messages. ---- */
   #known = null; // Each visit's last status, to notice what somebody else changed.
+  #asked = null; // The open questions that this page showed already.
   #news() {
+    const asked = new Set(this.offers.filter((item) => item.open).map((item) => item.bookingId));
+    if (this.#asked && [...asked].some((id) => !this.#asked.has(id))) this.tell("One of your visits needs a new time. Please have a look.", "bad");
+    this.#asked = asked;
     const before = this.#known;
     this.#known = new Map(this.visits.map((item) => [item.id, item.status]));
     if (!before) return;
@@ -517,7 +540,7 @@ export class CareVisit {
   remind() {
     for (const item of this.upcoming) {
       const key = this.#reminder(item);
-      if (!key || this.reminded.has(key)) continue;
+      if (!key || this.isBroken(item.id) || this.reminded.has(key)) continue;
       this.reminded.add(key);
       const last = item.changes?.at(-1);
       if (last?.by === "patient" && this.now - last.at < 5 * MINUTE) continue;

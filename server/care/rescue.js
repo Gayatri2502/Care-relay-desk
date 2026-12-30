@@ -1,0 +1,263 @@
+/**
+ * Something broke at a hospital: a machine, a room, or a doctor is away. These are the steps, and
+ * each one is a decision of a person:
+ *
+ *   report    the hospital says what broke. New visits stop, and a plan is made. No visit changes
+ *   approve   the manager's yes. The new times are kept, and each patient is asked
+ *   reply     the patient's own yes or no. Only a yes moves a visit
+ *   settle    somebody of the team called a patient who has no new place
+ *   finish    it works again. Whoever did not answer keeps the old time
+ *
+ * Scans go to other organisations' scan centres (centres.js). Visits to a doctor go to a free
+ * doctor of the same hospital or of another provider in the network that confirms at once.
+ *
+ * Every step first asks the centres and then changes the records in one go. The centres' records
+ * are part of the demo's own, so a change that fails leaves nothing behind on either side.
+ */
+import { MINUTE } from "../../web/shared/time.js";
+import { ACTIVE, openTimes } from "../../web/care/js/network/matching.js";
+import { CHECK_IN_MIN } from "../../web/care/js/reachability.js";
+import { place as placed } from "../../web/care/js/network/records.js";
+import { HOURS, LOOK, needsCall, plan, standing } from "../../web/care/js/network/rescue.js";
+
+const HOUR = 60 * MINUTE;
+const KEEP_MIN = 60; // How long a patient has to answer when the new place is a doctor of the network.
+const refuse = (reason, field = "") => ({ ok: false, reason, field });
+const GONE = "This record has changed. Please look at it again.";
+
+/** The last moment to leave home for the new time. */
+const leave = (item) => item.slotStart - (item.travelMin + CHECK_IN_MIN) * MINUTE;
+
+/** What can break at this provider: its machines, its rooms and its doctors. */
+export function breakable(provider) {
+  return [
+    ...(provider.things ?? []).map(({ id, kind, name, doctors, down }) => ({ id, kind, name, uses: kind === "machine" ? [id] : doctors, down: Boolean(down) })),
+    ...(provider.doctors ?? []).map(({ id, name, active }) => ({ id, kind: "doctor", name, uses: [id], down: !active })),
+  ];
+}
+
+const openRescue = (state, providerId, id) => state.rescues.find((item) => item.id === id && item.providerId === providerId && item.status !== "closed");
+
+/** Every free time of a doctor who could take one of these visits. */
+function doctorTimes(state, providers, me, visits, now) {
+  const services = [...new Set(visits.map((item) => item.service))];
+  return providers
+    .filter((item) => item.id === me || (item.stage === "live" && item.available && item.instant))
+    .filter((item) => item.services.some((id) => services.includes(id)))
+    .flatMap((provider) => {
+      const place = { kind: "provider", id: provider.id, name: provider.name, area: provider.area, lat: provider.lat, lon: provider.lon, fee: provider.fee, stepFree: provider.stepFree, contrast: false, own: provider.id === me };
+      return openTimes(provider, { now, zone: state.centre.zone, bookings: state.bookings, limit: 60, ahead: LOOK })
+        .flatMap(({ at, doctors }) => doctors.map((doctor) => ({ place, at, services: doctor.services, doctorId: doctor.id, doctorName: doctor.name })));
+    });
+}
+
+/** The hospital says what broke. "until" is how long it will probably take. */
+export async function report(network, me, { id, until }, centres) {
+  const now = network.clock();
+  const provider = network.provider(me);
+  const broken = provider && breakable(provider).find((item) => item.id === id);
+  if (!broken) return refuse("Please choose what broke.", "id");
+  if (!Object.hasOwn(HOURS, until)) return refuse("Please choose how long it will take.", "until");
+  if (provider.stage !== "live") return refuse("Headquarters has not opened your profile, so you have no visits to move.");
+  if (network.state.rescues.some((item) => item.providerId === me && item.thingId === id && item.status !== "closed")) return refuse("You reported this already. The plan is on this page.", "id");
+  const isScan = broken.kind === "machine";
+  const records = { ...network.state.scanRecords };
+  const { centres: open, silent } = isScan ? await centres.look(records) : { centres: [], silent: [] };
+
+  return network.apply((draft, { log, id: newId }) => {
+    const mine = draft.providers.find((item) => item.id === me);
+    const planned = new Set(draft.rescues.filter((item) => item.status !== "closed").flatMap((item) => item.items.map((one) => one.bookingId)));
+    const hit = draft.bookings
+      .filter((item) => item.providerId === me && broken.uses.includes(item.doctorId) && ["requested", "accepted"].includes(item.status) && item.slotStart > now && item.slotStart < now + HOURS[until] * HOUR && !planned.has(item.id))
+      .sort((a, b) => a.slotStart - b.slotStart);
+
+    // No new visits here from now on. What this step switched off, "finish" switches on again.
+    const thing = mine.things.find((item) => item.id === id);
+    if (thing) thing.down = true;
+    const paused = mine.doctors.filter((item) => item.active && !isScan && broken.uses.includes(item.id));
+    for (const doctor of paused) doctor.active = false;
+
+    const patients = new Map(draft.patients.map((item) => [item.id, item]));
+    const visits = hit.map((item) => ({
+      id: item.id, service: item.service, slotStart: item.slotStart, contrast: Boolean(item.contrast), stepFree: Boolean(item.stepFree), before: item.before ?? 0, urgent: Boolean(item.urgent),
+      from: patients.get(item.patientId)?.at && !draft.centre.moved ? patients.get(item.patientId).at : draft.centre,
+      busy: draft.bookings.filter((one) => one.patientId === item.patientId && one.id !== item.id && ACTIVE.includes(one.status)).map((one) => one.slotStart),
+    }));
+    const times = isScan
+      ? open.flatMap(({ free, ...centre }) => free.map((at) => ({ place: { kind: "centre", ...centre }, at, services: ["scan"], doctorId: "", doctorName: "" })))
+      : doctorTimes(draft, draft.providers.map((item) => placed(item, draft.centre)), me, visits, now);
+    const answers = plan({ visits, times, now });
+    const rescue = {
+      id: newId("r"), providerId: me, thingId: id, kind: broken.kind, name: broken.name, paused: paused.map((item) => item.id), status: "planned", reportedAt: now, backAt: now + HOURS[until] * HOUR, until,
+      asked: open.map(({ id: origin, host, name, free }) => ({ id: origin, host, name, free: free.length })), silent,
+      items: hit.map((item, i) => {
+        const { time, travelMin = 0, why = "" } = answers[i];
+        const { lat: _, lon: __, left: ___, ...place } = time?.place ?? {};
+        return {
+          bookingId: item.id, patientId: item.patientId, service: item.service, from: item.slotStart, status: time ? "proposed" : "person", why,
+          place: time ? place : null, slotStart: time?.at ?? 0, doctorId: time?.doctorId ?? "", doctorName: time?.doctorName ?? "", travelMin, keptUntil: 0, keptId: "",
+        };
+      }),
+    };
+    draft.scanRecords = records;
+    draft.rescues = [...draft.rescues.filter((item) => item.status !== "closed"), ...draft.rescues.filter((item) => item.status === "closed").slice(-10), rescue];
+    log(provider.name, `Reported that ${broken.kind === "doctor" ? `${broken.name} is away` : `${broken.name} is out of use`}. ${hit.length === 1 ? "1 visit is" : `${hit.length} visits are`} affected`, "provider");
+    return { ok: true, id: rescue.id };
+  });
+}
+
+/** The manager's yes. "call" are the visits that somebody of the team wants to handle by phone. */
+export async function approve(network, me, { id, call = [] }, centres) {
+  const now = network.clock();
+  const found = openRescue(network.state, me, id);
+  if (found?.status !== "planned") return refuse(GONE);
+  const records = { ...network.state.scanRecords };
+  const sent = found.items.filter((item) => item.status === "proposed" && !call.includes(item.bookingId));
+  const booking = new Map(network.state.bookings.map((item) => [item.id, item]));
+  const kept = new Map(); // Each centre's answer, or null when it did not answer.
+  await Promise.all([...new Set(sent.filter((item) => item.place.kind === "centre").map((item) => item.place.id))].map(async (origin) => {
+    kept.set(origin, await centres.keep(records, origin, sent.filter((item) => item.place.id === origin).map((item) => ({ at: item.slotStart, contrast: Boolean(booking.get(item.bookingId)?.contrast), stepFree: Boolean(booking.get(item.bookingId)?.stepFree) }))));
+  }));
+  if (sent.length && kept.size && [...kept.values()].every((item) => !item) && sent.every((item) => item.place.kind === "centre")) return refuse("The scan centres did not answer. Nobody was asked, and nothing has changed. Please try again.");
+
+  return network.apply((draft, { log }) => {
+    const rescue = openRescue(draft, me, id);
+    for (const item of rescue.items) {
+      if (item.status !== "proposed") continue;
+      const visit = draft.bookings.find((one) => one.id === item.bookingId);
+      const toPerson = (why) => Object.assign(item, { status: "person", why });
+      if (!["requested", "accepted"].includes(visit?.status)) { Object.assign(item, { status: "over", why: "" }); continue; } // The patient cancelled in the meantime.
+      if (call.includes(item.bookingId)) { toPerson("chosen"); continue; }
+      if (item.place.kind === "centre") {
+        const place = kept.get(item.place.id)?.get(item.slotStart);
+        if (place) Object.assign(item, { status: "offered", keptId: place.id, keptUntil: Math.min(place.until, leave(item)) });
+        else toPerson("taken");
+      } else {
+        const notice = draft.providers.find((one) => one.id === item.place.id)?.noticeMin ?? 0;
+        Object.assign(item, { status: "offered", keptUntil: Math.min(now + KEEP_MIN * MINUTE, leave(item), item.slotStart - notice * MINUTE) });
+      }
+      if (standing(item, now) === "late") toPerson("taken"); // The manager's yes came too late for this time.
+    }
+    Object.assign(rescue, { status: "offered", approvedAt: now });
+    draft.scanRecords = records;
+    const asked = rescue.items.filter((item) => item.status === "offered").length;
+    log(draft.providers.find((item) => item.id === me).name, `Approved the new plan for ${rescue.name}. ${asked === 1 ? "1 patient was" : `${asked} patients were`} asked`, "provider");
+    return { ok: true, asked, call: rescue.items.filter((item) => needsCall(item, now)).length };
+  });
+}
+
+/** The patient's own yes or no. */
+export async function reply(network, patientId, { id, yes }, centres) {
+  const now = network.clock();
+  const find = (state) => state.rescues.filter((item) => item.status === "offered").flatMap((item) => item.items.map((one) => ({ rescue: item, item: one }))).find(({ item }) => item.bookingId === id && item.patientId === patientId);
+  const { item: offer } = find(network.state) ?? {};
+  if (offer?.status !== "offered") return refuse("This question was answered already. Please look at your visits.");
+  if (standing(offer, now) === "late") return refuse("The time to answer is over, so nothing was moved. The hospital will call you.");
+  const old = network.booking(id);
+  if (!["requested", "accepted"].includes(old?.status)) return refuse("This visit has changed. Please look at your visits.");
+  const records = { ...network.state.scanRecords };
+  const isCentre = offer.place.kind === "centre";
+
+  if (!yes) {
+    if (isCentre) await centres.release(records, offer.place.id, [offer.keptId]); // Without an answer, the centre frees it by itself.
+    return network.apply((draft, { log }) => {
+      const { item, rescue } = find(draft);
+      Object.assign(item, { status: "refused", why: "refused" });
+      draft.scanRecords = records;
+      log(network.patient(patientId).name, `Said no to a new time after ${rescue.name} broke down. A call is needed`);
+      return { ok: true, moved: false };
+    });
+  }
+
+  let reference = "";
+  if (isCentre) {
+    const answer = await centres.confirm(records, offer.place.id, offer.keptId);
+    if (answer.unclear) return refuse(`${offer.place.name} did not answer, so nothing was moved. Please try again in a moment.`);
+    if (!answer.ok) return refuse(`${offer.place.name} could not keep this time. Nothing was moved. Please say no, and the hospital will call you.`);
+    ({ reference } = answer);
+  }
+  return network.apply((draft, { log, mark, id: newId }) => {
+    const { item, rescue } = find(draft);
+    const provider = isCentre ? null : draft.providers.find((one) => one.id === item.place.id);
+    if (!isCentre) {
+      const free = provider && openTimes(provider, { now, zone: draft.centre.zone, bookings: draft.bookings, from: item.slotStart, service: item.service, doctorId: item.doctorId, ahead: LOOK })[0];
+      if (free?.at !== item.slotStart) return refuse("That time has just been taken. Nothing was moved. Please say no, and the hospital will call you.");
+      provider.accepted += 1;
+    }
+    const visit = draft.bookings.find((one) => one.id === id);
+    mark(visit, "moved", "patient");
+    const moved = {
+      id: newId("b"), patientId, providerId: item.place.id, providerName: item.place.name, doctorId: item.doctorId, doctorName: item.doctorName, service: item.service, slotStart: item.slotStart, askedAt: now, answerBy: now,
+      travelMin: item.travelMin, delayMin: 0, tried: [], reason: "", changes: [], contrast: visit.contrast, stepFree: visit.stepFree, before: visit.before, ...(isCentre && { reference, keptId: item.keptId, area: item.place.area, fee: item.place.fee }),
+    };
+    mark(moved, "accepted", "patient");
+    draft.bookings.push(moved);
+    Object.assign(item, { status: "accepted", reference });
+    draft.scanRecords = records;
+    log(network.patient(patientId).name, `Said yes. The visit moved from ${draft.providers.find((one) => one.id === rescue.providerId).name} to ${item.place.name}`);
+    return { ok: true, moved: true, id: moved.id };
+  });
+}
+
+/** Somebody called this patient. */
+export function settle(network, me, { id, bookingId }) {
+  const now = network.clock();
+  return network.apply((draft) => {
+    const item = openRescue(draft, me, id)?.items.find((one) => one.bookingId === bookingId);
+    if (!item || !needsCall(item, now)) return refuse(GONE);
+    item.status = "called";
+    return { ok: true };
+  });
+}
+
+/** It works again. Visits that nobody moved stay where they are. */
+export async function finish(network, me, { id }, centres) {
+  const now = network.clock();
+  const found = openRescue(network.state, me, id);
+  if (!found) return refuse(GONE);
+  const records = { ...network.state.scanRecords };
+  const waiting = found.items.filter((item) => item.status === "offered" && item.keptId);
+  await Promise.all([...new Set(waiting.map((item) => item.place.id))].map((origin) => centres.release(records, origin, waiting.filter((item) => item.place.id === origin).map((item) => item.keptId))));
+  return network.apply((draft, { log }) => {
+    const rescue = openRescue(draft, me, id);
+    const mine = draft.providers.find((item) => item.id === me);
+    const others = draft.rescues.filter((item) => item !== rescue && item.providerId === me && item.status !== "closed");
+    for (const thing of mine.things) if (thing.id === rescue.thingId) thing.down = false;
+    // A doctor whose room is closed too, or who is away, stays away.
+    for (const doctor of mine.doctors) {
+      const other = others.find((item) => breakable(mine).find((one) => one.id === item.thingId)?.uses.includes(doctor.id));
+      if (!rescue.paused.includes(doctor.id)) continue;
+      if (other) other.paused.push(doctor.id);
+      else doctor.active = true;
+    }
+    for (const item of rescue.items) if (["proposed", "offered"].includes(item.status)) item.status = "kept";
+    Object.assign(rescue, { status: "closed", closedAt: now });
+    draft.scanRecords = records;
+    log(mine.name, `${rescue.name} ${rescue.kind === "doctor" ? "is back" : "works again"}`, "provider");
+    return { ok: true };
+  });
+}
+
+/** Cancels a visit. A scan centre also gets its time back. */
+export async function cancel(network, id, who, options, centres) {
+  const { keptId, providerId } = network.booking(id) ?? {};
+  const answer = await network.cancel(id, who, options);
+  if (!answer.ok || !keptId) return answer;
+  const records = { ...network.state.scanRecords };
+  if (await centres.release(records, providerId, [keptId])) await network.apply((draft) => { draft.scanRecords = records; return { ok: true }; });
+  return answer;
+}
+
+/* ---- What each panel sees of it ---- */
+const shared = ["bookingId", "service", "from", "status", "slotStart", "doctorName", "keptUntil"];
+const pick = (item, names) => Object.fromEntries(names.map((name) => [name, item[name]]));
+const placeOf = ({ place }) => place && pick(place, ["kind", "name", "area", "fee", "host", "own"]);
+/** The hospital sees who goes where, but never how far a patient lives. */
+export const rescuesOf = (state, me) => state.rescues.filter((item) => item.providerId === me).map((rescue) => ({
+  ...pick(rescue, ["id", "thingId", "kind", "name", "status", "reportedAt", "approvedAt", "closedAt", "backAt", "until", "asked", "silent"]),
+  items: rescue.items.map((item) => ({ ...pick(item, [...shared, "patientId", "why", "reference"]), place: item.place && { id: item.place.id, ...placeOf(item) } })),
+}));
+/** The patient sees only the question about the own visit. */
+export const offersFor = (state, patientId) => state.rescues.filter((item) => item.status === "offered").flatMap((rescue) => rescue.items
+  .filter((item) => item.patientId === patientId && ["offered", "person", "refused", "called"].includes(item.status))
+  .map((item) => ({ ...pick(item, [...shared, "travelMin"]), place: placeOf(item), broke: { kind: rescue.kind, name: rescue.name }, by: state.providers.find((one) => one.id === rescue.providerId)?.name ?? "" })));

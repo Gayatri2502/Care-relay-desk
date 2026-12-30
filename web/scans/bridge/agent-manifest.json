@@ -1,0 +1,11 @@
+{
+  "networks": [
+    {
+      "name": "scan_times"
+    }
+  ],
+  "actions": {
+    "version": 1,
+    "module": "./bridge-actions.js"
+  }
+}

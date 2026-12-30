@@ -51,7 +51,7 @@ const SCREENS = {
     const clock = network.clock();
     const now = figures(network.state, network.providers, clock, zone);
     const waiting = requests(panel).filter((item) => item.status === "waiting");
-    const today = network.state.bookings.filter((item) => dayNumber(item.slotStart, zone) === dayNumber(clock, zone) && !["cancelled", "declined", "expired"].includes(item.status));
+    const today = network.state.bookings.filter((item) => dayNumber(item.slotStart, zone) === dayNumber(clock, zone) && !["cancelled", "declined", "expired", "moved"].includes(item.status));
     return `<h1 tabindex="-1">Overview</h1>
     <div class="figures glass thick">
       ${figure("Visits today", now.today, `${now.bookings} in total`, "visits when today")}

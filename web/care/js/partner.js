@@ -9,10 +9,11 @@ import { ACTIVE, DAY, acceptance, byDay, dayNumber, doctorsOf, openTimes, penalt
 import { change } from "./network/panel-network.js";
 import { KINDS, STAGES } from "./network/records.js";
 import { DAYS, ask, button, daysText, hoursText, link, profileForm, said, signInScreen, sr, startPanel, tag, then } from "./panel.js";
+import { rescueActions, rescueScreen, rescueSheets, waitingRescues } from "./rescue-views.js";
 import { freshTable, table } from "./table.js";
 import { STATUS, statusOptions, statusTag, timeline } from "./visit-parts.js";
 
-const TABS = { today: "Today", visits: "Appointments", patients: "Patients", doctors: "Doctors and times", tasks: "Follow-ups", profile: "Profile" };
+const TABS = { today: "Today", visits: "Appointments", patients: "Patients", doctors: "Doctors and times", tasks: "Follow-ups", rescues: "Disruptions", profile: "Profile" };
 const LATE = 10 * MINUTE; // After the start. Then somebody should say if the patient came.
 const nameOf = (panel, id) => panel.network.patient(id)?.name ?? "A patient";
 const care = (id) => esc(departmentName(id));
@@ -36,11 +37,12 @@ function facts(panel) {
 function draw(panel) {
   const all = facts(panel);
   const { me } = all;
-  const count = { today: all.asks.length + all.overdue.length, tasks: all.tasks.length };
+  const count = { today: all.asks.length + all.overdue.length, tasks: all.tasks.length, rescues: waitingRescues(panel) };
   return `
   <section class="head">
     <div class="head-name"><h1 tabindex="-1">${esc(me.name)}</h1><p class="small">${esc(KINDS[me.kind])}, ${esc(me.area || "no area yet")}</p></div>
     ${me.stage === "live" ? `<button class="switch" type="button" role="switch" aria-checked="${me.available}" data-do="setAvailable"><i></i>Taking new patients</button>` : tag("late", STAGES[me.stage])}
+    ${me.stage === "live" ? button("Something broke", "somethingBroke", "", "button mini broke") : ""}
     ${button("Account", "account", "", "button mini")}
   </section>
   <nav class="segments glass thick" aria-label="Sections">${Object.entries(TABS).map(([id, label]) => `<button type="button" data-do="tab" data-value="${id}" ${panel.tab === id ? 'aria-current="page"' : ""}>${label}${count[id] ? ` <b class="count">${count[id]}<span class="sr"> need you</span></b>` : ""}</button>`).join("")}</nav>
@@ -194,6 +196,8 @@ const SCREENS = {
     ],
   }),
 
+  rescues: rescueScreen,
+
   profile: (panel, { me }) => `<section class="glass thick pane stack"><div class="pane-top"><h2>Your profile</h2>${button("Change profile", "editProfile", "", "button mini primary")}</div>
     <dl class="facts num two"><dt>Type</dt><dd>${KINDS[me.kind]}</dd><dt>Area</dt><dd>${esc(me.area || "Not given")}</dd><dt>Care</dt><dd>${esc(me.services.map(departmentName).join(", "))}</dd>
       <dt>Open</dt><dd>${hoursText(me)}</dd><dt>One visit takes</dt><dd>${me.slotMin} min</dd><dt>Notice needed</dt><dd>${me.noticeMin} min</dd><dt>Fee</dt><dd>₹${me.fee}</dd><dt>New bookings</dt><dd>${me.instant ? "Confirmed at once" : "You answer each one"}</dd><dt>Status</dt><dd>${STAGES[me.stage]}</dd></dl>
@@ -210,6 +214,7 @@ const visitLine = (panel, id) => { const item = panel.network.booking(id); retur
 const gone = { title: "This record is gone", html: "<p>The demo was started again.</p>" };
 
 const sheets = {
+  ...rescueSheets,
   join: () => ({ title: "Join the network", wide: true, html: `<p>Headquarters checks each profile before patients can find it.</p>${profileForm(null, { place: false, account: true, action: "sendJoin" })}` }),
   profile: (panel) => ({ title: "Change your profile", wide: true, html: profileForm(panel.network.provider(panel.me), { place: false }) }),
   visit(panel, { id }) {
@@ -261,6 +266,7 @@ const answer = (panel, id, says, details = {}) => panel.network.do("answer", { .
 const mine = (panel) => panel.network.provider(panel.me);
 const setTask = (panel, id, done) => panel.network.do("setTask", { id, done }, change("tasks", id, { done }));
 const actions = {
+  ...rescueActions,
   tab: (panel, tab) => panel.go({ tab }),
   /** A figure opens the table that it counts: "visits status requested". */
   jump(panel, value) {
@@ -313,4 +319,4 @@ const actions = {
   reopenTask: (panel, id) => setTask(panel, id, false),
 };
 
-startPanel("partner", { draw, signedOut, sheets, actions, state: { tab: "today", doctor: "", day: 0 } });
+startPanel("partner", { draw, signedOut, sheets, actions, state: { tab: "today", doctor: "", day: 0, callFirst: [] } });

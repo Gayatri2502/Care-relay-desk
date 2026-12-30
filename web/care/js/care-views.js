@@ -1,5 +1,5 @@
 // The Book and My visits tabs' screens and pop-ups, as text. All rules live in care-visit.js and network/.
-import { DEPARTMENTS, departmentName } from "../../shared/departments.js";
+import { DEPARTMENTS, departmentName, isDepartment } from "../../shared/departments.js";
 import { esc } from "../../shared/html.js";
 import { input, select } from "../../shared/sheet.js";
 import { dayIn, longText } from "../../shared/time-zone.js";
@@ -24,7 +24,7 @@ const title = (care, text) => `
 /* ---- Book ---- */
 /** The next visit, always in view, with the time to leave. */
 function nextVisit(care) {
-  const [item] = care.upcoming;
+  const item = care.upcoming.find((one) => !care.isBroken(one.id));
   if (!item) return "";
   return `<section class="card next-visit" aria-label="Your next visit"><div><p class="small">Your next visit</p>
     <p><b>${first(care.when(item.slotStart))}</b> at ${esc(care.network.providerName(item))}</p>
@@ -32,8 +32,29 @@ function nextVisit(care) {
     ${button("My visits", "showVisits", { kind: "button mini" })}</section>`;
 }
 
+/** Something broke at the hospital. A new time waits for this patient's own yes, or somebody will call. */
+const BROKE = { machine: (name) => `the ${name} is out of use`, room: (name) => `${name} is closed`, doctor: (name) => `${name} is away` };
+const offers = (care) => care.offers.map((item) => {
+  const what = departmentName(item.service);
+  const why = `At ${esc(item.by)}, ${esc(BROKE[item.broke.kind](item.broke.name))}.`;
+  if (item.status === "called") {
+    return `<section class="card stack tight broken" aria-label="About your visit"><h2>${esc(item.by)} spoke to you</h2>
+      <p>${why} For your visit (${esc(what)}, ${esc(care.when(item.from))}), please do what you agreed on the phone.</p></section>`;
+  }
+  if (!item.open) {
+    return `<section class="card stack tight broken" aria-label="About your visit"><h2>${esc(item.by)} will call you</h2>
+      <p>${why} Your visit (${esc(what)}, ${esc(care.when(item.from))}) can't happen as planned. Please don't go there before you have spoken to them.</p></section>`;
+  }
+  return `<section class="card stack tight broken" aria-label="Your visit needs a new time"><h2>Your visit needs a new time</h2>
+    <p>${why} So your visit (${esc(what)}, <s class="num">${esc(care.when(item.from))}</s>) can't happen there. We found this for you:</p>
+    <p class="num"><b class="time">${first(care.when(item.slotStart))}</b><br><b>${esc(item.place.name)}</b>, ${esc(item.place.area)}${item.doctorName && item.doctorName !== item.place.name ? `, with ${esc(item.doctorName)}` : ""}<br><span class="small">${longText(item.travelMin)} drive. Fee ₹${esc(item.place.fee)}, paid there.${item.place.kind === "centre" ? " An independent scan centre." : ""}</span></p>
+    <p class="small num">${item.place.kind === "centre" ? "Kept for you until" : "Please answer by"} ${esc(care.when(item.keptUntil))}. Nothing moves without your yes.</p>
+    <div class="actions">${button("Yes, move my visit", "acceptOffer", { value: item.bookingId, kind: "button primary" })}${button("No, please call me", "refuseOffer", { value: item.bookingId })}</div></section>`;
+}).join("");
+
 const find = (care) => `
   ${title(care, "Book a doctor")}
+  ${offers(care)}
   ${nextVisit(care)}
   <div class="pair">
     ${select({ name: "service", label: "Type of care", value: care.service, options: DEPARTMENTS.map(({ id, name }) => [id, name]), more: 'data-change="care.chooseService"' })}
@@ -98,6 +119,7 @@ const visits = (care) => {
   const tab = (id, label, number) => button(`${label} (${number})`, "showPart", { value: id, kind: "", more: `aria-pressed="${part === id}"` });
   return `
   ${title(care, "My visits")}
+  ${offers(care)}
   <div class="days" role="group" aria-label="Which visits">${tab("upcoming", "Upcoming", upcoming.length)}${tab("history", "History", history.length)}</div>
   ${items.length ? `<ul class="rows">${items.map((item) => visit(care, item)).join("")}</ul>` : `<p class="empty">${part === "history" ? "Nothing here yet. Visits move here when they are over." : "You have no upcoming visits."}</p>`}
   <div>${button("Book a doctor", "open", { kind: `button ${items.length ? "" : "primary"}` })}</div>`;
@@ -107,20 +129,22 @@ function visit(care, item) {
   const name = care.network.providerName(item);
   const doctor = care.network.doctorName(item);
   const forWhom = sr(`at ${name}`);
+  const broken = care.isBroken(item.id);
+  const still = care.network.provider(item.providerId);
   const act = {
-    requested: button(`Change time${forWhom}`, "askMove", { value: item.id, kind: "button mini" }) + button(`Cancel${forWhom}`, "askCancel", { value: item.id, kind: "button mini" }),
+    requested: (isDepartment(item.service) && still ? button(`Change time${forWhom}`, "askMove", { value: item.id, kind: "button mini" }) : "") + button(`Cancel${forWhom}`, "askCancel", { value: item.id, kind: "button mini" }),
     declined: button(`Find another${forWhom}`, "nextBest", { value: item.id, kind: "button mini primary" }),
     completed: button(`Book again${forWhom}`, "bookAgain", { value: item.id, kind: "button mini" }),
   };
   act.accepted = act.requested;
   act.expired = act.declined;
   act.cancelled = act.missed = act.completed;
-  const still = care.network.provider(item.providerId);
+  const actions = ["requested", "accepted"].includes(item.status) || (still && isDepartment(item.service)) ? act[item.status] ?? "" : "";
   return `<li class="card" data-care-visit="${esc(item.id)}">
-    <header><h3>${button(`${esc(name)}${sr("Show the details")}`, "openVisit", { value: item.id, kind: "link" })}</h3>${statusTag(item.status)}</header>
+    <header><h3>${button(`${esc(name)}${sr("Show the details")}`, "openVisit", { value: item.id, kind: "link" })}</h3>${broken ? '<span class="tag late">Can\'t happen there</span>' : statusTag(item.status)}</header>
     <p class="num"><b>${first(care.when(item.slotStart))}</b>${doctor && doctor !== name ? ` with ${esc(doctor)}` : ""}</p>
-    <p class="small num">${esc(departmentName(item.service))}.${item.status === "accepted" ? ` Leave by ${esc(care.when(care.leaveBy(item)))}.` : ""}${item.status === "requested" ? ` They answer by ${esc(care.when(item.answerBy))}.` : ""}${item.reason ? ` They wrote: ${esc(item.reason)}` : ""}</p>
-    ${act[item.status] && still ? `<div class="actions">${act[item.status]}</div>` : ""}
+    <p class="small num">${esc(departmentName(item.service))}.${item.status === "accepted" && !broken ? ` Leave by ${esc(care.when(care.leaveBy(item)))}.` : ""}${item.status === "requested" ? ` They answer by ${esc(care.when(item.answerBy))}.` : ""}${item.reason ? ` They wrote: ${esc(item.reason)}` : ""}${item.reference ? ` Reference ${esc(item.reference)}.` : ""}</p>
+    ${actions ? `<div class="actions">${actions}</div>` : ""}
   </li>`;
 }
 
@@ -170,7 +194,7 @@ const SHEETS = {
     const item = care.network.booking(id);
     const name = care.network.providerName(item);
     const waits = item.status === "requested";
-    const line = `<p class="num"><b>${first(care.when(item.slotStart))}</b><br>${esc(name)}, ${esc(care.network.doctorName(item))}</p>`;
+    const line = `<p class="num"><b>${first(care.when(item.slotStart))}</b><br>${esc([name, care.network.doctorName(item)].filter(Boolean).join(", "))}${item.reference ? `<br>Reference <b>${esc(item.reference)}</b>` : ""}</p>`;
     if (what === "cancelled") {
       return { title: "Your appointment has been successfully cancelled.", tone: "done", html: `${line}<p class="small">The time is free again for someone else.</p>
         <div class="actions">${button("Done", "closeSheet", { kind: "button primary", more: "data-focus" })}${button("Book another", "open")}</div>` };
@@ -196,11 +220,11 @@ const SHEETS = {
     const open = ["requested", "accepted"].includes(item.status);
     return {
       title: care.network.providerName(item),
-      html: `<div>${statusTag(item.status)}</div>
-      <dl class="facts num"><dt>When</dt><dd>${first(care.when(item.slotStart))}</dd><dt>Doctor</dt><dd>${esc(care.network.doctorName(item))}</dd><dt>Care</dt><dd>${esc(departmentName(item.service))}</dd>
-        ${provider ? `<dt>Where</dt><dd>${esc(provider.area)}${provider.stepFree ? ". Step-free entrance" : ""}</dd><dt>Fee, paid there</dt><dd>₹${provider.fee}</dd>` : ""}${item.status === "accepted" ? `<dt>Leave by</dt><dd>${first(care.when(care.leaveBy(item)))}</dd>` : ""}${item.reason ? `<dt>They wrote</dt><dd>${esc(item.reason)}</dd>` : ""}</dl>
+      html: `<div>${care.isBroken(id) ? '<span class="tag late">Can\'t happen there</span>' : statusTag(item.status)}</div>
+      <dl class="facts num"><dt>When</dt><dd>${first(care.when(item.slotStart))}</dd>${care.network.doctorName(item) ? `<dt>${isDepartment(item.service) ? "Doctor" : "With"}</dt><dd>${esc(care.network.doctorName(item))}</dd>` : ""}<dt>Care</dt><dd>${esc(departmentName(item.service))}</dd>
+        ${provider ? `<dt>Where</dt><dd>${esc(provider.area)}${provider.stepFree ? ". Step-free entrance" : ""}</dd><dt>Fee, paid there</dt><dd>₹${provider.fee}</dd>` : item.reference ? `<dt>Where</dt><dd>${esc(item.area)}</dd><dt>Fee, paid there</dt><dd>₹${esc(item.fee)}</dd><dt>Reference</dt><dd>${esc(item.reference)}</dd>` : ""}${item.status === "accepted" && !care.isBroken(id) ? `<dt>Leave by</dt><dd>${first(care.when(care.leaveBy(item)))}</dd>` : ""}${item.reason ? `<dt>They wrote</dt><dd>${esc(item.reason)}</dd>` : ""}</dl>
       ${item.changes?.length ? `<section class="stack tight"><h3>What happened</h3>${timeline(item, (ms) => care.when(ms))}</section>` : ""}
-      <div class="actions">${open ? button("Change time", "askMove", { value: id }) + button("Cancel visit", "askCancel", { value: id }) : ""}${button("Close", "closeSheet")}</div>`,
+      <div class="actions">${open ? (provider && isDepartment(item.service) ? button("Change time", "askMove", { value: id }) : "") + button("Cancel visit", "askCancel", { value: id }) : ""}${button("Close", "closeSheet")}</div>`,
     };
   },
 

@@ -10,6 +10,8 @@ import { desk } from "../patients.js";
 import { Vault } from "../vault.js";
 import { SESSION_LIFE, accountProblem, addAccount, changePassword, demoSignIns, endSession, resetAccount, signIn, startSession, whoIs } from "./accounts.js";
 import { Network } from "./network.js";
+import { ScanCentres } from "./centres.js";
+import * as rescue from "./rescue.js";
 import { openDemo } from "./store.js";
 
 const MOST = 400_000; // Characters in one request. A demo that is used a lot stays far below.
@@ -53,7 +55,9 @@ const ACTIONS = {
         const answer = await network.reschedule(text(body.id), me.who, Number(body.slotStart), text(body.doctorId));
         return answer.ok ? { ok: true, id: answer.booking.id, status: answer.booking.status } : answer;
       },
-      cancel: ({ network, me, body }) => network.cancel(text(body.id), me.who).then(done),
+      cancel: ({ network, me, body, centres }) => rescue.cancel(network, text(body.id), me.who, {}, centres).then(done),
+      /** Yes or no to a new time after something broke at the hospital. */
+      answerOffer: ({ network, me, body, centres }) => rescue.reply(network, me.who, { id: text(body.id), yes: body.yes === true }, centres),
       askCallback: ({ network, me }) => network.askCallback(me.who),
     },
   },
@@ -81,6 +85,11 @@ const ACTIONS = {
       addNote: ({ network, me, body }) => network.addNote({ providerId: me.who, patientId: text(body.patientId), text: text(body.text) }),
       addTask: ({ network, me, body }) => network.addTask({ providerId: me.who, patientId: text(body.patientId), text: text(body.text), days: text(body.days) }),
       setTask: ({ network, me, body }) => network.setTask(text(body.id), me.who, body.done === true),
+      /** Something broke: see rescue.js for the steps. */
+      reportBroken: ({ network, me, body, centres }) => rescue.report(network, me.who, { id: text(body.id), until: text(body.until) }, centres),
+      approvePlan: ({ network, me, body, centres }) => rescue.approve(network, me.who, { id: text(body.id), call: list(body.call ?? []) }, centres),
+      settleCall: ({ network, me, body }) => rescue.settle(network, me.who, { id: text(body.id), bookingId: text(body.bookingId) }),
+      worksAgain: ({ network, me, body, centres }) => rescue.finish(network, me.who, { id: text(body.id) }, centres),
     },
   },
 
@@ -103,7 +112,7 @@ const ACTIONS = {
       removeProvider: ({ network, body }) => network.removeProvider(text(body.id)),
       /** Corrects a patient's details. The patient keeps the account. */
       savePatient: ({ network, body }) => (text(body.id) ? network.savePatient({ ...personOf(body), id: text(body.id) }, { by: "HQ" }).then(done) : refuse("Please choose a patient.")),
-      cancelVisit: ({ network, body }) => network.cancel(text(body.id), "", { byHQ: true, reason: text(body.reason) }).then(done),
+      cancelVisit: ({ network, body, centres }) => rescue.cancel(network, text(body.id), "", { byHQ: true, reason: text(body.reason) }, centres).then(done),
       answerCallback: ({ network, body }) => network.answerCallback(text(body.id)),
       /** Requests to listed hospitals that are not in the network. HQ passes the hospital's answer on. */
       answerRequest: ({ askDesk, body }) => askDesk("answer", { id: text(body.id), answer: text(body.answer), time: text(body.time) }),
@@ -116,7 +125,7 @@ const ACTIONS = {
 /* ---- What a panel may see ---- */
 const PUBLIC = ["id", "kind", "name", "area", "about", "east", "north", "services", "doctors", "instant", "stepFree", "fee", "opens", "closes", "slotMin", "noticeMin", "delays", "accepted", "refused", "available", "closed", "stage"];
 const busy = ({ providerId, doctorId, slotStart, status }, i) => ({ id: `busy-${i}`, providerId, doctorId, slotStart, status });
-const VISIT = ["id", "patientId", "providerId", "providerName", "doctorId", "doctorName", "service", "slotStart", "status", "askedAt", "answerBy", "reason", "changes"];
+const VISIT = ["id", "patientId", "providerId", "providerName", "doctorId", "doctorName", "service", "slotStart", "status", "askedAt", "answerBy", "reason", "changes", "contrast", "stepFree", "before", "urgent", "reference"];
 const PERSON = ["id", "name", "age", "language", "phone", "since"];
 const VIEWS = {
   /** Live providers, which of their times are taken, and only this patient's own visits. */
@@ -127,7 +136,8 @@ const VIEWS = {
       providers: state.providers.filter((item) => item.stage === "live" || known.has(item.id)).map((item) => pick(item, PUBLIC)),
       patients: state.patients.filter((item) => item.id === who),
       callbacks: state.callbacks.filter((item) => who && item.patientId === who),
-      bookings: [...mine, ...state.bookings.filter((item) => !mine.includes(item) && ["requested", "accepted", "arrived"].includes(item.status)).map(busy)],
+      offers: who ? rescue.offersFor(state, who) : [],
+      bookings: [...mine.map(({ keptId: _, urgent: __, ...item }) => item), ...state.bookings.filter((item) => !mine.includes(item) && ["requested", "accepted", "arrived"].includes(item.status)).map(busy)],
     };
   },
   /** Its own profile, its own visits, and the patients who asked it for one. */
@@ -141,7 +151,7 @@ const VIEWS = {
       // Not how far the patient lives, and not which other providers they asked.
       bookings: bookings.map((item) => pick(item, VISIT)),
       patients: state.patients.filter((item) => asked.has(item.id)).map((item) => pick(item, PERSON)),
-      notes: own(state.notes), tasks: own(state.tasks),
+      notes: own(state.notes), tasks: own(state.tasks), rescues: rescue.rescuesOf(state, who),
     };
   },
   /** Everything that headquarters manages. Never the text of a provider's notes and follow-ups. */
@@ -164,7 +174,7 @@ const nameOf = (state, me) => (me.role === "hq" ? "Headquarters" : (me.role === 
  * Runs one request on the records. It may run again when somebody else changed them first, so it
  * changes nothing outside of "state".
  */
-async function turn({ role, name, body, cookie, now, askDesk }, state) {
+async function turn({ role, name, body, cookie, now, askDesk, centres }, state) {
   const network = new Network({ state, clock: () => now });
   const before = network.isNew ? "" : JSON.stringify(network.state);
   await network.tick();
@@ -190,7 +200,7 @@ async function turn({ role, name, body, cookie, now, askDesk }, state) {
     if (!me) answer = refuse("Your session has ended. Please sign in again.");
     else if (name === "changePassword") answer = await changePassword(network.state, me, cookie.session, { old: text(body.old), password: signInOf(body).password });
     else if (me.temporary) answer = refuse("Please choose your own password first.");
-    else answer = await signed[name]({ network, me, body, askDesk });
+    else answer = await signed[name]({ network, me, body, askDesk, centres });
   }
 
   // Who is signed in after this request. A reset or a new password can end the session.
@@ -235,10 +245,11 @@ export const panel = (role) => async function care(request, env = process.env, n
       return asked.get(action);
     };
 
+    const centres = new ScanCentres({ env, now });
     let done;
     for (let i = 0; ; i += 1) {
       const { state, version } = await store.read();
-      done = await turn({ role, name, body, cookie, now, askDesk }, state);
+      done = await turn({ role, name, body, cookie, now, askDesk, centres }, state);
       if (!done.changed || await store.write(done.state, version)) break;
       if (i === TURNS) throw new Error("The records changed too often");
     }
