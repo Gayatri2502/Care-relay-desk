@@ -21,7 +21,8 @@ export function shaped(schema, value) {
 /** An action whose results follow its outputSchema. "raw" is the function without that, for tests. */
 export function withResult(action) {
   const { execute, outputSchema } = action;
-  const shape = (result) => shaped(outputSchema, result);
+  // Private data goes around the model, so it is no part of the declared result. The runtime keeps only the keys that the action names in slyData.
+  const shape = ({ sly_data: secret, ...result }) => ({ ...shaped(outputSchema, result), ...(secret && action.slyData && { sly_data: secret }) });
   return {
     ...action,
     raw: execute,

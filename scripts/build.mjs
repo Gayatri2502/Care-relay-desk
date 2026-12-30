@@ -2,11 +2,11 @@
 //   dist/care and dist/clinic: the two sites, for two separate addresses
 //   dist/scans-pine, -kettle and -harbour: one site for each scan centre
 //   dist/preview: both in one folder, for looking at the design without two hosts
-import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CENTRES } from "../server/scans/centres.js";
-import { fillAddresses, fillCentre, holdsAddresses } from "./addresses.mjs";
+import { NETWORK, SCAN_IDS, fillAddresses, fillCentre, holdsAddresses, networkOf } from "./addresses.mjs";
 import { addVersions } from "./versions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -34,7 +34,7 @@ const NO_SITES = /export const SITES = \{[\s\S]*?\n\};/;
 
 /** This environment's addresses, or null for a build on your own computer. */
 function readAddresses() {
-  const { CARE_URL, CLINIC_URL, BOOKING_API_URL, SCAN_CENTRE, VERCEL } = process.env;
+  const { CARE_URL, CLINIC_URL, BOOKING_API_URL, SCAN_CENTRE, SCAN_URLS, VERCEL } = process.env;
   if (!CARE_URL && !CLINIC_URL && !VERCEL) return null;
   if (SCAN_CENTRE) return null; // A scan centre's own project. It links to no other site.
   const site = (name) => {
@@ -46,7 +46,10 @@ function readAddresses() {
     return value.slice(0, -1);
   };
   const bookingApi = BOOKING_API_URL ? site("BOOKING_API_URL") : "";
+  const scans = (SCAN_URLS ?? "").split(",").map((item) => item.trim()).filter(Boolean).map((item) => new URL(item).origin);
+  if (scans.length && scans.length !== SCAN_IDS.length) throw new Error(`SCAN_URLS needs one address for each centre, in this order: ${SCAN_IDS.join(", ")}`);
   return {
+    scans,
     care: site("CARE_URL"),
     clinic: site("CLINIC_URL"),
     bookingApi: bookingApi && `${bookingApi}/`,
@@ -69,6 +72,7 @@ function fill(folder, change) {
 function setAddresses(folder, addresses) {
   fill(folder, (text, path) => {
     const after = fillAddresses(text, path, addresses);
+    if (addresses.scans.length && SCAN_IDS.some((id) => after.includes(`https://${id}.example`))) throw new Error(`A scan centre's address is missing in ${path}`);
     if (after.includes("https://care.example") || after.includes("https://clinic.example")) throw new Error(`An address is missing in ${path}`);
     return after;
   });
@@ -79,6 +83,8 @@ const addresses = readAddresses();
 for (const site of ["care", "clinic"]) {
   copySite(site, to(site));
   cpSync(join(root, "vendor", "agentify-website", "runtime"), to(site, "runtime"), { recursive: true });
+  // Without scan centres nobody can be asked, so the rescue desk is not published.
+  if (site === "care" && addresses && !addresses.scans.length) rmSync(to(site, "rescue"), { recursive: true });
   if (addresses) setAddresses(to(site), addresses);
   addVersions(to(site)); // Last, because the version depends on what is in the files.
 }
@@ -90,11 +96,13 @@ for (const [id, centre] of Object.entries(CENTRES)) {
   cpSync(join(root, "vendor", "agentify-website", "runtime"), join(folder, "runtime"), { recursive: true });
   replaceOnce(join(folder, "shared", "config.js"), NO_SITES, "export const SITES = {};");
   fill(folder, (text) => fillCentre(text, id, centre));
+  for (const end of [".hocon", ".network.json"]) renameSync(join(folder, NETWORK + end), join(folder, networkOf(id) + end));
   addVersions(folder);
 }
 
 copySite("care", to("preview"));
 copySite("clinic", to("preview", "clinic"));
+rmSync(to("preview", "rescue"), { recursive: true });
 for (const config of [to("preview", "shared", "config.js"), to("preview", "clinic", "shared", "config.js")]) {
   replaceOnce(config, "PREVIEW = false", "PREVIEW = true");
   replaceOnce(config, NO_SITES, 'export const SITES = { care: "./", clinic: "clinic/" };');

@@ -99,3 +99,25 @@ export function summary(rescue, now) {
     shift: shifts.length ? Math.round(shifts.reduce((sum, item) => sum + item, 0) / shifts.length) : null,
   };
 }
+
+/** What a plan costs and changes, to compare two of them. "shift" and "fee" are for one patient on average. */
+export function totals(items) {
+  const placed = items.filter((item) => item.status === "proposed");
+  const average = (of) => (placed.length ? Math.round(placed.reduce((sum, item) => sum + of(item), 0) / placed.length) : 0);
+  return { placed: placed.length, call: items.length - placed.length, shift: average((item) => Math.abs(item.slotStart - item.from) / MINUTE), fee: average((item) => item.place.fee) };
+}
+
+/** All times for a centre are on the centres' own clock. */
+const forCentre = (at) => new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(at);
+/**
+ * What the centres' agents may know about a broken machine: numbers and two times, and no person.
+ * "visit" gives the booking of one line.
+ */
+export function needOf(rescue, visit, now) {
+  const open = rescue.items.filter((item) => item.why !== "urgent").map((item) => visit(item.bookingId)).filter(Boolean);
+  const count = (name) => open.filter((item) => item[name]).length;
+  return {
+    patients: open.length, from: forCentre(now + ANSWER_FIRST_MIN * MINUTE), to: forCentre(now + LOOK), contrast: count("contrast"), step_free: count("stepFree"),
+    centres: rescue.asked.map(({ id, name, host }) => ({ id, name, host })),
+  };
+}

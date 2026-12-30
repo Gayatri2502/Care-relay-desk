@@ -57,7 +57,7 @@ test("a missing agent or an empty network stops before any model is asked", () =
 
 // The runtime accepts two agents with one name, so we check our own files for it.
 test("every agent and tool has its own name", () => {
-  for (const file of ["web/care/care20.network.json", "web/clinic/clinic_slots.network.json", "web/scans/scan_times.network.json"]) {
+  for (const file of ["web/care/care20.network.json", "web/clinic/clinic_slots.network.json", "web/scans/scan_times.network.json", "web/care/rescue/rescue_desk.network.json"]) {
     const names = json(file).tools.map((tool) => tool.name);
     assert.equal(new Set(names).size, names.length, file);
   }

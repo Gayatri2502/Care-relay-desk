@@ -13,11 +13,11 @@ because the runtime leaves that rule to the site.
 
 | Rule | How it is kept | Proof |
 | --- | --- | --- |
-| 2: HOCON is the source. The published form is resolved, with no includes or substitutions | `web/care/care20.hocon`, `web/clinic/clinic_slots.hocon` and `web/scans/scan_times.hocon` are built into `*.network.json` | `spec.test.mjs` 2.2; `npm run agents -- --check` |
+| 2: HOCON is the source. The published form is resolved, with no includes or substitutions | `web/care/care20.hocon`, `web/clinic/clinic_slots.hocon`, `web/scans/scan_times.hocon` and `web/care/rescue/rescue_desk.hocon` are built into `*.network.json` | `spec.test.mjs` 2.2; `npm run agents -- --check` |
 | 2.1: name, description and front agent | Both manifests and networks | `spec.test.mjs` 2.2 |
 | 2.1: each agent has its own name, a description, instructions and a list of tools | Five agents on the care site, two on the clinic site | `spec.test.mjs` 2.1; `agent-network.test.mjs` |
-| 2.1: JSON Schema for inputs. Structured outputs **should** have one too | Ours: all 16 actions declare both (`js/action-results.js`, `shared/results.js`). A result holds only the declared fields | `spec.test.mjs` 2.1 and 3.1. `runAction` in the tests checks every result |
-| 2.1: private data is denied by default | No network has an allow rule, so nothing private passes | `test_private_context_stays_here`; `agent-network.test.mjs` |
+| 2.1: JSON Schema for inputs. Structured outputs **should** have one too | Ours: all 21 actions declare both (`js/action-results.js`, `shared/results.js`). A result holds only the declared fields | `spec.test.mjs` 2.1 and 3.1. `runAction` in the tests checks every result |
+| 2.1: private data is denied by default | The care and clinic networks have no allow rule, so nothing private passes. Between a scan centre and the rescue desk only the centre's sealed group offer passes, and no model sees it | `test_private_context_stays_here`; `test_our_agent_gets_a_better_plan…`; `spec.test.mjs` 2.1 |
 | 2.1: an unavailable capability fails and says so | Runtime | `test_an_offline_clinic_site_is_reported` |
 | 2.2: only data, no publisher code | No coded tools on either site | `spec.test.mjs` 2.2 |
 
@@ -27,7 +27,7 @@ because the runtime leaves that rule to the site.
 | --- | --- | --- |
 | Refuse a wrong network, a missing agent, a wrong front agent or unsupported code before any model call | Runtime. Ours: also **two agents with one name**, a front agent that is not there, and undeclared code (`shared/spec-rules.js`) | `test_a_wrong_network_never_starts…`, `test_a_wrong_network_of_the_partner_never_runs` |
 | Agent loop, streaming, delegation, errors and bounded history | Runtime. Ours: a next step that is already clear is taken without a model call (`shared/fewer-calls.js`) | `test_assistant.py`, `fewer-calls.test.mjs` |
-| Grounded capabilities | 16 registered site actions. We use no MCP server. The runtime supports one, and asks before contact | `test_the_published_network_runs_here…` |
+| Grounded capabilities | 21 registered site actions. We use no MCP server. The runtime supports one, and asks before contact | `test_the_published_network_runs_here…` |
 | Check the arguments, and show the destination and arguments **before a write** or an irreversible action | Runtime for irreversible ones. Ours: every **write** asks too, with "What exactly is sent" (`shared/assistant.js`, `spec-rules.js`) | `test_after_not_now_a_write_changes_nothing`; `spec.test.mjs` 3.1 |
 | A lost answer is "unknown", and is never repeated by the page | `js/page.js`, `book_slot`, `clinic/js/booking-store.js` | `test_a_service_that_stops_gives_unknown…`; `service/tests` |
 | Finite limits on depth, agents, contacts, steps and time | Runtime: 5 hops, 24 agent calls, 4 contacts, 90 seconds. Ours: `max_steps` 10 and 6 | `agent-network.test.mjs` |
@@ -38,7 +38,7 @@ because the runtime leaves that rule to the site.
 | --- | --- | --- |
 | An address that ends with the network's name; the manifest is read from the folder before it | `https://<clinic site>/clinic_slots` | `test_the_partners_files_are_read_only_after_yes…` |
 | The other network runs here, on this site's model and limits | Runtime | `test_the_published_network_runs_here…` |
-| Ask before each contact, with the address and the purpose | Runtime, and our card: who, what for, and "What exactly we ask them". There is no "always" button, so each contact asks | Same test, and `test_after_no_nothing_is_sent…` |
+| Ask before each contact, with the address and the purpose | Runtime, and our card: who, what for, and "What exactly we ask them". There is no "always" button, so each contact asks. The rescue desk puts the questions of one moment on one card, with each address and a tick | Same test, and `test_after_no_nothing_is_sent…` |
 | Only the exact network name, or fail | Runtime | `test_another_network_is_never_run_in_place…` |
 | Private data comes back only when allowed | Runtime | `test_private_context_stays_here` |
 | Every hop checks the policy, and circles stop | Runtime. The clinic site contacts nobody | `agent-network.test.mjs` |

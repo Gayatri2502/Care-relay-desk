@@ -1,0 +1,84 @@
+{
+  "brand": "Clinic Journey",
+  "networks": [
+    {
+      "name": "rescue_desk",
+      "front_man": "rescue_desk",
+      "hocon": "./rescue_desk.network.json",
+      "description": "I ask independent scan centres for a group offer when a hospital's scanner failed, and compare the plans.",
+      "tags": [
+        "agentified-website",
+        "health",
+        "india",
+        "demo"
+      ],
+      "sample_queries": [
+        "Please ask every scan centre for a group offer, and compare the plans.",
+        "Ask only Copper Kettle Imaging.",
+        "Which centre is the cheapest for us?",
+        "How many of our patients need contrast?",
+        "Book the new times now."
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "/api",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "https://pine.example",
+    "https://kettle.example",
+    "https://harbour.example"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the scan centres in allowed_peers, after the manager agrees."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "rescue_desk",
+    "front_man": "rescue_desk",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#0f766e"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "rescue_desk",
+        "front_man": "rescue_desk",
+        "aliases": [
+          "rescue_desk"
+        ],
+        "url": "rescue_desk"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_rescue_need",
+      "compare_offers"
+    ]
+  }
+}

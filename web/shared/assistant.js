@@ -10,6 +10,7 @@ import { showSteps } from "./steps.js";
  * questions to the visitor. It follows the agentify-website skill's templates/site.js.
  *
  * Options, all but the greeting optional:
+ *   base            the folder of the agent's own files, when it is not the site's top folder
  *   greeting        the first message once a model can answer
  *   dialogs         { action: { title, sentence, confirm, decline, declined } } for each action that
  *                   changes something. done(result) can add a line of the page's own after a yes
@@ -43,7 +44,7 @@ export class Assistant {
       const ready = (await fetch(new URL("/api/models", location.origin))).ok;
       const { boot } = await import("../runtime/index.js");
       const { engine } = await boot("#agent-app", {
-        originUrl: base,
+        originUrl: options.base ?? base,
         sandboxWorkerUrl: new URL("runtime/sandbox-worker.js", base).href,
       });
       if (inspect) assistant.step = showSteps(engine, document.querySelector("#agent-app"));

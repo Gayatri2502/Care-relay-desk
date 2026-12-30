@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const path = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
-const NETWORKS = { care: "care20", clinic: "clinic_slots", scans: "scan_times" };
+const NETWORKS = { care: "care20", clinic: "clinic_slots", scans: "scan_times", "care/rescue": "rescue_desk" };
 
 for (const [site, network] of Object.entries(NETWORKS)) {
   const run = spawnSync(process.execPath, [

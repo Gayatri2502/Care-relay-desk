@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CENTRES } from "../server/scans/centres.js";
 import { scans } from "../server/scans/desk.js";
+import { groupOffer } from "../web/scans/js/times.js";
 import { MINUTE } from "../web/shared/time.js";
 
 const NOW = Date.parse("2026-12-28T09:00:00+05:30");
@@ -64,4 +65,45 @@ test("a record from somewhere else, or a broken request, changes nothing", async
   assert.equal((await post({ do: "look", record }, NOW, { ...env, SCAN_CENTRE: "pine" })).status, 409);
   assert.equal((await post({ do: "look", record: `${record.slice(0, -6)}AAAAAA` })).status, 409);
   for (const body of ["{", "null", "[]", { do: "toString" }, { do: "keep", times: [] }, { do: "keep", times: [{ at: "1" }] }, { do: "confirm" }, { do: "release", ids: [1] }, { do: "look", record: 5 }]) assert.equal((await post(body)).status, 400, JSON.stringify(body));
+});
+
+/* ---- Group offers ---- */
+const GROUP = { patients: 8, from: "2026-12-28 10:30", to: "2026-12-30 09:00" };
+const groupAsk = (more = {}, settings = env) => scans(new Request(`https://kettle.test/api/scans?${new URLSearchParams({ ...GROUP, ...more })}`), settings, NOW);
+const offer = async (more) => (await groupAsk(more)).json();
+
+test("a group gets more times and a lower fee, and only while the centre's own sealed offer lasts", async () => {
+  const before = await ask({ do: "look" });
+  const { answer } = await offer();
+  assert.ok(answer.times.length > 3 && answer.fee < before.centre.fee);
+  assert.ok(answer.times.every((at) => !before.free.includes(at)), "times that are not on the public list");
+  assert.equal(JSON.stringify(before).includes("group"), false, "the public answer does not tell about it");
+  const [at] = answer.times;
+  assert.equal((await ask({ do: "keep", times: [wish(at)] })).answer.times[0].reason, "taken");
+  const kept = await ask({ do: "keep", offer: answer.code, times: [wish(at)] });
+  assert.ok(kept.answer.times[0].ok);
+  assert.deepEqual([kept.centre.fee, kept.left, kept.deal.usual], [CENTRES.kettle.group.fee, CENTRES.kettle.group.most - 1, before.centre.fee]);
+  // The patient's yes may come after the offer is over: a kept time stays kept.
+  assert.ok((await ask({ do: "confirm", id: kept.answer.times[0].id, record: kept.record })).answer.ok);
+  assert.equal((await post({ do: "look", offer: 5 })).status, 400);
+  const late = await ask({ do: "look", offer: answer.code }, answer.until);
+  assert.equal(late.deal, undefined);
+  assert.equal(late.centre.fee, before.centre.fee);
+});
+
+test("an offer that somebody changed or took from another centre is refused, and so is a small group", async () => {
+  const { answer: { code } } = await offer();
+  assert.equal((await post({ do: "look", offer: `${code.slice(0, -4)}AAAA` })).status, 409);
+  assert.equal((await post({ do: "look", offer: code }, NOW, { ...env, SCAN_CENTRE: "pine" })).status, 409);
+  assert.deepEqual((await offer({ patients: 1 })).answer, { ok: false, reason: "too_few" });
+  for (const wrong of [{ patients: "x" }, { patients: "" }, { patients: 0 }, { from: "tomorrow" }, { to: GROUP.from }]) assert.equal((await groupAsk(wrong)).status, 400, JSON.stringify(wrong));
+});
+
+test("the agent reads the offer's words, and the sealed offer goes around it", async () => {
+  const body = await offer();
+  const { sly_data: secret, ...said } = groupOffer(body);
+  assert.deepEqual(Object.values(secret), [body.answer.code]);
+  assert.ok(!JSON.stringify(said).includes(body.answer.code));
+  assert.match(said.say_this, /₹2500 each instead of ₹2800.*It cannot offer a step-free entrance\./);
+  assert.match(groupOffer(await offer({ patients: 1 })).reason, /starts at 2 patients/);
 });

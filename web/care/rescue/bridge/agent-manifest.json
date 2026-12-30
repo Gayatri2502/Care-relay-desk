@@ -1,0 +1,10 @@
+{
+  "networks": [
+    {
+      "name": "rescue_desk"
+    }
+  ],
+  "actions": {
+    "version": 1
+  }
+}

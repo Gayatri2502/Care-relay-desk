@@ -20,7 +20,7 @@ import pytest
 from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).parents[1]
-PORT = int(os.environ.get("E2E_PORT", 4183))  # Another port and database for each run lets runs go side by side.
+PORT = int(os.environ.get("E2E_PORT", 4203))  # Not near 4190, which browsers and Node refuse. Another port and database for each run lets runs go side by side.
 CARE, CLINIC, SERVICE = f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT + 1}", f"http://localhost:{PORT + 2}"
 PLAIN = f"http://127.0.0.1:{PORT + 3}"
 CLINICS = f"{CARE}/?tab=clinics"  # The Clinics tab. Without "?tab" the page starts on Book.
@@ -193,7 +193,7 @@ class ScriptedModel:
         self.steps = {name: list(steps) for name, steps in agents.items()}
         self.requests = []
 
-    AGENTS = {"You are the guide": "guide", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic", "You explain how booking": "steps"}
+    AGENTS = {"You are the guide": "guide", "You find reachable": "finder", "You find the right type": "doctor", "You book clinic": "desk", "You are the slot desk": "clinic", "You explain how booking": "steps", "You are the rescue desk": "rescue", "You explain what the patients": "plan", "You are the scan desk": "centre"}
 
     def answer(self, route):
         request = route.request
