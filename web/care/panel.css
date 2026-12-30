@@ -141,6 +141,7 @@ th[aria-sort="descending"] svg { clip-path: inset(50% 0 0); }
 @media (max-width: 640px) {
   .wide:is(th, td) { display: none; }
   .phone { display: block; }
+  .wide-only { display: none; }
   .head-row { position: static; }
   .top { padding-left: 12px; }
   .brand > [data-brand] { display: none; }
@@ -157,3 +158,9 @@ th[aria-sort="descending"] svg { clip-path: inset(50% 0 0); }
   .row-actions .button { display: flex; width: 100%; }
   .row-actions .button + .button { margin: 4px 0 0; }
 }
+
+/* Something broke: the plan and the manager's yes */
+.broke { box-shadow: inset 0 0 0 1.5px var(--late); }
+.decide { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 16px; border-radius: var(--r-card); background: var(--fill-strong); }
+.decide p { flex: 1 1 280px; margin: 0; }
+div.figure:hover { background: none; }

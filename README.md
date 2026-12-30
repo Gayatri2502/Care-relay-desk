@@ -42,9 +42,10 @@ You need Node.js 22 or newer.
 ```
 npm ci            # once: the PostgreSQL driver
 npm start         # care site: http://127.0.0.1:4173   clinic site: http://localhost:4174
+                  # scan centres: http://pine.localhost:4176, http://kettle.localhost:4177, http://harbour.localhost:4178
 npm test          # rules, format, agent files, safety and map data
 npm run agents    # builds the published agent files after a change to a .hocon file
-npm run build     # makes dist/care, dist/clinic and dist/preview
+npm run build     # makes dist/care, dist/clinic, one dist/scans-* for each scan centre, and dist/preview
 ```
 
 The two host names differ on purpose, so the browser treats them as two websites.
@@ -136,6 +137,36 @@ the patient's name and phone number, after a yes. It is under **Needs your atten
 somebody marks it as answered. The patient then sees that. This is a demo, so nobody really calls.
 
 HQ also has a simulation: nearest first against a group method (the Hungarian algorithm), on the same invented patients.
+
+## When something breaks
+
+A machine fails, a room closes or a doctor is away. The hospital presses **Something broke** on its
+panel, and every booked visit gets a new place in one plan, also at other organisations:
+
+1. **Report.** New visits there stop. The care server asks other places for their free times. No visit changes yet.
+2. **Plan.** Fixed code (`web/care/js/network/rescue.js`), not AI. First as many patients as possible get a
+   place, then the changes of time and the drives are as small as possible. The drive, the doctor's date, contrast and a
+   step-free entrance are never bent. A patient who is marked as urgent goes to a person first, and so does everyone without a place, with the reason.
+3. **The manager's yes.** Now the new times are kept, and each patient is asked. The manager can choose to call somebody instead.
+4. **The patient's yes.** Only then the visit moves, with the new place's reference. No, or no answer in time, means that the hospital calls.
+5. **Works again.** Whoever did not answer keeps the old time.
+
+Visits to a doctor go to a free doctor in the network. Scans go to three **scan centres**, which are
+other organisations: each has its own website, address, agents, rules, key and bookings (`web/scans/`, `server/scans/`).
+They get the time, and if the scan needs contrast or a step-free entrance, but never a name, an age or a reason.
+A centre that does not answer is named, and the plan goes on without it. If nobody knows whether a centre booked a time, the page says so and nothing moves.
+
+One source makes all three centres. On a server, these settings decide what it is:
+
+| Name | Where | Value |
+| --- | --- | --- |
+| `SCAN_CENTRE` | Each centre's own Vercel project | `pine`, `kettle` or `harbour`. The output folder is `dist/scans-` and that name |
+| `SCAN_KEY` | Each centre's own Vercel project | 32 random bytes in base64, Sensitive, a different one for each centre |
+| `SCAN_URLS` | The care project | The centres' addresses, with commas between them. Empty: a broken scanner has no other place, and the page says so |
+
+Limits: the centres are not published yet. A centre does not check which hospital asks, and it keeps no database: the caller
+holds its bookings in a record that only the centre can open. A real centre would need both.
+The care site's server talks to the centres' servers. The centres' agents answer visitors and other sites, but do not make the plan.
 
 ## Accounts and access
 
@@ -349,7 +380,7 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 
 | Path | What it holds |
 | --- | --- |
-| `web/care/care20.hocon`, `web/clinic/clinic_slots.hocon` | The agents and their instructions |
+| `web/care/care20.hocon`, `web/clinic/clinic_slots.hocon`, `web/scans/scan_times.hocon` | The agents and their instructions |
 | `web/*/site-actions.js` | The functions that agents can call |
 | `web/*/site.js`, `web/shared/assistant.js` | Start the assistant and ask the visitor |
 | `web/shared/agent-hand.js` | The assistant's own pointer, and its Stop button |
@@ -360,6 +391,8 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 | `server/care/` | The care network on the server: accounts, booking rules, demo data and the database |
 | `web/care/js/care-visit.js`, `care-views.js` | The Book and My visits tabs |
 | `web/care/js/partner.js`, `hq.js`, `panel.js` | The provider's and the HQ's panels |
+| `server/care/rescue.js`, `server/care/centres.js`, `web/care/js/rescue-views.js` | Something broke: the steps, the link to the scan centres, and the hospital's screen |
+| `server/scans/`, `web/scans/`, `api/scans.js` | The scan centres: booking desk, site and agents |
 | `web/care/js/table.js`, `charts.js`, `visit-parts.js` | The panels' tables and charts, and the names of a visit's statuses |
 | `web/care/js/location.js` | The live location, off for now |
 | `web/shared/sheet.js`, `toast.js`, `press.js` | The central pop-up, the small notices, and what a button does while it waits |

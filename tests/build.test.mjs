@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { CENTRES } from "../server/scans/centres.js";
 import { json, read } from "./helpers.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -31,6 +32,21 @@ test("a missing or wrong address stops the build, so no dead link is published",
   assert.match(build({ ...ADDRESSES, BOOKING_API_URL: "service.test" }).stderr, /BOOKING_API_URL must be/);
 });
 
+test("each scan centre gets a site with its own name, and no address of another site", () => {
+  const run = build({ SCAN_CENTRE: "kettle" }); // A centre's own project knows no other address.
+  assert.equal(run.status, 0, run.stderr);
+  for (const [id, { name }] of Object.entries(CENTRES)) {
+    assert.equal(json(`dist/scans-${id}/agent-manifest.json`).brand, name);
+    assert.ok(read(`dist/scans-${id}/index.html`).includes(`data-centre="${id}"`));
+    for (const file of readdirSync(`${root}dist/scans-${id}`, { recursive: true }).filter((one) => /\.(js|json|html|hocon)$/.test(one) && !one.startsWith("runtime"))) {
+      const text = read(`dist/scans-${id}/${file}`);
+      assert.ok(!/Demo Scan Centre|demo-centre-id|(care|clinic)\.example/.test(text), `${id}/${file}`);
+      for (const other of Object.values(CENTRES)) if (other.name !== name) assert.ok(!text.includes(other.name), `${id}/${file}`);
+    }
+  }
+  assert.match(build({ ...ADDRESSES, SCAN_CENTRE: "oak" }).stderr, /SCAN_CENTRE must be one of/);
+});
+
 /** What Vercel adds to an address. Rules further down win. */
 const headersOf = (rules, address) => {
   const { pathname, searchParams } = new URL(address, "https://care.test");
@@ -40,7 +56,7 @@ const headersOf = (rules, address) => {
 
 test("every page names all its scripts, under addresses that change with each release", () => {
   assert.equal(build(ADDRESSES).status, 0);
-  const pages = ["care/index.html", "care/partner.html", "care/hq.html", "clinic/index.html", "clinic/find.html", "clinic/book.html"];
+  const pages = ["care/index.html", "care/partner.html", "care/hq.html", "clinic/index.html", "clinic/find.html", "clinic/book.html", "scans-pine/index.html"];
   for (const name of pages) {
     const folder = `dist/${name.split("/")[0]}/`;
     const html = read(`dist/${name}`);

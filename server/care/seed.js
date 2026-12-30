@@ -1,12 +1,12 @@
 // The invented network that every visitor starts with. No provider, doctor or patient here is real.
 import { randomUUID } from "node:crypto";
 import { MINUTE } from "../../web/shared/time.js";
-import { ALL_DAYS, DAY, dayNumber, minuteOfDay, numbersFrom, openTimes, readTime, usualDelay } from "../../web/care/js/network/matching.js";
+import { ALL_DAYS, DAY, dayNumber, isOpen, minuteOfDay, numbersFrom, openTimes, readTime, usualDelay } from "../../web/care/js/network/matching.js";
 import { HOME } from "../../web/care/js/network/records.js";
 import { DEMO_PATIENTS } from "../demo-patients.js";
 import { demoAccounts } from "./accounts.js";
 
-export const VERSION = 6; // Goes up when the shape of the records changes. Older demos start new.
+export const VERSION = 7; // Goes up when the shape of the records changes. Older demos start new.
 const HOUR = 60 * MINUTE;
 const WEEKDAYS = [1, 2, 3, 4, 5, 6];
 
@@ -38,6 +38,22 @@ const PROVIDERS = [
 const ANSWERS_ITSELF = ["p03"];
 /** Their entrance has no steps. The others say nothing about it. */
 const STEP_FREE = ["p02", "p03", "p05", "p07", "p08", "p11", "p13"];
+
+/** What can break, besides a doctor who is away: [id, kind, name, the doctors who need it]. */
+const THINGS = {
+  p02: [["p02-r1", "room", "Room 1", ["p02-d1"]]],
+  p03: [["p03-ct", "machine", "CT scanner", []], ["p03-r2", "room", "Consulting room 2", ["p03-d2", "p03-d3"]]],
+};
+/**
+ * The next scans at Lantern Hill, one after another from 90 minutes after the demo starts, inside the
+ * scanner's hours. So there is always a full list to move, whatever the time of day is:
+ * [patient, minutes after the one before, contrast, step-free, urgent, days until the doctor needs it].
+ */
+const SCANS = [
+  ["u02", 0, false, false, false, 2], ["u07", 20, false, true, false, 2], ["u05", 40, true, false, false, 3], ["u03", 20, false, false, false, 2], ["u11", 20, false, false, true, 1],
+  ["u08", 40, false, false, false, 2], ["u04", 20, true, false, false, 3], ["u10", 40, false, false, false, 2], ["u12", 20, false, true, false, 2], ["u06", 40, true, false, false, 2], ["u09", 20, false, false, false, 3],
+];
+const SCANNER = { opens: "08:00", closes: "20:00", slotMin: 20 };
 
 /**
  * The ten demo patients of the whole site (../demo-patients.js), with the same names and places,
@@ -74,10 +90,11 @@ export function newState(now, centre = HOME) {
     id, kind, name, area, east, north, services, fee, opens, closes, slotMin, noticeMin, accepted, refused, delays, stage, instant: !ANSWERS_ITSELF.includes(id), stepFree: STEP_FREE.includes(id),
     available: true, closed: [], about: "", checks: ["verified", "live"].includes(stage) ? ["registration", "address", "services"] : [], since: now - 40 * DAY,
     doctors: doctors.map(([doctor, cares, days, from, to], i) => ({ id: `${id}-d${i + 1}`, name: doctor, services: cares, days, opens: from, closes: to, active: true, closed: [] })),
+    things: (THINGS[id] ?? []).map(([thing, sort, label, needs]) => ({ id: thing, kind: sort, name: label, doctors: needs, down: false })),
   }));
   const patients = patientsAt(now);
   const state = {
-    version: VERSION, id: randomUUID(), madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], callbacks: [], log: [],
+    version: VERSION, id: randomUUID(), madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], callbacks: [], rescues: [], scanRecords: {}, log: [],
     accounts: demoAccounts(providers, patients), sessions: [],
   };
   const { zone } = centre;
@@ -116,6 +133,17 @@ export function newState(now, centre = HOME) {
     book(fits[Math.floor(next() * fits.length)].id, provider.id, service, now - (1 + next() * 13) * DAY, lot < 0.78 ? "completed" : lot < 0.87 ? "cancelled" : lot < 0.95 ? "missed" : "declined");
   }
   state.bookings.sort((a, b) => a.askedAt - b.askedAt).forEach((item, i) => { item.id = `b${String(i + 1).padStart(3, "0")}`; });
+
+  let at = Math.ceil((now + 90 * MINUTE) / (SCANNER.slotMin * MINUTE)) * SCANNER.slotMin * MINUTE;
+  SCANS.forEach(([patientId, wait, contrast, stepFree, urgent, days], i) => {
+    at += wait * MINUTE;
+    while (!isOpen(SCANNER, at, zone) || used.has(`${patientId} ${at}`)) at += SCANNER.slotMin * MINUTE;
+    const askedAt = now - (30 + i * 3) * HOUR;
+    state.bookings.push({
+      id: `s${String(i + 1).padStart(2, "0")}`, patientId, providerId: "p03", service: "scan", slotStart: at, status: "accepted", askedAt, doctorId: "p03-ct", doctorName: "CT scanner", answerBy: at, travelMin: 12, delayMin: 0, tried: [], reason: "",
+      contrast, stepFree, urgent, before: midnight + (days + 1) * DAY, changes: [{ at: askedAt, status: "requested" }, { at: askedAt + 4 * MINUTE, status: "accepted" }],
+    });
+  });
 
   state.notes.push(
     { id: "n001", providerId: "p03", patientId: "u02", text: "Prefers a morning call before each visit.", at: now - 49 * HOUR },

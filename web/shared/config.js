@@ -2,6 +2,7 @@
 export const BRAND = {
   care: "Clinic Journey",
   clinic: "Demo Clinic Network",
+  scans: "Demo Scan Centre", // The build puts each centre's own name here: server/scans/centres.js.
 };
 
 // scripts/serve.mjs and scripts/build.mjs replace the .example addresses, here and in the

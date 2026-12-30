@@ -6,6 +6,7 @@ import { esc } from "../../shared/html.js";
 export const STATUS = {
   requested: ["wait", "Waiting for an answer"], accepted: ["good", "Confirmed"], arrived: ["now", "Checked in"], completed: ["off", "Completed"],
   missed: ["late", "Missed"], declined: ["late", "Declined"], expired: ["late", "Not answered"], cancelled: ["off", "Cancelled"],
+  moved: ["off", "Moved to another place"],
 };
 export const statusTag = (status) => `<span class="tag ${STATUS[status][0]}">${STATUS[status][1]}</span>`;
 export const statusOptions = Object.entries(STATUS).map(([id, [, label]]) => [id, label]);

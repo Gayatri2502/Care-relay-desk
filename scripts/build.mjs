@@ -1,10 +1,12 @@
 // Makes folders that any static host can serve.
 //   dist/care and dist/clinic: the two sites, for two separate addresses
+//   dist/scans-pine, -kettle and -harbour: one site for each scan centre
 //   dist/preview: both in one folder, for looking at the design without two hosts
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fillAddresses, holdsAddresses } from "./addresses.mjs";
+import { CENTRES } from "../server/scans/centres.js";
+import { fillAddresses, fillCentre, holdsAddresses } from "./addresses.mjs";
 import { addVersions } from "./versions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -28,10 +30,13 @@ function replaceOnce(file, pattern, text) {
   writeFileSync(file, after);
 }
 
+const NO_SITES = /export const SITES = \{[\s\S]*?\n\};/;
+
 /** This environment's addresses, or null for a build on your own computer. */
 function readAddresses() {
-  const { CARE_URL, CLINIC_URL, BOOKING_API_URL, VERCEL } = process.env;
+  const { CARE_URL, CLINIC_URL, BOOKING_API_URL, SCAN_CENTRE, VERCEL } = process.env;
   if (!CARE_URL && !CLINIC_URL && !VERCEL) return null;
+  if (SCAN_CENTRE) return null; // A scan centre's own project. It links to no other site.
   const site = (name) => {
     const value = process.env[name];
     // Stops the build, so a site with dead links is never published.
@@ -48,17 +53,25 @@ function readAddresses() {
   };
 }
 
-function setAddresses(folder, addresses) {
+/** Changes the text of every file that may hold an address or a name. */
+function fill(folder, change) {
   for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;
     const file = join(entry.parentPath, entry.name);
     const path = relative(folder, file);
     if (!holdsAddresses(path)) continue;
     const before = readFileSync(file, "utf8");
-    const after = fillAddresses(before, path, addresses);
-    if (after.includes("https://care.example") || after.includes("https://clinic.example")) throw new Error(`An address is missing in ${path}`);
+    const after = change(before, path);
     if (after !== before) writeFileSync(file, after);
   }
+}
+
+function setAddresses(folder, addresses) {
+  fill(folder, (text, path) => {
+    const after = fillAddresses(text, path, addresses);
+    if (after.includes("https://care.example") || after.includes("https://clinic.example")) throw new Error(`An address is missing in ${path}`);
+    return after;
+  });
 }
 
 rmSync(to(), { recursive: true, force: true });
@@ -70,11 +83,21 @@ for (const site of ["care", "clinic"]) {
   addVersions(to(site)); // Last, because the version depends on what is in the files.
 }
 
+if (process.env.SCAN_CENTRE && !Object.hasOwn(CENTRES, process.env.SCAN_CENTRE)) throw new Error(`SCAN_CENTRE must be one of: ${Object.keys(CENTRES).join(", ")}`);
+for (const [id, centre] of Object.entries(CENTRES)) {
+  const folder = to(`scans-${id}`);
+  copySite("scans", folder);
+  cpSync(join(root, "vendor", "agentify-website", "runtime"), join(folder, "runtime"), { recursive: true });
+  replaceOnce(join(folder, "shared", "config.js"), NO_SITES, "export const SITES = {};");
+  fill(folder, (text) => fillCentre(text, id, centre));
+  addVersions(folder);
+}
+
 copySite("care", to("preview"));
 copySite("clinic", to("preview", "clinic"));
 for (const config of [to("preview", "shared", "config.js"), to("preview", "clinic", "shared", "config.js")]) {
   replaceOnce(config, "PREVIEW = false", "PREVIEW = true");
-  replaceOnce(config, /export const SITES = \{[\s\S]*?\n\};/, 'export const SITES = { care: "./", clinic: "clinic/" };');
+  replaceOnce(config, NO_SITES, 'export const SITES = { care: "./", clinic: "clinic/" };');
 }
 if (!existsSync(to("care", ".well-known"))) throw new Error("The agent files are missing. Run: npm run agents");
-console.log("Built dist/care, dist/clinic and dist/preview");
+console.log("Built dist/care, dist/clinic, dist/scans-* and dist/preview");

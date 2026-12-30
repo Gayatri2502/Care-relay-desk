@@ -13,7 +13,7 @@ because the runtime leaves that rule to the site.
 
 | Rule | How it is kept | Proof |
 | --- | --- | --- |
-| 2: HOCON is the source. The published form is resolved, with no includes or substitutions | `web/care/care20.hocon` and `web/clinic/clinic_slots.hocon` are built into `*.network.json` | `spec.test.mjs` 2.2; `npm run agents -- --check` |
+| 2: HOCON is the source. The published form is resolved, with no includes or substitutions | `web/care/care20.hocon`, `web/clinic/clinic_slots.hocon` and `web/scans/scan_times.hocon` are built into `*.network.json` | `spec.test.mjs` 2.2; `npm run agents -- --check` |
 | 2.1: name, description and front agent | Both manifests and networks | `spec.test.mjs` 2.2 |
 | 2.1: each agent has its own name, a description, instructions and a list of tools | Five agents on the care site, two on the clinic site | `spec.test.mjs` 2.1; `agent-network.test.mjs` |
 | 2.1: JSON Schema for inputs. Structured outputs **should** have one too | Ours: all 16 actions declare both (`js/action-results.js`, `shared/results.js`). A result holds only the declared fields | `spec.test.mjs` 2.1 and 3.1. `runAction` in the tests checks every result |

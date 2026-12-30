@@ -39,7 +39,7 @@ def wait_for(url, process):
 
 @pytest.fixture(scope="session", autouse=True)
 def servers():
-    for port in range(PORT, PORT + 5):
+    for port in range(PORT, PORT + 11):
         with socket.socket() as probe:
             assert probe.connect_ex(("127.0.0.1", port)), f"Port {port} is in use"
     service = subprocess.Popen(
@@ -47,11 +47,11 @@ def servers():
         env=os.environ | {"DATABASE_URL": DATABASE, "SITE_ORIGINS": f"{CARE},{CLINIC}"})
     sites = subprocess.Popen(
         ["node", "scripts/serve.mjs"], cwd=ROOT, stdout=subprocess.DEVNULL,
-        env=os.environ | {"CARE_PORT": str(PORT), "CLINIC_PORT": str(PORT + 1), "BOOKING_API_URL": f"{SERVICE}/", "MODEL_KEY": "e2e-site-key",
+        env=os.environ | {"CARE_PORT": str(PORT), "CLINIC_PORT": str(PORT + 1), "SCAN_PORT": str(PORT + 5), "BOOKING_API_URL": f"{SERVICE}/", "MODEL_KEY": "e2e-site-key",
                           "DATABASE_URL": DATABASE, "PATIENT_DATA_KEY": base64.b64encode(bytes(range(32))).decode()})
     plain = subprocess.Popen(  # As on a new deployment: no database and no AI key.
         ["node", "scripts/serve.mjs"], cwd=ROOT, stdout=subprocess.DEVNULL,
-        env={k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "MODEL_KEY")} | {"CARE_PORT": str(PORT + 3), "CLINIC_PORT": str(PORT + 4)})
+        env={k: v for k, v in os.environ.items() if k not in ("DATABASE_URL", "MODEL_KEY")} | {"CARE_PORT": str(PORT + 3), "CLINIC_PORT": str(PORT + 4), "SCAN_PORT": str(PORT + 8)})
     wait_for(f"{SERVICE}/health", service)
     wait_for(CARE, sites)
     wait_for(PLAIN, plain)

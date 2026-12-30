@@ -8,7 +8,7 @@ import { TEXT, YES, list, object, shaped, withResult } from "../web/shared/resul
 import { stepText } from "../web/shared/steps.js";
 import { json, read, runAction, sitePage } from "./helpers.mjs";
 
-const SITES = { care: "care20", clinic: "clinic_slots" };
+const SITES = { care: "care20", clinic: "clinic_slots", scans: "scan_times" };
 const manifestOf = (site) => json(`web/${site}/agent-manifest.json`);
 const networkOf = (site) => json(`web/${site}/${SITES[site]}.network.json`);
 
@@ -26,7 +26,7 @@ test("2.2, 3.3: each site publishes a manifest, a link map and a resolved networ
   }
 });
 
-test("6: both sites publish a network of two or more agents, and the front agent calls another one", () => {
+test("6: every site publishes a network of two or more agents, and the front agent calls another one", () => {
   for (const site of Object.keys(SITES)) {
     const agents = networkOf(site).tools.filter((item) => item.instructions);
     assert.ok(agents.length >= 2, site);
@@ -50,8 +50,9 @@ test("2.1, 3.1: every action has an effect, an input schema and an output schema
   const { slotAction } = await import("../web/clinic/js/slot-list.js");
   const { page } = await sitePage({ patient: null });
   const { stepsAction } = await import("../web/clinic/js/booking-steps.js");
-  const actions = [...careActions(page), slotAction(async () => ({})), stepsAction()];
-  assert.equal(actions.length, 16);
+  const { rulesAction, timesAction } = await import("../web/scans/js/times.js");
+  const actions = [...careActions(page), slotAction(async () => ({})), stepsAction(), timesAction(), rulesAction()];
+  assert.equal(actions.length, 18);
   assert.equal(runAction(stepsAction()).hold_seconds, 90);
   const registry = new ActionRegistry();
   for (const { raw, ...action } of actions) {
@@ -61,6 +62,7 @@ test("2.1, 3.1: every action has an effect, an input schema and an output schema
   }
   assert.deepEqual(manifestOf("care").actions.agentTools, careActions(page).map((action) => action.name), "the manifest names each one");
   assert.deepEqual(manifestOf("clinic").actions.agentTools, ["list_open_slots", "get_booking_steps"]);
+  assert.deepEqual(manifestOf("scans").actions.agentTools, ["list_free_times", "get_centre_rules"]);
 });
 
 test("a result holds only the fields that its format names", async () => {

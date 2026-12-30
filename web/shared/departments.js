@@ -17,4 +17,10 @@ export const DEPARTMENTS = [
   { id: "cancer", name: "Cancer care", treats: "known cancer care and check-ups", map: "cancer|oncolog|tumou?r" },
 ];
 
-export const departmentName = (id) => DEPARTMENTS.find((item) => item.id === id)?.name ?? "";
+/** A visit to a machine, not to a type of doctor. A hospital books it: no patient or assistant can choose it. */
+const SCAN = { id: "scan", name: "CT scan" };
+
+/** False for a scan: only the hospital can move it or book it again. */
+export const isDepartment = (id) => DEPARTMENTS.some((item) => item.id === id);
+
+export const departmentName = (id) => [...DEPARTMENTS, SCAN].find((item) => item.id === id)?.name ?? "";

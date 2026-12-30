@@ -45,6 +45,11 @@ export class Network extends Records {
     return answer;
   }
 
+  /** For the rules in rescue.js: the same safe copy, history and log as every change here. */
+  apply(work) {
+    return this.#change((draft) => work(draft, { log: (...line) => this.#log(draft, ...line), mark: (...step) => this.#mark(...step), id: (prefix) => this.#id(prefix) }));
+  }
+
   #log(draft, who, text, kind = "visit") { draft.log.push({ at: this.clock(), kind, who, text }); }
   #id(prefix) { return `${prefix}-${crypto.randomUUID().slice(0, 8)}`; }
   /** Every change of a visit's status or time, so all three panels can show the same history. */
@@ -158,7 +163,7 @@ export class Network extends Records {
       if (byHQ) booking.reason = words(reason, 120);
       this.#mark(booking, "cancelled", byHQ ? "HQ" : "patient");
       const patient = draft.patients.find((item) => item.id === booking.patientId)?.name ?? "A patient";
-      this.#log(draft, byHQ ? "HQ" : patient, `Cancelled a visit${byHQ ? ` of ${patient}` : ""} at ${draft.providers.find((item) => item.id === booking.providerId)?.name ?? "a provider"}`);
+      this.#log(draft, byHQ ? "HQ" : patient, `Cancelled a visit${byHQ ? ` of ${patient}` : ""} at ${draft.providers.find((item) => item.id === booking.providerId)?.name ?? booking.providerName ?? "a provider"}`);
       return { ok: true, booking };
     });
   }
@@ -358,7 +363,7 @@ export class Network extends Records {
         Object.assign(old, record);
         for (const doctor of old.doctors) doctor.services = doctor.services.filter((id) => services.includes(id));
       } else {
-        provider = { id: this.#id("p"), east: 0, north: 0, ...record, doctors: [], available: true, closed: [], delays: [], accepted: 0, refused: 0, checks: [], stage: "applied", since: this.clock() };
+        provider = { id: this.#id("p"), east: 0, north: 0, ...record, doctors: [], things: [], available: true, closed: [], delays: [], accepted: 0, refused: 0, checks: [], stage: "applied", since: this.clock() };
         draft.providers.push(provider);
       }
       this.#log(draft, by === "HQ" ? "HQ" : record.name, old ? `Changed the profile of ${record.name}` : by === "HQ" ? `Made a profile for ${record.name}` : "Asked to join the network", "provider");
@@ -411,6 +416,13 @@ export class Network extends Records {
       if (!between(lat, -85, 85) || !between(lon, -180, 180)) return refuse("That place is not on the map.");
       try { new Intl.DateTimeFormat("en", { timeZone: zone }); } catch { return refuse("We don't know the time zone of that place."); }
       for (const booking of draft.bookings) if (ACTIVE.includes(booking.status)) this.#mark(booking, "cancelled", "HQ");
+      // The plans after a breakdown were for the old distances.
+      for (const rescue of draft.rescues.filter((item) => item.status !== "closed")) {
+        const provider = draft.providers.find((item) => item.id === rescue.providerId);
+        for (const thing of provider?.things ?? []) thing.down = false;
+        for (const doctor of provider?.doctors ?? []) if (rescue.paused.includes(doctor.id)) doctor.active = true;
+      }
+      draft.rescues = [];
       draft.centre = { lat, lon, label: words(label, 80), zone, moved: true };
       this.#log(draft, "HQ", "Moved the demo network", "provider");
       return { ok: true };

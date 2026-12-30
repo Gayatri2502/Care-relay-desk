@@ -1,8 +1,9 @@
-// Runs both sites on this computer, on two addresses, as they will be when published.
+// Runs every site on this computer, each on its own address, as they will be when published:
+// the care site, the clinics' site, and the three scan centres.
 //   node scripts/serve.mjs            serves web/
 //   node scripts/serve.mjs --dist     serves the built folders in dist/
 //
-// The two host names differ on purpose. On a local address the official runtime also keeps
+// The host names differ on purpose. On a local address the official runtime also keeps
 // a visitor's AI key in a cookie, and one host name would send it to the other site too.
 import { randomBytes } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
@@ -13,12 +14,21 @@ import { fileURLToPath } from "node:url";
 import { chat, models } from "../server/model.js";
 import { panel } from "../server/care/panels.js";
 import { patients } from "../server/patients.js";
-import { fillAddresses, holdsAddresses } from "./addresses.mjs";
+import { CENTRES } from "../server/scans/centres.js";
+import { scans } from "../server/scans/desk.js";
+import { fillAddresses, fillCentre, holdsAddresses } from "./addresses.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const fromDist = process.argv.includes("--dist");
 const PORTS = { care: Number(process.env.CARE_PORT ?? 4173), clinic: Number(process.env.CLINIC_PORT ?? 4174) };
 const HOSTS = { care: `127.0.0.1:${PORTS.care}`, clinic: `localhost:${PORTS.clinic}` };
+const SCAN_PORT = Number(process.env.SCAN_PORT ?? 4176); // The first of three. The booking service has 4175.
+Object.keys(CENTRES).forEach((id, i) => {
+  PORTS[`scans-${id}`] = SCAN_PORT + i;
+  HOSTS[`scans-${id}`] = `${id}.localhost:${SCAN_PORT + i}`; // Browsers know that this is your own computer.
+});
+/** "scans-pine" is the centre "pine". Nothing for the two other sites. */
+const centreOf = (site) => (site.startsWith("scans-") ? site.slice("scans-".length) : "");
 const addresses = {
   care: `http://${HOSTS.care}`,
   clinic: `http://${HOSTS.clinic}`,
@@ -51,16 +61,27 @@ function fileFor(site, path) {
   if (fromDist) return join(root, "dist", site, path);
   if (path.startsWith(`${sep}shared${sep}`)) return join(root, "web", path);
   if (path.startsWith(`${sep}runtime${sep}`)) return join(root, "vendor", "agentify-website", path);
-  return join(root, "web", site, path);
+  return join(root, "web", centreOf(site) ? "scans" : site, path);
 }
 
 /** The functions in api/, as Vercel runs them. Set MODEL_KEY to switch the assistant on. */
 const care = Object.fromEntries(["patient", "partner", "hq"].map((role) => [`POST /api/care/${role}`, panel(role)]));
 // On this computer a new key each time is enough. Every sign-in and demo record ends with it.
 if (!process.env.PATIENT_DATA_KEY && !process.env.DATABASE_URL) process.env.PATIENT_DATA_KEY = randomBytes(32).toString("base64");
+const SCAN_KEY = process.env.SCAN_KEY ?? randomBytes(32).toString("base64");
+process.env.SCAN_URLS ??= Object.keys(CENTRES).map((id) => `http://127.0.0.1:${PORTS[`scans-${id}`]}`).join(",");
 
-async function serveApi(request, response) {
-  const handler = { "GET /api/models": models, "POST /api/chat/completions": chat, "GET /api/patient": patients, "POST /api/patient": patients, ...care }[`${request.method} ${request.url.split("?")[0]}`];
+/** The addresses of one site. A scan centre has its own booking desk, and nothing of the care site. */
+const MODEL = { "GET /api/models": models, "POST /api/chat/completions": chat };
+const routes = (site) => {
+  const id = centreOf(site);
+  if (!id) return { ...MODEL, "GET /api/patient": patients, "POST /api/patient": patients, ...care };
+  const desk = (request) => scans(request, { SCAN_CENTRE: id, SCAN_KEY });
+  return { ...MODEL, "GET /api/scans": desk, "POST /api/scans": desk };
+};
+
+async function serveApi(api, request, response) {
+  const handler = api[`${request.method} ${request.url.split("?")[0]}`];
   if (!handler) return response.writeHead(404).end("Not found");
   const answer = await handler(new Request(`http://${request.headers.host}${request.url}`, {
     method: request.method, headers: request.headers,
@@ -72,8 +93,10 @@ async function serveApi(request, response) {
 }
 
 function serve(site) {
+  const api = routes(site);
+  const id = centreOf(site);
   createServer((request, response) => {
-    if (request.url.startsWith("/api/")) return serveApi(request, response);
+    if (request.url.startsWith("/api/")) return serveApi(api, request, response);
     let path;
     let query;
     try {
@@ -84,8 +107,9 @@ function serve(site) {
       return response.writeHead(400).end("Bad address");
     }
     const page = !path.includes("..") && (path.endsWith(sep) || extname(path) === ".html");
-    if (page && request.headers.host !== HOSTS[site]) {
-      return response.writeHead(307, { Location: addresses[site] + request.url }).end();
+    // The scan centres' pages also open on 127.0.0.1, because the official check knows no other local name.
+    if (page && !id && request.headers.host !== HOSTS[site]) {
+      return response.writeHead(307, { Location: `http://${HOSTS[site]}${request.url}` }).end();
     }
     if (path.endsWith(sep)) path += "index.html";
     const file = fileFor(site, path);
@@ -97,9 +121,10 @@ function serve(site) {
       "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
     });
     const body = readFileSync(file);
-    response.end(holdsAddresses(path) ? fillAddresses(body.toString("utf8"), path, addresses) : body);
-  }).listen(PORTS[site], "127.0.0.1", () => console.log(`${site}: ${addresses[site]}/`));
+    if (!holdsAddresses(path)) return response.end(body);
+    const filled = fillAddresses(body.toString("utf8"), path, addresses);
+    return response.end(id ? fillCentre(filled, id, CENTRES[id]) : filled);
+  }).listen(PORTS[site], "127.0.0.1", () => console.log(`${site}: http://${HOSTS[site]}/`));
 }
 
-serve("care");
-serve("clinic");
+Object.keys(PORTS).forEach(serve);

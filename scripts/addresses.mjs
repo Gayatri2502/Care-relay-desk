@@ -22,3 +22,6 @@ export function fillAddresses(text, path, { care, clinic, bookingApi = "" }) {
   }
   return filled;
 }
+
+/** One copy of web/scans/ becomes one scan centre's own site: its name, its id and its colour. */
+export const fillCentre = (text, id, { name, colour }) => text.replaceAll("Demo Scan Centre", name).replaceAll("demo-centre-id", id).replaceAll("#8a3f0b", colour);
