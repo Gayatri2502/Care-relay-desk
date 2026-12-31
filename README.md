@@ -162,11 +162,27 @@ One source makes all three centres. On a server, these settings decide what it i
 | --- | --- | --- |
 | `SCAN_CENTRE` | Each centre's own Vercel project | `pine`, `kettle` or `harbour`. The output folder is `dist/scans-` and that name |
 | `SCAN_KEY` | Each centre's own Vercel project | 32 random bytes in base64, Sensitive, a different one for each centre |
-| `SCAN_URLS` | The care project | The centres' addresses, with commas between them. Empty: a broken scanner has no other place, and the page says so |
+| `SCAN_URLS` | The care project | The centres' addresses, with commas between them, in this order: Tall Pine, Copper Kettle, Second Harbour. Empty: a broken scanner has no other place, and the page says so |
 
-Limits: the centres are not published yet. A centre does not check which hospital asks, and it keeps no database: the caller
+### The centres' agents can make the plan better
+
+Before the manager's yes, **Ask the centres' agents** opens the rescue desk (`web/care/rescue/`), an agent site of its own in a pop-up:
+
+1. Our agent writes one question for the whole group: numbers and two times, never a name. One card shows the exact words and the
+   three addresses. The manager can leave out a centre. Before the yes, no centre is contacted.
+2. Each centre's own agent, published on its own site, answers with a **group offer** by its own rules: a lower fee, more places, and
+   times that are not on its public list.
+3. The offer itself is sealed by the centre (AES-256-GCM). It goes around every AI model as private data, and our server asks the centre
+   what it says. So no model and no browser can change a time or a fee.
+4. Fixed code works out the plan again and shows both. **Use this plan** takes the offers in. The manager still approves it, and each
+   patient still says yes or no.
+
+If a centre or the AI does not answer, the first plan stays. An offer lasts two hours. After that the plan cannot be approved with it, and the page says so.
+One press costs about five model calls. Without `SCAN_URLS` the build leaves the rescue desk out.
+
+Limits: a centre does not check which hospital asks, and it keeps no database: the caller
 holds its bookings in a record that only the centre can open. A real centre would need both.
-The care site's server talks to the centres' servers. The centres' agents answer visitors and other sites, but do not make the plan.
+The first plan needs no AI: the care site's server asks the centres' servers.
 
 ## Accounts and access
 
@@ -380,7 +396,7 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 
 | Path | What it holds |
 | --- | --- |
-| `web/care/care20.hocon`, `web/clinic/clinic_slots.hocon`, `web/scans/scan_times.hocon` | The agents and their instructions |
+| `web/care/care20.hocon`, `web/clinic/clinic_slots.hocon`, `web/scans/scan_times.hocon`, `web/care/rescue/rescue_desk.hocon` | The agents and their instructions |
 | `web/*/site-actions.js` | The functions that agents can call |
 | `web/*/site.js`, `web/shared/assistant.js` | Start the assistant and ask the visitor |
 | `web/shared/agent-hand.js` | The assistant's own pointer, and its Stop button |

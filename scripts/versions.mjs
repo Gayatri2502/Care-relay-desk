@@ -11,7 +11,7 @@ import { dirname, join, posix } from "node:path";
 
 // The official runtime loads these by their plain address (agent-manifest.json). Two addresses
 // for one file would be two copies of it in the page.
-const PLAIN = new Set(["site-actions.js", "bridge/bridge-actions.js"]);
+const PLAIN = new Set(["site-actions.js", "bridge/bridge-actions.js", "rescue/site-actions.js"]);
 const OURS = (name) => /\.(js|css|html)$/.test(name) && !/^(runtime|lib)\//.test(name);
 const IMPORTS = /((?:^|\n)\s*(?:import|export)\b[^"'`;]*?|\bimport\()"(\.{1,2}\/[^"?]+\.js)"/g;
 const FONT = "shared/fonts/inter-latin-wght-normal.woff2";

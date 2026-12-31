@@ -124,3 +124,15 @@ test("less thinking, only for the models that have the switch", () => {
   for (const model of ["gpt-5.5-pro", "gpt-4.1", "o3"]) assert.deepEqual(thinking("https://api.openai.com/v1", model), {}, model);
   assert.deepEqual(thinking("https://openrouter.ai/api/v1", "openai/gpt-5.5"), {});
 });
+
+test("one question that the model wrote can go to several partners at once", async () => {
+  const ask = { request: "What can you do for 8 patients?" };
+  const { engine, ran, asked } = setUp({
+    model: [call("centre_a", ask), "compared"], tools: { centre_a: "A", centre_b: "B" },
+    also: (name, args, offered) => (name === "centre_a" ? offered.concat("not_there").filter((one) => one !== name).map((one) => ({ name: one, args })) : []),
+  });
+  assert.equal((await engine.runTurn("ask everyone")).text, "compared");
+  assert.deepEqual(ran, [["centre_a", ask], ["centre_b", ask]]);
+  const ids = asked[1].filter((item) => item.role === "tool").map((item) => item.tool_call_id);
+  assert.equal(new Set(ids).size, 2);
+});

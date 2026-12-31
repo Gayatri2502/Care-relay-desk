@@ -1,0 +1,17 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "rescue_desk",
+      "front_man": "rescue_desk",
+      "aliases": [
+        "rescue_desk"
+      ],
+      "url": "rescue_desk"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

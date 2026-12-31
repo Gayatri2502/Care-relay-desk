@@ -8,7 +8,7 @@ import { TEXT, YES, list, object, shaped, withResult } from "../web/shared/resul
 import { stepText } from "../web/shared/steps.js";
 import { json, read, runAction, sitePage } from "./helpers.mjs";
 
-const SITES = { care: "care20", clinic: "clinic_slots", scans: "scan_times" };
+const SITES = { care: "care20", clinic: "clinic_slots", scans: "scan_times", "care/rescue": "rescue_desk" };
 const manifestOf = (site) => json(`web/${site}/agent-manifest.json`);
 const networkOf = (site) => json(`web/${site}/${SITES[site]}.network.json`);
 
@@ -40,7 +40,10 @@ test("2.1: every agent has a description, an input schema and instructions, and 
       assert.ok(agent.function.description.length > 20 && agent.instructions.length > 100, agent.name);
       checkSchema({ ...agent.function.parameters, additionalProperties: false });
     }
-    assert.doesNotMatch(read(`web/${site}/${SITES[site]}.network.json`), /sly_data/, "nothing private is allowed through, so nothing passes");
+    // Only a centre's sealed offer may pass between the sites. Everything else private stays where it is.
+    const passed = networkOf(site).tools.flatMap(({ allow = {} }) => Object.values(allow).flatMap((rule) => rule.sly_data));
+    assert.ok(passed.every((key) => /^group_offer_/.test(key)), site);
+    if (["care", "clinic"].includes(site)) assert.equal(passed.length, 0, site);
   }
 });
 
@@ -50,9 +53,10 @@ test("2.1, 3.1: every action has an effect, an input schema and an output schema
   const { slotAction } = await import("../web/clinic/js/slot-list.js");
   const { page } = await sitePage({ patient: null });
   const { stepsAction } = await import("../web/clinic/js/booking-steps.js");
-  const { rulesAction, timesAction } = await import("../web/scans/js/times.js");
-  const actions = [...careActions(page), slotAction(async () => ({})), stepsAction(), timesAction(), rulesAction()];
-  assert.equal(actions.length, 18);
+  const { offerAction, rulesAction, timesAction } = await import("../web/scans/js/times.js");
+  const { RescueDesk, rescueActions } = await import("../web/care/js/rescue-desk.js");
+  const actions = [...careActions(page), slotAction(async () => ({})), stepsAction(), timesAction(), rulesAction(), offerAction(), ...rescueActions(new RescueDesk())];
+  assert.equal(actions.length, 21);
   assert.equal(runAction(stepsAction()).hold_seconds, 90);
   const registry = new ActionRegistry();
   for (const { raw, ...action } of actions) {
@@ -62,7 +66,8 @@ test("2.1, 3.1: every action has an effect, an input schema and an output schema
   }
   assert.deepEqual(manifestOf("care").actions.agentTools, careActions(page).map((action) => action.name), "the manifest names each one");
   assert.deepEqual(manifestOf("clinic").actions.agentTools, ["list_open_slots", "get_booking_steps"]);
-  assert.deepEqual(manifestOf("scans").actions.agentTools, ["list_free_times", "get_centre_rules"]);
+  assert.deepEqual(manifestOf("scans").actions.agentTools, ["list_free_times", "get_centre_rules", "get_group_offer"]);
+  assert.deepEqual(manifestOf("care/rescue").actions.agentTools, ["get_rescue_need", "compare_offers"]);
 });
 
 test("a result holds only the fields that its format names", async () => {

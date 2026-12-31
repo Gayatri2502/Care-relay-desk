@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Rescue desk: ask the scan centres' agents</title>
+<meta name="description" content="Asks independent scan centres' own agents for a group offer when a hospital's scanner failed.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='20' fill='%23ffc845'/%3E%3Cpath d='M20 10v20M10 20h20' stroke='%230b5b45' stroke-width='6' stroke-linecap='round'/%3E%3C/svg%3E">
+<script src="../shared/theme.js"></script>
+<link rel="stylesheet" href="../shared/glass.css">
+<link rel="stylesheet" href="../panel.css">
+<link rel="stylesheet" href="../shared/assistant.css">
+<script type="module" src="site.js"></script>
+</head>
+<body class="partner desk">
+<main id="main" class="stack">
+  <section class="glass thick pane stack" aria-labelledby="title">
+    <h1 id="title">A better plan with the centres' help</h1>
+    <p id="need">Loading…</p>
+    <ul class="todo" id="centres"></ul>
+    <div><button class="button primary" type="button" id="ask" disabled>Ask the centres' agents</button></div>
+  </section>
+  <section class="glass thick pane stack" id="result" aria-live="polite" hidden></section>
+  <section id="assistant" class="assistant glass thick" aria-labelledby="assistant-heading">
+    <header class="assistant-top"><h2 id="assistant-heading">What the agents say</h2></header>
+    <p class="small">These are AI agents of different organisations. Please leave out patients' names. The plan itself is worked out by fixed rules, not by AI.</p>
+    <p id="assistant-status" class="small" role="status">Getting ready…</p>
+    <div id="agent-app">
+      <div data-ns-slot="header"></div>
+      <div data-ns-slot="settings"></div>
+      <div data-ns-slot="chat"></div>
+      <details class="assistant-agents"><summary>Agents at work</summary><div data-ns-slot="agents"></div></details>
+    </div>
+  </section>
+</main>
+</body>
+</html>

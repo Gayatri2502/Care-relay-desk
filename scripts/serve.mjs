@@ -16,7 +16,7 @@ import { panel } from "../server/care/panels.js";
 import { patients } from "../server/patients.js";
 import { CENTRES } from "../server/scans/centres.js";
 import { scans } from "../server/scans/desk.js";
-import { fillAddresses, fillCentre, holdsAddresses } from "./addresses.mjs";
+import { NETWORK, fillAddresses, fillCentre, holdsAddresses, networkOf } from "./addresses.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const fromDist = process.argv.includes("--dist");
@@ -58,9 +58,11 @@ function headersFor(path, query) {
 
 /** Shared files and the runtime live once in the source. The build copies them. */
 function fileFor(site, path) {
+  path = path.replace(`${sep}rescue${sep}runtime${sep}`, `${sep}runtime${sep}`); // As "rewrites" in vercel.json does.
   if (fromDist) return join(root, "dist", site, path);
   if (path.startsWith(`${sep}shared${sep}`)) return join(root, "web", path);
   if (path.startsWith(`${sep}runtime${sep}`)) return join(root, "vendor", "agentify-website", path);
+  if (centreOf(site)) path = path.replace(networkOf(centreOf(site)), NETWORK);
   return join(root, "web", centreOf(site) ? "scans" : site, path);
 }
 
@@ -70,6 +72,7 @@ const care = Object.fromEntries(["patient", "partner", "hq"].map((role) => [`POS
 if (!process.env.PATIENT_DATA_KEY && !process.env.DATABASE_URL) process.env.PATIENT_DATA_KEY = randomBytes(32).toString("base64");
 const SCAN_KEY = process.env.SCAN_KEY ?? randomBytes(32).toString("base64");
 process.env.SCAN_URLS ??= Object.keys(CENTRES).map((id) => `http://127.0.0.1:${PORTS[`scans-${id}`]}`).join(",");
+addresses.scans = process.env.SCAN_URLS.split(",").map((item) => item.trim()).filter(Boolean);
 
 /** The addresses of one site. A scan centre has its own booking desk, and nothing of the care site. */
 const MODEL = { "GET /api/models": models, "POST /api/chat/completions": chat };

@@ -26,6 +26,8 @@ const done = (answer) => (answer.ok ? { ok: true } : answer);
 const PROFILE = ["kind", "name", "area", "about", "fee", "opens", "closes", "slotMin", "noticeMin", "instant", "stepFree"];
 const profileOf = (body) => ({ ...Object.fromEntries(PROFILE.map((name) => [name, text(body[name])])), services: list(body.services) });
 const doctorFrom = (body) => ({ id: text(body.id), name: text(body.name), opens: text(body.opens), closes: text(body.closes), services: list(body.services), days: list(body.days) });
+/** Sealed offers by the centre's address. Only the centre can read them, so here they only have to be small. */
+const offersOf = (value) => Object.fromEntries(Object.entries(value && typeof value === "object" ? value : {}).filter(([, code]) => typeof code === "string" && code && code.length < 4000).slice(0, 10));
 const personOf = (body) => Object.fromEntries(["name", "age", "language", "phone", "prefer"].map((name) => [name, text(body[name])]));
 
 /* ---- What a panel may do. "open" works without a sign-in. ---- */
@@ -88,6 +90,9 @@ const ACTIONS = {
       /** Something broke: see rescue.js for the steps. */
       reportBroken: ({ network, me, body, centres }) => rescue.report(network, me.who, { id: text(body.id), until: text(body.until) }, centres),
       approvePlan: ({ network, me, body, centres }) => rescue.approve(network, me.who, { id: text(body.id), call: list(body.call ?? []) }, centres),
+      /** What the plan would be with the group offers that the centres' agents gave. Changes nothing. */
+      compareOffers: ({ network, me, body, centres }) => rescue.compare(network, me.who, { id: text(body.id), offers: offersOf(body.offers) }, centres),
+      useOffers: ({ network, me, body, centres }) => rescue.improve(network, me.who, { id: text(body.id), offers: offersOf(body.offers) }, centres),
       settleCall: ({ network, me, body }) => rescue.settle(network, me.who, { id: text(body.id), bookingId: text(body.bookingId) }),
       worksAgain: ({ network, me, body, centres }) => rescue.finish(network, me.who, { id: text(body.id) }, centres),
     },

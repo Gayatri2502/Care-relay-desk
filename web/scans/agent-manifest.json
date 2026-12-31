@@ -17,6 +17,7 @@
         "Do you do scans with contrast?",
         "Is there a step-free entrance?",
         "How can a hospital move its patients to you?",
+        "Our scanner failed. What can you do for 8 patients today and tomorrow?",
         "Can you read my scan?"
       ]
     }
@@ -75,7 +76,8 @@
     "bridge": "./bridge/action-bridge.html",
     "agentTools": [
       "list_free_times",
-      "get_centre_rules"
+      "get_centre_rules",
+      "get_group_offer"
     ]
   }
 }

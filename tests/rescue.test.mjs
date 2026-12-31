@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_PASSWORD } from "../server/care/accounts.js";
 import { scans } from "../server/scans/desk.js";
-import { ANSWER_FIRST_MIN, needsCall, plan, summary } from "../web/care/js/network/rescue.js";
+import { ANSWER_FIRST_MIN, needOf, needsCall, plan, summary } from "../web/care/js/network/rescue.js";
+import { compared } from "../web/care/js/rescue-desk.js";
 import { MINUTE } from "../web/shared/time.js";
 import { ENV, browser } from "./care-server.mjs";
 
@@ -209,4 +210,63 @@ test("one hospital cannot touch another hospital's plan, and a patient only answ
   const kite = await one.signedIn("partner", "blue-kite-clinic", DEMO_PASSWORD.partner);
   assert.equal(kite.state.rescues.length, 0);
   for (const [name, body] of [["reportBroken", { id: "p03-ct", until: "soon" }], ["approvePlan", { id }], ["worksAgain", { id }], ["settleCall", { id, bookingId: other.bookingId }]]) assert.equal((await kite.do(name, body)).ok, false, name);
+});
+
+/* ---- The centres' group offers ---- */
+async function offersFor(rescue, need) {
+  const offers = {};
+  for (const [origin, id] of Object.entries(HOSTS)) {
+    const reply = await scans(new Request(`${origin}/api/scans?${new URLSearchParams({ patients: need.patients, from: need.from, to: need.to })}`), { SCAN_CENTRE: id, SCAN_KEY }, centre.now);
+    offers[origin] = (await reply.json()).answer.code;
+  }
+  return offers;
+}
+
+test("group offers: the plans are compared, the manager takes the better one, and approves it", async () => {
+  const { one, lantern } = await start();
+  await lantern.do("reportBroken", { id: "p03-ct", until: "tomorrow" });
+  const { id } = lantern.state.rescues[0];
+  const first = JSON.stringify(lantern.state.rescues[0]);
+  const need = needOf(lantern.state.rescues[0], (one) => lantern.booking(one), NOW);
+  assert.equal(need.patients, 10); // Not the urgent one: a person calls them.
+  assert.ok(lantern.state.patients.every(({ name }) => !JSON.stringify(need).includes(name)));
+  const offers = await offersFor(lantern.state.rescues[0], need);
+
+  const answer = await lantern.do("compareOffers", { id, offers });
+  assert.ok(answer.ok, answer.reason);
+  assert.equal(JSON.stringify(lantern.state.rescues[0]), first, "comparing changes nothing");
+  assert.ok(answer.after.placed >= answer.before.placed && answer.after.shift < answer.before.shift && answer.after.fee < answer.before.fee, JSON.stringify(answer));
+  const words = compared(answer);
+  assert.equal(words.better, true);
+  assert.match(words.say_this, new RegExp(`₹${answer.after.fee} each\\. The plan now: .*₹${answer.before.fee} each`));
+
+  assert.ok((await lantern.do("useOffers", { id, offers })).ok);
+  let [rescue] = lantern.state.rescues;
+  assert.deepEqual([rescue.status, rescue.deals.length], ["planned", 3]);
+  assert.ok(!JSON.stringify(rescue).includes(offers["https://pine.test"]), "the sealed offers stay on the server");
+  assert.ok((await lantern.do("approvePlan", { id })).ok);
+  [rescue] = lantern.state.rescues;
+  assert.equal(rescue.items.filter((item) => item.status === "offered").length, answer.after.placed, "every time of the offers could be kept");
+  const { item, network } = await sessions(one, rescue.items.filter((item) => item.status === "offered"), lantern);
+  const said = await network.do("answerOffer", { id: item.bookingId, yes: true });
+  assert.ok(said.moved, said.reason);
+  assert.equal(network.booking(said.id).fee, item.place.fee);
+});
+
+test("a wrong or late offer never gets into a plan, and the manager can go back", async () => {
+  const { lantern, go } = await start();
+  await lantern.do("reportBroken", { id: "p03-ct", until: "tomorrow" });
+  const { id, items } = lantern.state.rescues[0];
+  const offers = await offersFor(lantern.state.rescues[0], needOf(lantern.state.rescues[0], (one) => lantern.booking(one), NOW));
+  const wrong = await lantern.do("useOffers", { id, offers: { "https://pine.test": "made-up", "https://other.test": offers["https://pine.test"] } });
+  assert.equal(wrong.ok, false);
+  assert.deepEqual(lantern.state.rescues[0].items, items);
+  await lantern.do("useOffers", { id, offers });
+  assert.ok((await lantern.do("useOffers", { id, offers: {} })).ok);
+  assert.deepEqual([lantern.state.rescues[0].items, lantern.state.rescues[0].deals], [items, []]);
+  await lantern.do("useOffers", { id, offers });
+  for (let i = 1; i <= 5; i += 1) { go(NOW + i * 25 * MINUTE); await lantern.do("setAvailable", { available: true }); } // Keeps the session open for two hours.
+  const late = await lantern.do("approvePlan", { id });
+  assert.match(late.reason, /group offer in this plan is over/);
+  assert.equal(lantern.state.rescues[0].status, "planned");
 });

@@ -5,7 +5,8 @@ import { esc } from "../../shared/html.js";
 import { select } from "../../shared/sheet.js";
 import { longText } from "../../shared/time-zone.js";
 import { MINUTE } from "../../shared/time.js";
-import { BACK, WHY_PERSON, needsCall, standing, summary } from "./network/rescue.js";
+import { BACK, WHY_PERSON, needOf, needsCall, standing, summary } from "./network/rescue.js";
+import { deskSheet } from "./desk-sheet.js";
 import { ask, button, link, sr, tag, then } from "./panel.js";
 import { table } from "./table.js";
 
@@ -41,6 +42,15 @@ function figures(rescue, now) {
   </div>`;
 }
 
+/** The group offers that the centres' agents made, or the way to ask for them. */
+function offers(panel, rescue) {
+  if (rescue.kind !== "machine" || rescue.status !== "planned" || !rescue.asked.length || !rescue.items.some((item) => item.why !== "urgent")) return "";
+  const { deals = [] } = rescue;
+  return `<div class="decide"><p>${deals.length ? `<b>Group offers are in this plan:</b> ${deals.map((item) => `${esc(item.name)}, <span class="num">₹${item.fee} instead of ₹${item.usual}, until ${esc(panel.when(item.until))}</span>`).join("; ")}.`
+    : "<b>Can the centres do more for all your patients together?</b> Our AI agent can ask their agents for a lower fee and for times that are not on their lists."}</p>
+    <div class="row-actions">${deals.length ? button("Back to the plan without offers", "dropOffers", rescue.id) : ""}${button(deals.length ? "Ask again" : "Ask the centres' agents", "askAgents", rescue.id)}</div></div>`;
+}
+
 /** Which organisations were asked, and who did not answer. */
 function asked({ asked: centres, silent, kind }) {
   if (kind !== "machine") return "<p class=\"small\">We looked at your own free doctors, and at every other provider in the network that confirms at once.</p>";
@@ -66,6 +76,7 @@ function rescueView(panel, rescue) {
     <p class="num">Reported ${esc(panel.when(rescue.reportedAt))}. ${rescue.until === "unknown" ? "Nobody knows yet when it ends, so we planned for two days." : `Expected to end: ${esc(panel.when(rescue.backAt))}.`} New visits are stopped.</p>
     ${asked(rescue)}
     ${rescue.items.length ? "" : "<p><b>No booked visit is affected.</b></p>"}
+    ${offers(panel, rescue)}
     ${planned && rescue.items.length ? `<div class="decide"><p><b>${send ? "Nothing has changed yet." : "Nobody can be moved by this plan."}</b> ${send ? "After your yes, each patient is asked. A visit moves only when the patient says yes too." : "Please call these patients."}</p>${button(send ? `Approve, and ask ${count(send, "patient")}` : "Close the plan and start calling", "approvePlan", rescue.id, "button primary")}</div>` : ""}
   </section>
   ${rescue.items.length ? `${figures({ ...rescue, items: rows.map((item) => ({ ...item, status: item.state === "late" ? "offered" : item.state })) }, now)}
@@ -121,6 +132,8 @@ export const rescueSheets = {
 export const rescueActions = {
   somethingBroke: (panel) => panel.open("broke"),
   reportBroken: (panel, values) => then(panel.network.do("reportBroken", values), () => { panel.go({ tab: "rescues", callFirst: [] }); return { said: "New visits there are stopped. Please check the plan." }; }),
+  askAgents: (panel, id) => { deskSheet(panel, id, (rescue) => needOf(rescue, (one) => panel.network.booking(one), panel.network.clock())); return { ok: true }; },
+  dropOffers: (panel, id) => then(panel.network.do("useOffers", { id, offers: {} }), () => ({ said: "The plan is back to the normal times and fees." })),
   callInstead: (panel, id) => { panel.callFirst = panel.callFirst.includes(id) ? panel.callFirst.filter((one) => one !== id) : [...panel.callFirst, id]; return { ok: true }; },
   approvePlan: (panel, id) => then(panel.network.do("approvePlan", { id, call: panel.callFirst }), ({ asked: sent, call }) => { panel.callFirst = []; return { said: `${count(sent, "patient was", "patients were")} asked. ${call ? `Please call ${call}.` : ""}` }; }),
   settleCall: (panel, value) => { const [id, bookingId] = value.split(" "); return then(panel.network.do("settleCall", { id, bookingId }), () => ({ said: "Marked as called." })); },

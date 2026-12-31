@@ -22,6 +22,7 @@
  *   start      (text, interaction) => { name, args } | { say } | null, for a new message
  *   first      (name, args, offered) => { name, args } | null: what must happen before this call
  *   instead    (name, args) => { name, args } | null: the right function, when a model chose a similar one
+ *   also       (name, args, offered) => [{ name, args }]: calls that go out together with this one
  *   finished   () => words when the visitor stopped the assistant
  *   refused    () => the words for the visitor after the site's own check said no
  *   goesOn     (agent, text) => true when the front agent must read this specialist's answer
@@ -48,7 +49,7 @@ const MOST = 6; // Steps that the site may take by itself for one message. The r
 
 const parsed = (text) => { try { return JSON.parse(text); } catch { return null; } };
 
-export function fewerCalls(engine, { start = () => null, first = () => null, instead = () => null, finished = () => "", refused = () => "", goesOn = () => false, passOn = () => false, unfinished = () => false, step = () => {} } = {}) {
+export function fewerCalls(engine, { start = () => null, first = () => null, instead = () => null, also = () => [], finished = () => "", refused = () => "", goesOn = () => false, passOn = () => false, unfinished = () => false, step = () => {} } = {}) {
   let asked = { text: "", interaction: null };
   const later = new Map(); // For each agent, by its instructions: the call that waits for another step.
   const agentOf = (messages) => messages[0].content;
@@ -125,6 +126,8 @@ export function fewerCalls(engine, { start = () => null, first = () => null, ins
       if (!args) return answer;
       const other = instead(name, args);
       const next = withFirst(other && offered.includes(other.name) ? other : { name, args }, offered, agent);
+      const more = later.has(agent) || other ? [] : also(name, args, offered).filter((call) => offered.includes(call.name));
+      if (more.length) return { ...answer, toolCalls: [...answer.toolCalls, ...more.map((call, i) => ({ ...take(call).toolCalls[0], id: `${id}_${i + 2}` }))] };
       if (!later.has(agent) && !other) return answer;
       return { ...answer, toolCalls: [{ ...next.toolCalls[0], id }] };
     };

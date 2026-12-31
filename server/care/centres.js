@@ -20,9 +20,10 @@ function checked(origin, body, now) {
   const { centre } = body ?? {};
   const facts = {
     id: origin, host: new URL(origin).host, name: text(centre?.name, 80), area: text(centre?.area, 80), lat: number(centre?.lat, -85, 85), lon: number(centre?.lon, -180, 180), fee: number(centre?.fee, 0, 1_000_000),
+    deal: body?.deal ? { usual: number(body.deal.usual, 0, 1_000_000), until: number(body.deal.until, now, now + DAY), added: number(body.deal.added, 0, 400) } : null,
     contrast: centre?.contrast === true, stepFree: centre?.stepFree === true, left: number(body?.left, 0, 100),
   };
-  if (!facts.name || [facts.lat, facts.lon, facts.fee, facts.left].includes(null) || !Array.isArray(body.free) || typeof (body.record ?? "") !== "string") return null;
+  if (!facts.name || [facts.lat, facts.lon, facts.fee, facts.left, ...Object.values(facts.deal ?? {})].includes(null) || !Array.isArray(body.free) || typeof (body.record ?? "") !== "string") return null;
   return { ...facts, free: [...new Set(body.free)].filter((at) => Number.isSafeInteger(at) && at > now && at < now + 8 * DAY).slice(0, 400) };
 }
 
@@ -55,15 +56,19 @@ export class ScanCentres {
     return reply;
   }
 
-  /** Every centre at once: { centres, silent }. "silent" are the ones that did not answer. */
-  async look(records) {
-    const replies = await Promise.all(this.urls.map((origin) => this.#do(records, origin, { do: "look" })));
+  /**
+   * Every centre at once: { centres, silent }. "silent" are the ones that did not answer. "offers"
+   * are the centres' sealed group offers, by address. A centre that knows its offer counts it in,
+   * and then has a "deal". One that is over counts for nothing.
+   */
+  async look(records, offers = {}) {
+    const replies = await Promise.all(this.urls.map((origin) => this.#do(records, origin, { do: "look", offer: offers[origin] })));
     return { centres: replies.filter((item) => item.ok).map((item) => item.centre), silent: this.urls.filter((_, i) => !replies[i].ok).map((origin) => new URL(origin).host) };
   }
 
   /** wanted: [{ at, contrast, stepFree }]. Gives a Map of time to { ok, id, until }, or null when the centre did not answer. */
-  async keep(records, origin, wanted) {
-    const { ok, answer } = await this.#do(records, origin, { do: "keep", times: wanted.map(({ at, contrast, stepFree }) => ({ at, contrast, step_free: stepFree })) });
+  async keep(records, origin, wanted, offer) {
+    const { ok, answer } = await this.#do(records, origin, { do: "keep", offer, times: wanted.map(({ at, contrast, stepFree }) => ({ at, contrast, step_free: stepFree })) });
     if (!ok || !Array.isArray(answer.times)) return null;
     return new Map(answer.times.filter((item) => item?.ok === true && typeof item.id === "string" && item.id.length <= 40 && item.until > this.now).map(({ at, id, until }) => [at, { id, until: Math.min(until, at - MINUTE) }]));
   }

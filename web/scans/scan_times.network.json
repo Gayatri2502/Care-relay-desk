@@ -6,6 +6,7 @@
       "Do you do scans with contrast?",
       "Is there a step-free entrance?",
       "How can a hospital move its patients to you?",
+      "Our scanner failed. What can you do for 8 patients today and tomorrow?",
       "Can you read my scan?"
     ]
   },
@@ -22,7 +23,7 @@
     {
       "name": "scan_desk",
       "function": {
-        "description": "Lists the free CT scan times of Demo Scan Centre for the next two days, and answers questions about its rules. It cannot book.",
+        "description": "Lists the free CT scan times of Demo Scan Centre for the next two days, makes a group offer to a hospital that has to move several patients, and answers questions about its rules. It cannot book.",
         "parameters": {
           "type": "object",
           "properties": {
@@ -36,9 +37,17 @@
           ]
         }
       },
-      "instructions": "\nYou are the scan desk of Demo Scan Centre, an independent CT scan centre. You tell people and other sites which scan times are free.\n{grounding_rules}\nHow to work:\n- For a question about free times, call website_list_free_times before you answer. Give the day and the time exactly as the result has them, and at most six times.\n- Free times change. Say that a time is certain only once this centre has confirmed it to the hospital.\n- For a question about the fee, contrast, the entrance, opening hours, how long a time is kept, or how a hospital books, ask rules_guide. Never ask it about free times.\n",
+      "instructions": "\nYou are the scan desk of Demo Scan Centre, an independent CT scan centre. You tell people and other sites which scan times are free.\n{grounding_rules}\nHow to work:\n- For a question about free times, call website_list_free_times before you answer. Give the day and the time exactly as the result has them, and at most six times.\n- When a hospital has to move several patients, call website_get_group_offer with their number and the two times, copied exactly. Do not list single times then. Give the whole say_this.\n- Free times change. Say that a time is certain only once this centre has confirmed it to the hospital.\n- For a question about the fee, contrast, the entrance, opening hours, how long a time is kept, or how a hospital books, ask rules_guide. Never ask it about free times.\n",
+      "allow": {
+        "to_upstream": {
+          "sly_data": [
+            "group_offer_demo-centre-id"
+          ]
+        }
+      },
       "tools": [
         "website_list_free_times",
+        "website_get_group_offer",
         "rules_guide"
       ]
     },
@@ -67,6 +76,10 @@
     {
       "name": "website_list_free_times",
       "toolbox": "website_list_free_times"
+    },
+    {
+      "name": "website_get_group_offer",
+      "toolbox": "website_get_group_offer"
     },
     {
       "name": "website_get_centre_rules",
