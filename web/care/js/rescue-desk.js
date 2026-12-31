@@ -31,8 +31,8 @@ export function askPanel(win = window) {
 
 /** What two plans mean for the hospital, in words. */
 export function compared({ before, after, deals, silent = [] }) {
-  const plan = ({ placed, shift, fee }) => `${people(placed)} with a new time, on average ${longText(shift)} away from the old one, for ₹${fee} each`;
-  const better = after.placed > before.placed || (after.placed === before.placed && after.shift <= before.shift && after.fee <= before.fee && (after.shift < before.shift || after.fee < before.fee));
+  const plan = ({ placed, shift, drive, fee }) => `${people(placed)} with a new time, on average ${longText(shift)} away from the old one, with a drive of ${longText(drive)}, for ₹${fee} each`;
+  const better = after.placed > before.placed || (after.placed === before.placed && after.minutes <= before.minutes && after.fee <= before.fee && (after.minutes < before.minutes || after.fee < before.fee));
   const used = deals.filter((item) => item.used);
   return {
     ok: true, better, plan_now: plan(before), plan_with_offers: plan(after), offers_used: used.map((item) => `${item.name}: ${people(item.used)}`), ...(silent.length && { did_not_answer: silent }),

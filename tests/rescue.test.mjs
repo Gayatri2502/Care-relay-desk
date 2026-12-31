@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_PASSWORD } from "../server/care/accounts.js";
 import { scans } from "../server/scans/desk.js";
-import { ANSWER_FIRST_MIN, needOf, needsCall, plan, summary } from "../web/care/js/network/rescue.js";
+import { ANSWER_FIRST_MIN, needOf, needsCall, plan, summary, totals } from "../web/care/js/network/rescue.js";
 import { compared } from "../web/care/js/rescue-desk.js";
 import { MINUTE } from "../web/shared/time.js";
 import { ENV, browser } from "./care-server.mjs";
@@ -269,4 +269,15 @@ test("a wrong or late offer never gets into a plan, and the manager can go back"
   const late = await lantern.do("approvePlan", { id });
   assert.match(late.reason, /group offer in this plan is over/);
   assert.equal(lantern.state.rescues[0].status, "planned");
+});
+
+test("a shorter drive counts when two plans are compared, and the words say both", () => {
+  const line = (away, travelMin, fee) => ({ status: "proposed", from: NOW, slotStart: NOW + away * 60_000, travelMin, place: { fee } });
+  const before = totals([line(0, 40, 3200), line(6, 30, 3220)]);
+  const after = totals([line(10, 20, 2900), line(2, 20, 3060)]);
+  assert.deepEqual([before.shift, before.drive, before.minutes, after.shift, after.drive, after.minutes], [3, 35, 38, 6, 20, 26]);
+  const answer = compared({ before, after, deals: [] });
+  assert.equal(answer.better, true, "3 minutes later, but 15 minutes less on the road");
+  assert.match(answer.plan_with_offers, /6 min away from the old one, with a drive of 20 min, for ₹2980 each/);
+  assert.equal(compared({ before, after: { ...after, fee: before.fee + 1 }, deals: [] }).better, false, "a higher fee is for the manager to weigh");
 });
