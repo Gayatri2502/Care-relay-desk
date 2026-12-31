@@ -6,7 +6,7 @@ import { HOME } from "../../web/care/js/network/records.js";
 import { DEMO_PATIENTS } from "../demo-patients.js";
 import { demoAccounts } from "./accounts.js";
 
-export const VERSION = 7; // Goes up when the shape of the records changes. Older demos start new.
+export const VERSION = 8; // Goes up when the shape of the records changes. Older demos start new.
 const HOUR = 60 * MINUTE;
 const WEEKDAYS = [1, 2, 3, 4, 5, 6];
 
@@ -84,6 +84,14 @@ const PAST = 44; // Visits in the last two weeks.
 /** The past visits of the demo patient, so their history is the same in each demo: [provider, service, days ago, status]. */
 const HISTORY = [["p02", "general", 3, "completed"], ["p03", "general", 8, "completed"], ["p04", "general", 11, "cancelled"]];
 
+/** Who took whose patients in the last weeks: [who helped, who was helped, patients, days ago]. "centre:" is a scan centre's own id. */
+const HELPS = [["centre:kettle", "p07", 3, 34], ["centre:harbour", "p07", 4, 34], ["centre:pine", "centre:harbour", 2, 19], ["centre:pine", "p07", 2, 16], ["centre:kettle", "centre:pine", 2, 11], ["p07", "p03", 1, 9]];
+const CENTRE_NAMES = { "centre:pine": "Tall Pine Scans", "centre:kettle": "Copper Kettle Imaging", "centre:harbour": "Second Harbour Scan Centre" };
+const helpsAt = (now, providers) => {
+  const who = (id) => ({ id, name: CENTRE_NAMES[id] ?? providers.find((item) => item.id === id).name });
+  return HELPS.flatMap(([by, of, patients, days], i) => Array.from({ length: patients }, (_, n) => ({ id: `h${i}${n}`, at: now - days * DAY + n * HOUR, by: who(by), of: who(of), bookingId: "" })));
+};
+
 /** A new state. Every visit in it is at a time when that doctor works, worked out from the time it is made. */
 export function newState(now, centre = HOME) {
   const providers = PROVIDERS.map(([id, kind, name, area, east, north, services, fee, opens, closes, slotMin, noticeMin, accepted, refused, delays, stage, doctors = []]) => ({
@@ -94,7 +102,7 @@ export function newState(now, centre = HOME) {
   }));
   const patients = patientsAt(now);
   const state = {
-    version: VERSION, id: randomUUID(), madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], callbacks: [], rescues: [], scanRecords: {}, log: [],
+    version: VERSION, id: randomUUID(), madeAt: now, touched: false, centre, providers, patients, bookings: [], notes: [], tasks: [], callbacks: [], rescues: [], helps: helpsAt(now, providers), scanRecords: {}, log: [],
     accounts: demoAccounts(providers, patients), sessions: [],
   };
   const { zone } = centre;

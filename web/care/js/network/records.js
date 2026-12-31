@@ -16,7 +16,7 @@ export function place(provider, centre) {
   return { ...provider, lat, lon: centre.lon + provider.east / (111.32 * Math.cos((lat * Math.PI) / 180)) };
 }
 
-export const nothing = () => ({ centre: HOME, providers: [], patients: [], bookings: [], notes: [], tasks: [], callbacks: [], rescues: [], offers: [], log: [] });
+export const nothing = () => ({ centre: HOME, providers: [], patients: [], bookings: [], notes: [], tasks: [], callbacks: [], rescues: [], offers: [], help: { standings: [], lines: [] }, log: [] });
 
 export class Records extends EventTarget {
   state = nothing();

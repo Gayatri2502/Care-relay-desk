@@ -93,6 +93,8 @@ const ACTIONS = {
       /** What the plan would be with the group offers that the centres' agents gave. Changes nothing. */
       compareOffers: ({ network, me, body, centres }) => rescue.compare(network, me.who, { id: text(body.id), offers: offersOf(body.offers) }, centres),
       useOffers: ({ network, me, body, centres }) => rescue.improve(network, me.who, { id: text(body.id), offers: offersOf(body.offers) }, centres),
+      /** For the demo: a centre that took patients breaks down too. */
+      centreBreaks: ({ network, me, body, centres }) => rescue.again(network, me.who, { id: text(body.id) }, centres),
       settleCall: ({ network, me, body }) => rescue.settle(network, me.who, { id: text(body.id), bookingId: text(body.bookingId) }),
       worksAgain: ({ network, me, body, centres }) => rescue.finish(network, me.who, { id: text(body.id) }, centres),
     },
@@ -146,7 +148,7 @@ export const VIEWS = {
     };
   },
   /** Its own profile, its own visits, and the patients who asked it for one. */
-  partner(state, who) {
+  partner(state, who, now) {
     if (!who) return {};
     const bookings = state.bookings.filter((item) => item.providerId === who);
     const asked = new Set(bookings.map((item) => item.patientId));
@@ -156,11 +158,11 @@ export const VIEWS = {
       // Not how far the patient lives, and not which other providers they asked.
       bookings: bookings.map((item) => pick(item, VISIT)),
       patients: state.patients.filter((item) => asked.has(item.id)).map((item) => pick(item, PERSON)),
-      notes: own(state.notes), tasks: own(state.tasks), rescues: rescue.rescuesOf(state, who),
+      notes: own(state.notes), tasks: own(state.tasks), rescues: rescue.rescuesOf(state, who), help: rescue.helpOf(state, now),
     };
   },
   /** Everything that headquarters manages. Never the text of a provider's notes and follow-ups. */
-  hq(state, who) {
+  hq(state, who, now) {
     if (!who) return {};
     return {
       providers: state.providers.map((item) => ({ ...item, account: pick(state.accounts.find((one) => one.role === "partner" && one.who === item.id) ?? {}, ["user", "temporary", "demo"]) })),
@@ -168,7 +170,7 @@ export const VIEWS = {
       patients: state.patients.map((item) => ({ ...pick(item, [...PERSON, "prefer"]), user: state.accounts.find((one) => one.role === "patient" && one.who === item.id)?.user ?? "" })),
       tasks: state.tasks.map((item) => pick(item, ["id", "providerId", "due", "done"])),
       callbacks: state.callbacks,
-      log: state.log,
+      log: state.log, help: rescue.helpOf(state, now),
     };
   },
 };
@@ -275,7 +277,7 @@ export const panel = (role) => async function care(request, env = process.env, n
       session: after && { who: after.who, user: after.user, name: nameOf(state, after), temporary: after.temporary, until: kept.until },
       // A demo patient can switch to another one, so their list stays.
       demo: after && !(role === "patient" && after.demo) ? [] : demoSignIns(state, role),
-      view: { centre: state.centre, ...VIEWS[role](state, see), ...(waiting && { desk: waiting }) },
+      view: { centre: state.centre, ...VIEWS[role](state, see, now), ...(waiting && { desk: waiting }) },
       ...store.reply(),
     }, { headers });
   } catch (error) {

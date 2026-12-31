@@ -164,6 +164,13 @@ th[aria-sort="descending"] svg { clip-path: inset(50% 0 0); }
 .decide { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 16px; border-radius: var(--r-card); background: var(--fill-strong); }
 .decide p { flex: 1 1 280px; margin: 0; }
 .decide .button:not(.primary) { border: 1px solid var(--line); background: var(--fill); }
+.decide + .decide { margin-top: 0; }
+.priority { padding: 14px 16px; border-radius: var(--r-card); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.priority p { margin: 0; }
+.versus { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 20px; margin: 10px 0 0; }
+.versus dt { font-size: 13px; color: var(--ink-2); }
+.versus dd { margin: 2px 0 0; }
+.versus div:first-child dd { font-weight: 650; }
 div.figure:hover { background: none; }
 
 /* The rescue desk: a page of its own in a pop-up of the hospital's panel */

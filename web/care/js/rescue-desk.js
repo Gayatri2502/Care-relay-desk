@@ -55,7 +55,9 @@ export class RescueDesk extends EventTarget {
   /** "partners" are the centres that this site's own agent file names: [{ key, id, name, host }]. */
   async open(partners) {
     this.need = this.panel ? await this.panel("need") : example(this.now());
-    this.centres = partners.map((item) => ({ ...item, ...this.need?.centres.find((one) => one.id === item.id), state: "", offer: null }));
+    const known = this.need?.centres ?? [];
+    // A centre whose own scanner failed is not in the hospital's list, so nobody asks it.
+    this.centres = partners.filter((item) => !known.length || known.some((one) => one.id === item.id)).map((item) => ({ ...item, ...known.find((one) => one.id === item.id), state: "", offer: null }));
     this.#changed();
   }
   centre(id) { return this.centres.find((item) => item.id === id || item.host === id); }
@@ -94,13 +96,13 @@ export const rescueActions = (desk) => [
   withResult({
     name: "get_rescue_need", effect: "read", inputSchema: NOTHING,
     description: "Read what the hospital's patients need as a group: how many have to move, the two times, how many need contrast or a step-free entrance, and which centres are connected. It has no names. Changes nothing.",
-    outputSchema: object({ ok: YES, reason: TEXT, what_failed: TEXT, patients: WHOLE, from: TEXT, to: TEXT, need_contrast: WHOLE, need_step_free: WHOLE, need_a_call_now: WHOLE, centres: list(TEXT), example: TEXT }, ["ok"]),
+    outputSchema: object({ ok: YES, reason: TEXT, what_failed: TEXT, patients: WHOLE, from: TEXT, to: TEXT, need_contrast: WHOLE, need_step_free: WHOLE, need_a_call_now: WHOLE, centres: list(TEXT), help_ledger: TEXT, example: TEXT }, ["ok"]),
     async execute() {
       const { need } = desk;
       if (!need?.patients) return { ok: false, reason: "No patient has to move right now." };
       return {
-        ok: true, what_failed: "CT scanner", patients: need.patients, from: need.from, to: need.to, need_contrast: need.contrast, need_step_free: need.step_free, need_a_call_now: need.call ?? 0,
-        centres: desk.centres.map((item) => item.name), ...(need.example && { example: "These numbers are an example, not a real hospital's plan. Say so." }),
+        ok: true, what_failed: need.broke ?? "CT scanner", patients: need.patients, from: need.from, to: need.to, need_contrast: need.contrast, need_step_free: need.step_free, need_a_call_now: need.call ?? 0,
+        centres: desk.centres.map((item) => item.name), ...(need.priority && { help_ledger: need.priority }), ...(need.example && { example: "These numbers are an example, not a real hospital's plan. Say so." }),
       };
     },
   }),

@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_PASSWORD } from "../server/care/accounts.js";
+import { ledger, makePass, publicKey, readPass } from "../server/care/ledger.js";
 import { scans } from "../server/scans/desk.js";
+import { balance, standings } from "../web/care/js/network/help.js";
 import { ANSWER_FIRST_MIN, needOf, needsCall, plan, summary, totals } from "../web/care/js/network/rescue.js";
 import { KEY, PanelNetwork } from "../web/care/js/network/panel-network.js";
 import { compared } from "../web/care/js/rescue-desk.js";
@@ -48,15 +50,17 @@ test("a centre never gets more patients than it takes, and no time is used twice
 const HOSTS = { "https://pine.test": "pine", "https://kettle.test": "kettle", "https://harbour.test": "harbour" };
 const env = { ...ENV, SCAN_URLS: Object.keys(HOSTS).join(", ") };
 const SCAN_KEY = Buffer.alloc(32, "a scan key for tests").toString("base64");
-const centre = { now: NOW, down: new Set(), sent: [] };
+const LEDGER = "https://care.test";
+const centre = { ledger: LEDGER, now: NOW, down: new Set(), sent: [] };
 globalThis.fetch = async (address, init) => {
   const { origin } = new URL(address);
+  if (origin === LEDGER) return centre.down.has(origin) ? new Response("", { status: 503 }) : ledger(new Request(address), ENV);
   if (!HOSTS[origin] || centre.down.has(origin)) throw new TypeError("fetch failed");
   centre.sent.push(init.body);
-  return scans(new Request(address, init), { SCAN_CENTRE: HOSTS[origin], SCAN_KEY }, centre.now);
+  return scans(new Request(address, init), { SCAN_CENTRE: HOSTS[origin], SCAN_KEY, LEDGER_URL: centre.ledger }, centre.now);
 };
 const start = async () => {
-  Object.assign(centre, { now: NOW, down: new Set(), sent: [] });
+  Object.assign(centre, { ledger: LEDGER, now: NOW, down: new Set(), sent: [] });
   const one = browser({ now: NOW, env });
   return { one, lantern: await one.signedIn("partner", "lantern-hill-hospital", DEMO_PASSWORD.partner), go: (now) => { one.time.now = now; centre.now = now; } };
 };
@@ -318,12 +322,116 @@ test("a wrong or late offer never gets into a plan, and the manager can go back"
 });
 
 test("a shorter drive counts when two plans are compared, and the words say both", () => {
-  const line = (away, travelMin, fee) => ({ status: "proposed", from: NOW, slotStart: NOW + away * 60_000, travelMin, place: { fee } });
-  const before = totals([line(0, 40, 3200), line(6, 30, 3220)]);
-  const after = totals([line(10, 20, 2900), line(2, 20, 3060)]);
+  const row = (away, travelMin, fee) => ({ status: "proposed", from: NOW, slotStart: NOW + away * 60_000, travelMin, place: { fee } });
+  const before = totals([row(0, 40, 3200), row(6, 30, 3220)]);
+  const after = totals([row(10, 20, 2900), row(2, 20, 3060)]);
   assert.deepEqual([before.shift, before.drive, before.minutes, after.shift, after.drive, after.minutes], [3, 35, 38, 6, 20, 26]);
   const answer = compared({ before, after, deals: [] });
   assert.equal(answer.better, true, "3 minutes later, but 15 minutes less on the road");
   assert.match(answer.plan_with_offers, /6 min away from the old one, with a drive of 20 min, for ₹2980 each/);
   assert.equal(compared({ before, after: { ...after, fee: before.fee + 1 }, deals: [] }).better, false, "a higher fee is for the manager to weigh");
+});
+
+/* ---- The help ledger ---- */
+const line = (by, of, days = 1, more = {}) => ({ id: `${by}${of}${days}`, at: NOW - days * 24 * HOUR, by: { id: by, name: by }, of: { id: of, name: of }, ...more });
+
+test("the ledger: help gives points, passing a patient on takes them away, and old or cancelled help counts for nothing", () => {
+  assert.deepEqual(balance([line("a", "h"), line("a", "h", 2), line("b", "a")], "a", NOW), { gave: 2, got: 1, points: 1, places: 1 });
+  assert.deepEqual(balance([line("a", "h", 91), line("a", "h", 1, { over: true })], "a", NOW), { gave: 0, got: 0, points: 0, places: 0 });
+  assert.equal(balance([line("b", "a")], "a", NOW).places, 0, "whoever only took help has no extra places, and no fine");
+  assert.equal(balance(Array.from({ length: 30 }, () => line("a", "h")), "a", NOW).places, 5);
+  assert.deepEqual(standings([line("a", "h"), line("b", "a")], NOW).map(({ id, points }) => [id, points]), [["b", 1], ["a", 0], ["h", -1]]);
+});
+
+test("a pass counts only with the ledger's own signature, and only for two hours", () => {
+  const key = publicKey(ENV);
+  const pass = makePass(ENV, { id: "centre:kettle", name: "Copper Kettle Imaging", places: 3 }, NOW);
+  assert.equal(readPass(pass, key, NOW).places, 3);
+  assert.equal(readPass(pass, key, NOW + 2 * HOUR), null);
+  const [body, signature] = pass.split(".");
+  const more = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, "base64url")), places: 5 })).toString("base64url");
+  const other = publicKey({ PATIENT_DATA_KEY: Buffer.alloc(32, "another key").toString("base64") });
+  for (const [text, by] of [[`${more}.${signature}`, key], [pass, other], [`${pass}.x`, key], ["", key], ["a.b", key]]) assert.equal(readPass(text, by, NOW), null);
+  assert.equal(makePass(ENV, { id: "p03", name: "Lantern Hill Hospital", places: 0 }, NOW), "");
+});
+
+/** The scanner broke, the plan is approved, and one demo patient's visit moved to a centre. */
+async function moved() {
+  const all = await start();
+  const { one, lantern } = all;
+  await lantern.do("reportBroken", { id: "p03-ct", until: "tomorrow" });
+  const { id } = lantern.state.rescues[0];
+  await lantern.do("approvePlan", { id });
+  const count = new Map();
+  const offered = lantern.state.rescues[0].items.filter((item) => item.status === "offered");
+  for (const item of offered) count.set(item.place.id, (count.get(item.place.id) ?? 0) + 1);
+  const [busiest] = [...count].sort((a, b) => b[1] - a[1])[0];
+  const { item, network } = await sessions(one, offered.filter((item) => item.place.id === busiest), lantern);
+  const answer = await network.do("answerOffer", { id: item.bookingId, yes: true });
+  await lantern.look();
+  return { ...all, id, item, network, visit: answer.id, busiest };
+}
+
+test("a yes is one line in the ledger, without the patient, and cancelling takes it out", async () => {
+  const { lantern, network, item, visit } = await moved();
+  const { standings: all, lines } = lantern.state.help;
+  assert.deepEqual([lines.at(-1).by, lines.at(-1).of], [item.place.name, "Lantern Hill Hospital"]);
+  assert.ok(lantern.state.patients.every(({ name, id }) => !JSON.stringify(lantern.state.help).includes(name) && !JSON.stringify(lantern.state.help).includes(id)));
+  const before = all.find((one) => one.name === item.place.name).points;
+  assert.ok((await network.do("cancel", { id: visit })).ok);
+  assert.equal(network.state.help.lines.length, 0, "a patient's page gets no ledger");
+  await lantern.look();
+  assert.equal(lantern.state.help.standings.find((one) => one.name === item.place.name).points, before - 1);
+});
+
+/* ---- A second breakdown ---- */
+test("a centre that took patients breaks down: they get a new plan, and its own help opens more times", async () => {
+  const { lantern, network, item, id, visit, busiest } = await moved();
+  const there = lantern.state.rescues[0].items.filter((one) => one.place?.id === busiest && ["offered", "accepted"].includes(one.status));
+  const asked = await lantern.do("centreBreaks", { id });
+  assert.ok(asked.ok, asked.reason);
+  const [first, second] = lantern.state.rescues;
+  assert.equal(second.centre.name, item.place.name);
+  assert.equal(second.items.length, there.length);
+  assert.ok(second.items.some((one) => one.bookingId === visit), "the patient who said yes needs a third place");
+  assert.ok(second.items.every((one) => one.place?.id !== busiest));
+  assert.ok(second.asked.every((one) => one.id !== busiest));
+  assert.equal(first.items.filter((one) => one.status === "again").length, there.length, "nobody is on two lists");
+  assert.ok(second.priority.places > 0 && second.priority.times > 0, JSON.stringify(second.priority));
+  const now = totals(second.items.map((one) => ({ ...one, travelMin: 0 })));
+  assert.ok(now.placed >= second.priority.without.placed);
+  assert.equal((await lantern.do("centreBreaks", { id })).ok, false, "one at a time");
+  assert.equal((await lantern.do("worksAgain", { id: second.id })).ok, false, "not before everyone has an answer");
+
+  // Nothing moves without the manager's yes and the patient's yes.
+  assert.equal(network.booking(visit).status, "accepted");
+  assert.ok((await lantern.do("approvePlan", { id: second.id })).ok);
+  const line = lantern.state.rescues[1].items.find((one) => one.bookingId === visit);
+  if (line.status !== "offered") return;
+  await network.look();
+  const offer = network.state.offers.find((one) => one.bookingId === visit);
+  assert.equal(offer.broke.again, item.place.name);
+  const said = await network.do("answerOffer", { id: visit, yes: true });
+  assert.ok(said.moved, said.reason);
+  assert.equal(network.booking(visit).status, "moved");
+  assert.equal(network.booking(said.id).providerName, line.place.name);
+  await lantern.look();
+  assert.deepEqual([lantern.state.help.lines.at(-1).by, lantern.state.help.lines.at(-1).of], [line.place.name, item.place.name]);
+});
+
+test("extra times need a pass that the centre could check itself", async () => {
+  for (const [ledgerUrl, silent] of [["", false], [LEDGER, true]]) {
+    const { lantern, id } = await moved();
+    centre.ledger = ledgerUrl;
+    if (silent) { centre.down.add(LEDGER); centre.now += 11 * MINUTE; } // The key that the centre remembers is too old.
+    assert.ok((await lantern.do("centreBreaks", { id })).ok);
+    assert.equal(lantern.state.rescues[1].priority.times, 0);
+  }
+});
+
+test("a centre that does not answer breaks nothing here", async () => {
+  const { lantern, id } = await moved();
+  Object.keys(HOSTS).forEach((host) => centre.down.add(host));
+  assert.match((await lantern.do("centreBreaks", { id })).reason, /did not answer/);
+  assert.equal(lantern.state.rescues.length, 1);
 });

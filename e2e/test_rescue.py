@@ -48,6 +48,27 @@ def test_a_broken_scanner_moves_a_patient_only_after_two_yeses(context, site):
     expect(row).to_contain_text("Said yes, moved")
 
 
+def test_a_centre_breaks_down_too_and_headquarters_sees_the_ledger(context):
+    hospital, hq = context.new_page(), context.new_page()
+    demo_in(hospital, "partner", "lantern-hill-hospital", site=PLAIN)
+    report(hospital)
+    hospital.locator("[data-do=approvePlan]").click()
+    hospital.locator("[data-do=centreBreaks]").click()
+    second = hospital.locator("section.pane", has=hospital.locator(".priority"))
+    expect(second).to_contain_text("The scanner of")
+    expect(hospital.locator("[data-do=centreBreaks]")).to_have_count(0)  # One at a time.
+    expect(hospital.locator("main")).to_contain_text("In the second plan")
+    second.locator("[data-do=approvePlan]").click()
+    expect(hospital.locator("[data-do=approvePlan]")).to_have_count(0)
+    second.get_by_role("button", name="Close this plan").click()
+    expect(hospital.locator(".toasts, dialog[open]").first).to_contain_text("no new place yet")
+    demo_in(hq, "hq", site=PLAIN)
+    hq.locator("[data-do=tab][data-value=help]").click()
+    expect(hq.locator("[data-table=help]")).to_contain_text("Copper Kettle Imaging")
+    expect(hq.locator("main")).not_to_contain_text("Rohan")
+    assert len(context.pages) == 2
+
+
 def test_no_means_a_call_and_working_again_keeps_the_rest(context):
     hospital, patient = context.new_page(), context.new_page()
     demo_in(hospital, "partner", "lantern-hill-hospital", site=PLAIN)
@@ -161,6 +182,24 @@ def test_the_guided_demo_needs_one_button_and_no_sign_in(context, site):
     page.get_by_role("button", name="Yes, move my visit").click()
     expect(page.locator("h1")).to_have_text("Rohan Deshmukh's scan has moved")
     assert (page.get_by_text("AI agents got better offers").count() == 1) == (site == CARE), "the result never claims a step that was skipped"
+    # The centre that took this patient fails too. The new plan never uses it, and asks for the same two yeses.
+    failed = page.locator("[data-do=centreBreaks]").inner_text().removeprefix("What if ").removesuffix(" fails too?")
+    page.locator("[data-do=centreBreaks]").click()
+    expect(page.locator("h1")).to_have_text(f"Now the scanner of {failed} breaks too")
+    expect(page.locator(".priority")).to_contain_text("helped before, so it gets help first now")
+    expect(page.get_by_role("region", name="Patients")).not_to_contain_text(failed)
+    if site == CARE:
+        page.get_by_role("button", name="Ask the centres' agents").click()
+        desk = page.locator("dialog.desk-frame[open] iframe").content_frame
+        expect(desk.locator("#centres li")).to_have_count(2)
+        expect(desk.locator("#centres")).not_to_contain_text(failed)
+        page.locator("dialog.desk-frame").get_by_role("button", name="Close").click()
+    page.get_by_role("button", name="Skip the agents").click()
+    page.get_by_role("button", name="Approve, and ask").click()
+    expect(page.locator(".handset")).to_contain_text(f"Now the scanner of {failed} is out of use too")
+    page.get_by_role("button", name="Yes, move my visit").click()
+    expect(page.get_by_text("Two scanners failed")).to_be_visible()
+    expect(page.get_by_role("region", name="The help ledger")).to_contain_text("Lantern Hill Hospital")
     page.get_by_role("button", name="Start again").click()
     expect(page.locator("h1")).to_contain_text("scanner has just broken")
     page.get_by_role("link", name="Start page").click()
