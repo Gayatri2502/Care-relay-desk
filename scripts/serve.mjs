@@ -18,6 +18,8 @@ import { tour } from "../server/care/tour.js";
 import { panel } from "../server/care/panels.js";
 import { patients } from "../server/patients.js";
 import { CENTRES as OURS, centreFrom, problemsOf } from "../server/scans/centres.js";
+import { MemoryStore } from "../server/scans/copy-store.js";
+import { copies } from "../server/scans/copies.js";
 import { scans } from "../server/scans/desk.js";
 import { NETWORK, fillAddresses, fillCentre, holdsAddresses, networkOf, readMore } from "./addresses.mjs";
 
@@ -70,6 +72,7 @@ function fileFor(site, path) {
   if (fromDist) return join(root, "dist", site, path);
   if (path.startsWith(`${sep}shared${sep}`)) return join(root, "web", path);
   if (path.startsWith(`${sep}runtime${sep}`)) return join(root, "vendor", "agentify-website", path);
+  if (centreOf(site) && path.startsWith(`${sep}planner${sep}`)) return join(root, "web", "care", "js", path.slice("/planner/".length));
   if (centreOf(site)) path = path.replace(networkOf(centreOf(site)), NETWORK);
   return join(root, "web", centreOf(site) ? "scans" : site, path);
 }
@@ -91,8 +94,10 @@ const MODEL = { "GET /api/models": models, "POST /api/chat/completions": chat };
 const routes = (site) => {
   const id = centreOf(site);
   if (!id) return { ...MODEL, "GET /api/patient": patients, "POST /api/patient": patients, ...care };
-  const desk = (request) => scans(request, { SCAN_CENTRE: id === joined?.id ? file : id, SCAN_KEY, LEDGER_URL: addresses.care });
-  return { ...MODEL, "GET /api/scans": desk, "POST /api/scans": desk };
+  // As when published, one centre keeps locked copies for hospitals.
+  const env = { SCAN_CENTRE: id === joined?.id ? file : id, SCAN_KEY, LEDGER_URL: addresses.care, SCAN_URLS: process.env.SCAN_URLS, ...(id === "harbour" && { COPY_STORE: new MemoryStore() }) };
+  const desk = (request) => scans(request, env);
+  return { ...MODEL, "GET /api/scans": desk, "POST /api/scans": desk, "POST /api/copies": (request) => copies(request, env) };
 };
 
 async function serveApi(api, request, response) {

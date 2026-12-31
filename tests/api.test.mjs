@@ -18,7 +18,9 @@ test("every address reads its settings from the server, also when Vercel passes 
   // Vercel runs the tests with the project's settings. No test may reach the real database.
   for (const name of Object.keys(process.env)) if (name.endsWith("DATABASE_URL")) delete process.env[name];
 
-  assert.equal(files.length, 9, "a new file needs a line below");
+  assert.equal(files.length, 10, "a new file needs a line below");
+  delete process.env.SCAN_CENTRE;
+  assert.equal((await (await load("copies.js")).POST(post("/api/copies", {}), context)).status, 404, "this server is no scan centre");
   assert.equal((await (await load("models.js")).GET(new Request(`${SITE}/api/models`), context)).status, 200);
   assert.equal((await (await load("patient.js")).GET(new Request(`${SITE}/api/patient?do=me`), context)).status, 200);
   assert.equal((await (await load("chat/completions.js")).POST(post("/api/chat/completions", {}), context)).status, 400, "a wrong question, not a missing key");

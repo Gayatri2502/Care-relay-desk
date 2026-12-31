@@ -17,6 +17,7 @@
     "check-ai": "node scripts/check-ai.mjs"
   },
   "dependencies": {
+    "@vercel/blob": "^3.0.1",
     "pg": "^8.23.1"
   }
 }

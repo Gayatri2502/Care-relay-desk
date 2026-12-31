@@ -38,6 +38,7 @@ import { readPass } from "../care/ledger.js";
 import { plain } from "../http.js";
 import { Vault } from "../vault.js";
 import { CENTRES, centreFrom } from "./centres.js";
+import { storeOf } from "./copy-store.js";
 
 const ZONE = "Asia/Kolkata";
 const AHEAD = 2 * DAY;
@@ -177,7 +178,7 @@ export async function scans(request, env = process.env, now = Date.now()) {
     const code = made.ok ? { code: new Vault(env.SCAN_KEY).lock(made, `scan centre ${id} offer`).toString("base64url") } : {};
     return Response.json({ version: 1, now, centre: desk.facts(), group: desk.centre.group.from, answer: { ...made, ...code } }, { headers: { "Cache-Control": "no-store" } });
   }
-  if (request.method === "GET") return reply(new Desk(id, { centre, now }), {}, { "Access-Control-Allow-Origin": "*" });
+  if (request.method === "GET") return reply(new Desk(id, { centre, now }), { copies: Boolean(storeOf(env)) }, { "Access-Control-Allow-Origin": "*" });
   if (request.method !== "POST") return plain("Not found", 404);
   if (!env.SCAN_KEY) return plain("This centre cannot take bookings yet: SCAN_KEY is missing.", 503);
 

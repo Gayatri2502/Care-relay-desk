@@ -11,6 +11,7 @@
 import { fromThisSite, plain } from "../http.js";
 import { Vault } from "../vault.js";
 import { ScanCentres } from "./centres.js";
+import { listFor } from "./lights-out.js";
 import { Network } from "./network.js";
 import { VIEWS, offersOf } from "./panels.js";
 import * as rescue from "./rescue.js";
@@ -37,6 +38,14 @@ const STEPS = {
   approvePlan: ({ network, id, centres }) => rescue.approve(network, HOSPITAL, { id }, centres),
   /** The centre that took this patient breaks down too. */
   centreBreaks: ({ network, id, centres }) => rescue.again(network, HOSPITAL, { id, origin: askedVisit(network.state)?.place.id }, centres),
+  /** For lights-out.html: the list that the hospital's browser locks. It has no names. */
+  listToLock: async ({ network, now }) => ({ ok: true, list: listFor(network.state, HOSPITAL, now) }),
+  /** The locked list goes to the centres that keep copies. This server cannot read it, and never gets the code. */
+  async storeCopy({ body, centres }) {
+    if (typeof body.id !== "string" || typeof body.sealed !== "string") return refuse("There is nothing to store.");
+    const kept = await centres.store(body);
+    return kept.length ? { ok: true, kept } : refuse("No scan centre could take the copy right now. Please try again in a moment.");
+  },
   async answerOffer({ network, body, centres }) {
     const visit = askedVisit(network.state);
     return visit ? rescue.reply(network, visit.patientId, { id: visit.bookingId, yes: body.yes === true }, centres) : refuse("Nobody was asked yet.");
@@ -70,7 +79,7 @@ export async function tour(request, env = process.env, now = Date.now()) {
     const network = new Network({ state: (await store.read()).state, clock: () => now });
     await network.tick();
     const answer = network.isNew && body.do !== "start" ? refuse("This demo is over. Please start it again.")
-      : await STEPS[body.do]({ network, body, id: planOf(network.state)?.id ?? "", centres: new ScanCentres({ env, now }) });
+      : await STEPS[body.do]({ network, body, now, id: planOf(network.state)?.id ?? "", centres: new ScanCentres({ env, now }) });
     await store.write(network.state);
     return Response.json({ answer, now, session: null, demo: [], view: viewOf(network.state, now), ...store.reply() }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {

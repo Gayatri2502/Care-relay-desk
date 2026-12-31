@@ -61,7 +61,7 @@ const headersOf = (rules, address) => {
 
 test("every page names all its scripts, under addresses that change with each release", () => {
   assert.equal(build(ADDRESSES).status, 0);
-  const pages = ["care/index.html", "care/partner.html", "care/hq.html", "care/demo.html", "care/results.html", "clinic/index.html", "clinic/find.html", "clinic/book.html", "scans-pine/index.html"];
+  const pages = ["care/index.html", "care/partner.html", "care/hq.html", "care/demo.html", "care/results.html", "care/lights-out.html", "clinic/index.html", "clinic/find.html", "clinic/book.html", "scans-pine/index.html", "scans-harbour/lights-out.html"];
   for (const name of pages) {
     const folder = `dist/${name.split("/")[0]}/`;
     const html = read(`dist/${name}`);
@@ -90,7 +90,7 @@ test("a browser keeps versioned files, and asks again for pages, data and the ru
   const cache = (address) => headersOf(rules, address)["Cache-Control"];
   for (const address of ["/js/main.js?v=1", "/shared/glass.css?v=1", "/shared/fonts/inter-latin-wght-normal.woff2"]) assert.match(cache(address), /max-age=31536000, immutable/, address);
   for (const address of ["/js/main.js", "/site-actions.js", "/index.html?v=1", "/data/clinics.json?v=1", "/runtime/index.js"]) assert.equal(cache(address), undefined, address);
-  for (const address of ["/hq.html", "/partner.html?v=1", "/demo.html", "/results.html"]) assert.equal(cache(address), "no-store", address);
+  for (const address of ["/hq.html", "/partner.html?v=1", "/demo.html", "/results.html", "/lights-out.html"]) assert.equal(cache(address), "no-store", address);
 });
 
 test("other sites can read the public files, but not the model address", () => {

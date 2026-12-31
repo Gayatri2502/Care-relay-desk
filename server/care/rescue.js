@@ -61,7 +61,7 @@ function doctorTimes(state, providers, me, visits, now) {
 }
 
 /** These bookings as the plan reads them. */
-function visitsOf(state, bookings) {
+export function visitsOf(state, bookings) {
   const patients = new Map(state.patients.map((item) => [item.id, item]));
   return bookings.map((item) => ({
     id: item.id, service: item.service, slotStart: item.slotStart, contrast: Boolean(item.contrast), stepFree: Boolean(item.stepFree), before: item.before ?? 0, urgent: Boolean(item.urgent),
