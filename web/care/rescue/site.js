@@ -18,7 +18,7 @@ function draw() {
   const { need, centres, comparison } = desk;
   if (need) {
     const extra = [need.contrast && `${need.contrast} need contrast`, need.step_free && `${need.step_free} need a step-free entrance`].filter(Boolean).join(", ");
-    part("need").textContent = need.patients ? `${need.example ? "Example: " : ""}${need.patients} patients need another CT scanner${extra ? `. ${extra}` : ""}.` : "No patient has to move right now.";
+    part("need").textContent = need.patients ? `${need.example ? "Example: " : ""}${need.patients} patients need another CT scanner${need.broke ? `, because the ${esc(need.broke)} failed too` : ""}${extra ? `. ${extra}` : ""}.` : "No patient has to move right now.";
   }
   part("centres").innerHTML = centres.map((item) => `<li data-centre="${esc(item.key)}" data-state="${item.state}"><div><b>${esc(item.name)}</b> <span class="small">${esc(item.host)}</span></div><p class="num">${STATE[item.state](item)}</p></li>`).join("");
   part("ask").disabled = working || !need?.patients || !document.body.classList.contains("can-ask");
@@ -53,6 +53,7 @@ async function partners() {
 /* ---- The question before the centres are asked: one card for all of them ---- */
 function askOnce(engine) {
   let batch = [];
+  const known = ({ info }) => Boolean(desk.centre(info.peerOrigin)); // The others can't help now, for example because their own scanner failed.
   const answers = (items) => new Promise((resolve) => {
     const card = document.createElement("div");
     card.className = "ns-msg bot ns-consent";
@@ -84,8 +85,10 @@ function askOnce(engine) {
     batch.push({ info, resolve, reject });
     if (batch.length > 1) return;
     setTimeout(async () => {
-      const items = batch;
+      const items = batch.filter(known);
+      batch.filter((item) => !known(item)).forEach((item) => item.resolve("decline"));
       batch = [];
+      if (!items.length) return;
       try {
         const decided = await engine.askVisitor(() => answers(items), composition);
         items.forEach((item, i) => {
@@ -108,7 +111,7 @@ const engine = await Assistant.start({
     // The button always means the same, so the first step needs no model.
     start: (text) => { asksAll = text === ASK_ALL; return asksAll ? { name: "website_get_rescue_need", args: {} } : null; },
     // The model writes the question once, and every centre gets the same words.
-    also: (name, args, offered) => (asksAll && isCentre(name) ? offered.filter((one) => isCentre(one) && one !== name).map((one) => ({ name: one, args })) : []),
+    also: (name, args, offered) => (asksAll && isCentre(name) ? offered.filter((one) => isCentre(one) && one !== name && desk.centres.some((item) => one === `scan_times_${item.key}`)).map((one) => ({ name: one, args })) : []),
     goesOn: isCentre, // A centre's answer is only the first half: the plans are compared then.
   },
   notLookedUp: () => "I could not find that out, so I won't guess. Please ask me again, or press the button above.",

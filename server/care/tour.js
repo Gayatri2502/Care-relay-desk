@@ -22,7 +22,7 @@ const PATIENT = "u02"; // The one whose phone the visitor sees. Somebody else, w
 const MOST = 400_000; // Characters in one request.
 const refuse = (reason) => ({ ok: false, reason, field: "" });
 
-const planOf = (state) => state.rescues.find((item) => item.providerId === HOSPITAL && item.status !== "closed");
+const planOf = (state) => state.rescues.findLast((item) => item.providerId === HOSPITAL && item.status !== "closed");
 /** The visit that the patient in this demo was asked about. */
 function askedVisit(state) {
   const asked = planOf(state)?.items.filter((item) => ["offered", "accepted", "refused"].includes(item.status)) ?? [];
@@ -35,6 +35,8 @@ const STEPS = {
   compareOffers: ({ network, id, body, centres }) => rescue.compare(network, HOSPITAL, { id, offers: offersOf(body.offers) }, centres),
   useOffers: ({ network, id, body, centres }) => rescue.improve(network, HOSPITAL, { id, offers: offersOf(body.offers) }, centres),
   approvePlan: ({ network, id, centres }) => rescue.approve(network, HOSPITAL, { id }, centres),
+  /** The centre that took this patient breaks down too. */
+  centreBreaks: ({ network, id, centres }) => rescue.again(network, HOSPITAL, { id, origin: askedVisit(network.state)?.place.id }, centres),
   async answerOffer({ network, body, centres }) {
     const visit = askedVisit(network.state);
     return visit ? rescue.reply(network, visit.patientId, { id: visit.bookingId, yes: body.yes === true }, centres) : refuse("Nobody was asked yet.");
@@ -42,11 +44,11 @@ const STEPS = {
 };
 
 /** What the hospital sees, and what one patient sees on the phone. */
-function viewOf(state) {
+function viewOf(state, now) {
   const visit = askedVisit(state);
   const person = visit && state.patients.find((item) => item.id === visit.patientId);
   return {
-    centre: state.centre, ...VIEWS.partner(state, HOSPITAL),
+    centre: state.centre, ...VIEWS.partner(state, HOSPITAL, now),
     guest: visit ? { name: person.name, status: visit.status, bookingId: visit.bookingId } : null,
     offers: visit ? VIEWS.patient(state, visit.patientId).offers : [],
   };
@@ -70,7 +72,7 @@ export async function tour(request, env = process.env, now = Date.now()) {
     const answer = network.isNew && body.do !== "start" ? refuse("This demo is over. Please start it again.")
       : await STEPS[body.do]({ network, body, id: planOf(network.state)?.id ?? "", centres: new ScanCentres({ env, now }) });
     await store.write(network.state);
-    return Response.json({ answer, now, session: null, demo: [], view: viewOf(network.state), ...store.reply() }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ answer, now, session: null, demo: [], view: viewOf(network.state, now), ...store.reply() }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("The guided demo failed:", error.code ?? error.name); // Never the details.
     return plain("This is not working right now. Please try again in a moment.", 503);

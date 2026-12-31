@@ -36,7 +36,8 @@ function nextVisit(care) {
 const BROKE = { machine: (name) => `the ${name} is out of use`, room: (name) => `${name} is closed`, doctor: (name) => `${name} is away` };
 export const offers = (care) => care.offers.map((item) => {
   const what = departmentName(item.service);
-  const why = `At ${esc(item.by)}, ${esc(BROKE[item.broke.kind](item.broke.name))}.`;
+  // The second time, it is the new place that broke down.
+  const why = item.broke.again ? `Now the scanner of ${esc(item.broke.again)} is out of use too.` : `At ${esc(item.by)}, ${esc(BROKE[item.broke.kind](item.broke.name))}.`;
   if (item.status === "called") {
     return `<section class="card stack tight broken" aria-label="About your visit"><h2>${esc(item.by)} spoke to you</h2>
       <p>${why} For your visit (${esc(what)}, ${esc(care.when(item.from))}), please do what you agreed on the phone.</p></section>`;

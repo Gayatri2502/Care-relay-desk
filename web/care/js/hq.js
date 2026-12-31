@@ -12,10 +12,11 @@ import { CHECKS, KINDS, NEXT, STAGES } from "./network/records.js";
 import { COVER_MIN, figures } from "./network/figures.js";
 import { ask, button, hoursText, link, placeText, profileForm, said, signInScreen, sr, startPanel, tag, then } from "./panel.js";
 import { personFields } from "./sign-in.js";
+import { ledgerView } from "./rescue-views.js";
 import { freshTable, table } from "./table.js";
 import { STATUS, statusOptions, statusTag, timeline } from "./visit-parts.js";
 
-const TABS = { overview: "Overview", providers: "Providers", patients: "Patients", visits: "Appointments", reports: "Reports", activity: "Activity" };
+const TABS = { overview: "Overview", providers: "Providers", patients: "Patients", visits: "Appointments", help: "Help ledger", reports: "Reports", activity: "Activity" };
 const TONE = { applied: "late", checking: "late", verified: "good", live: "good", paused: "off" };
 const DO = { checking: "Start checking", verified: "Finish checks", live: "Go live", paused: "Pause", applied: "Send back" };
 const REQUEST = { waiting: ["wait", "Waiting for an answer"], booked: ["good", "Confirmed"], declined: ["late", "Declined"], withdrawn: ["off", "Cancelled"] };
@@ -45,6 +46,7 @@ const figure = (label, value, note, action, tone = "") => `<button class="figure
 const logList = (panel, items) => `<ol class="line-list">${items.map((item) => `<li><time class="num small">${esc(panel.when(item.at))}</time> <span><b>${esc(item.who)}</b> ${esc(item.text)}</span></li>`).join("")}</ol>`;
 
 const SCREENS = {
+  help: (panel) => `<h1 tabindex="-1">Help ledger</h1>${ledgerView(panel)}`,
   overview(panel) {
     const { network } = panel;
     const { zone } = network;

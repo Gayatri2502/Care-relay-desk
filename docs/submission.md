@@ -21,6 +21,19 @@ and confirms it.
 unreachable or outdated slot is refused in code. The clinics' site gets no name, place, symptom
 or AI key. If a reply is lost, the page says "unknown" and never books twice.
 
+**When a hospital's scanner breaks.** Everyone booked on it needs another place, today, and usually somebody phones for more than an
+hour. Clinic Journey makes one plan for all of them at three independent scan centres. Our agent asks each centre's own agent for a group
+offer. The manager says yes, then each patient does. If a second centre fails, the patients get a third place in the same way.
+
+**Why would a competitor help?** Because the help ledger remembers. A centre that takes patients today gets extra times first when its own
+scanner fails. It works like the paper mutual-aid agreements between hospitals, but the centres check it by a signature, in seconds, and no money moves.
+
+**Measured, with its limits.** In 1000 invented breakdowns, every patient got a new time in 100% of them, and in 92.6% with one careful
+person on the phone, who needs about 72 minutes of calls. After a second failure 92% find a place again, instead of 66% from the public
+lists. `results.html` names every assumption, and what got no better.
+
+**A kit for others.** One settings file makes a new centre's site and agent, and a checker tests any centre's own website in ten steps.
+
 **An actual place.** The map, roads and drive times are those of Satara, Maharashtra, with 114
 hospitals from OpenStreetMap. The page finds the quickest drive on 27,060 stretches of road, from the
 patient's exact place, or from any point that you press on the map. None of them publishes slots in this format yet, so the site books
@@ -79,7 +92,8 @@ with one name never run, and a partner's redirect to another address is not foll
 
 For the Hospitals page, follow the steps in `docs/test-patients.md`.
 
-For the hospital rescue, press **60-second demo** on the care site's start page. It needs no sign-in.
+For the hospital rescue, press **60-second demo** on the care site's start page. It needs no sign-in. At the end,
+press **What if … fails too?** for the second breakdown and the help ledger. `results.html` has the measured results.
 
 For the three panels:
 

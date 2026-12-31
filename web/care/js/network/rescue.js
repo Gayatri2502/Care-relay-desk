@@ -113,13 +113,14 @@ export function totals(items) {
 const forCentre = (at) => new Intl.DateTimeFormat("sv-SE", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(at);
 /**
  * What the centres' agents may know about a broken machine: numbers and two times, and no person.
- * "visit" gives the booking of one line.
+ * "visit" gives the booking of one line, when the hospital has it.
  */
 export function needOf(rescue, visit, now) {
-  const open = rescue.items.filter((item) => item.why !== "urgent").map((item) => visit(item.bookingId)).filter(Boolean);
+  const open = rescue.items.filter((item) => item.why !== "urgent").map((item) => visit(item.bookingId) ?? item); // A visit at a centre is not in the hospital's own list. The line knows enough.
   const count = (name) => open.filter((item) => item[name]).length;
   return {
     patients: open.length, from: forCentre(now + ANSWER_FIRST_MIN * MINUTE), to: forCentre(now + LOOK), contrast: count("contrast"), step_free: count("stepFree"),
+    ...(rescue.centre && { broke: `CT scanner of ${rescue.centre.name}` }), ...(rescue.priority?.places && { priority: `${rescue.centre.name} took other organisations' patients before, so the other centres open extra times. The plan counts them in already.` }),
     centres: rescue.asked.map(({ id, name, host }) => ({ id, name, host })),
   };
 }

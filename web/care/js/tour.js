@@ -14,7 +14,7 @@ import { deskSheet } from "./desk-sheet.js";
 import { PanelNetwork } from "./network/panel-network.js";
 import { needOf, standing, summary } from "./network/rescue.js";
 import { button } from "./panel.js";
-import { figures, shiftOf, whereTo } from "./rescue-views.js";
+import { figures, points, priorityBox, shiftOf, whereTo } from "./rescue-views.js";
 
 const STEPS = ["It breaks", "A new plan", "Hospital's yes", "Patient's yes", "Done"];
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -36,9 +36,12 @@ function step() {
   return network.state.guest?.status === "offered" && network.state.offers.some((item) => standing(item, network.clock()) === "offered") ? 3 : 4;
 }
 
-const table = (head, rows) => `<div class="glass thick table-box"><div class="scroll plan" tabindex="0" role="region" aria-label="Patients"><table><thead><tr>${head.map((label) => `<th scope="col">${label}</th>`).join("")}</tr></thead><tbody>${rows.map(([who, ...cells]) => `<tr><th scope="row">${who}</th>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+const table = (head, rows, label = "Patients") => `<div class="glass thick table-box"><div class="scroll plan" tabindex="0" role="region" aria-label="${label}"><table><thead><tr>${head.map((label) => `<th scope="col">${label}</th>`).join("")}</tr></thead><tbody>${rows.map(([who, ...cells]) => `<tr><th scope="row">${who}</th>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table></div></div>`;
 const planTable = (rescue) => table(["Patient", "Old time", "New time and place"], rescue.items.map((item) => [esc(nameOf(item.patientId)), `<span class="num">${esc(when(item.from))}</span>`,
   `${item.status === "proposed" ? `<b class="num">${esc(when(item.slotStart))}</b> <span class="small num">${shiftOf(item)}</span><br>` : "<b>A person calls</b><br>"}${whereTo({ ...item, state: item.status })}`]));
+/** Why a centre says yes to another organisation's patients. */
+const helpTable = () => `<section class="glass thick pane stack"><h2>Why would a centre help? The help ledger</h2><p>One patient taken is one point. When the scanner of a helper fails, the other centres open extra times for it first. No money, and no patient's name.</p></section>
+  ${table(["Organisation", "Balance", "If its machine fails"], network.state.help.standings.map((item) => [esc(item.name), `<b class="num">${points(item.points)}</b>`, item.places ? `${count(item.places, "extra place")} at each centre` : "Normal free times"]), "The help ledger")}`;
 const scene = (role, title, html, actions) => `<section class="glass thick pane stack"><p class="small"><b>${role}</b></p><h1 tabindex="-1">${title}</h1>${html}
   ${tour.problem ? `<p class="notice" role="alert">${esc(tour.problem)}</p>` : ""}<div class="actions">${actions}</div></section>`;
 
@@ -50,6 +53,11 @@ const SCENES = [
   },
   (rescue) => {
     const { all, planned } = summary(rescue, network.clock());
+    if (rescue.centre) return `${scene("The hospital, a moment later", `Now the scanner of ${esc(rescue.centre.name)} breaks too`, `<p class="lead">It had taken ${count(all, "patient")} from Lantern Hill Hospital. ${planned === all ? `${all === 1 ? "The patient has" : `All ${all} have`} another place already` : `${planned} of ${all} have another place already`}, at the other centres.</p>${priorityBox(rescue)}
+      ${rescue.silent.length ? `<p class="notice">${esc(rescue.silent.join(", "))} did not answer. The plan does without.</p>` : ""}
+      ${rescue.asked.length ? `<p>Our AI agent can ask ${rescue.asked.map((item) => `<b>${esc(item.name)}</b>`).join(" and ")} for a better offer again.</p>` : ""}`,
+    `${button("Ask the centres' agents", "askAgents", "", "button primary")}${button("Skip the agents", "skip")}`)}
+      ${figures(rescue, network.clock())}${planTable(rescue)}`;
     return `${scene("The hospital", `${planned} of ${all} patients have a new time`, `<p class="lead">The plan was ready in ${tour.planMs < 1000 ? "less than a second" : `${(tour.planMs / 1000).toFixed(1)} seconds`}. We asked ${count(rescue.asked.length, "independent scan centre")}, each with its own website: ${rescue.asked.map((item) => `<b>${esc(item.name)}</b>`).join(", ")}. They got no names. Fixed rules made this plan, not AI.</p>
       ${rescue.silent.length ? `<p class="notice">${esc(rescue.silent.join(", "))} did not answer. The plan does without.</p>` : ""}
       <p>Now our AI agent can ask the centres' own agents for a lower group fee and extra times. This takes about 10 seconds.</p>`,
@@ -73,16 +81,17 @@ const SCENES = [
   (rescue) => {
     const { guest } = network.state;
     const { waiting, call } = summary(rescue, network.clock());
+    const from = rescue.centre?.name ?? "Lantern Hill Hospital";
     const item = rescue.items.find((one) => one.bookingId === guest?.bookingId);
     const [title, text] = item?.status === "accepted"
-      ? [`${esc(guest.name)}'s scan has moved`, `The scan was at Lantern Hill Hospital, <span class="num">${esc(when(item.from))}</span>. Now it is at <b>${esc(item.place.name)}</b>, a different organisation, <b class="num">${esc(when(item.slotStart))}</b>. The centre's own reference is <b class="num">${esc(item.reference)}</b>.`]
+      ? [`${esc(guest.name)}'s scan has moved`, `The scan was at ${esc(from)}, <span class="num">${esc(when(item.from))}</span>. Now it is at <b>${esc(item.place.name)}</b>, a different organisation, <b class="num">${esc(when(item.slotStart))}</b>. The centre's own reference is <b class="num">${esc(item.reference)}</b>.`]
       : item?.status === "refused" ? [`${esc(guest.name)} said no, so nothing moved`, "The hospital's list now says: please call. The centre has its time back."]
         : ["Nobody was moved", "The time to answer is over, or no time was left. The team calls these patients."];
     return `${scene("The result", title, `<p class="lead">${text}</p>
-      <p>${waiting ? `${count(waiting, "other patient")} can still answer. ` : ""}${call ? `The team calls ${call}.` : ""} You saw the whole rescue in ${tour.seconds} seconds.</p>
+      <p>${waiting ? `${count(waiting, "other patient")} can still answer. ` : ""}${call ? `The team calls ${call}.` : ""} ${rescue.centre ? (item?.status === "accepted" ? "Two scanners failed, and the patient still has a scan." : "") : `You saw the whole rescue in ${tour.seconds} seconds.`}</p>
       <ul class="rules"><li>${item?.status === "accepted" ? "Two people said yes before one scan moved." : "No scan moves without the patient's yes."}</li><li>The centres got numbers and times, never a name.</li><li>${rescue.deals.length ? "AI agents got better offers from the centres. Fixed rules made the plan." : "Fixed rules made the plan, not AI."}</li><li>The same steps work for a closed room or an absent doctor.</li></ul>`,
-    `${button("Start again", "start", "", "button primary")}<a class="button" href="./">Go to the start page</a>`)}
-      ${figures(rescue, network.clock())}`;
+    `${!rescue.centre && item?.status === "accepted" ? button(`What if ${esc(item.place.name)} fails too?`, "centreBreaks", "", "button primary") : ""}${button("Start again", "start", "", rescue.centre || item?.status !== "accepted" ? "button primary" : "button")}<a class="button" href="results.html">See 1000 measured breakdowns</a>`)}
+      ${figures(rescue, network.clock())}${helpTable()}`;
   },
 ];
 
@@ -95,7 +104,7 @@ function render() {
   }
   const now = step();
   if (now === 4 && shown !== 4) tour.seconds = Math.round((performance.now() - tour.startedAt) / 1000);
-  const html = `<ol class="steps" aria-label="Your progress">${STEPS.map((label, i) => `<li class="${i < now ? "done" : ""}" ${i === now ? 'aria-current="step"' : ""}>${label}</li>`).join("")}</ol>${SCENES[now](plan())}`;
+  const html = `<ol class="steps" aria-label="Your progress">${(plan()?.centre ? ["It breaks too", ...STEPS.slice(1)] : STEPS).map((label, i) => `<li class="${i < now ? "done" : ""}" ${i === now ? 'aria-current="step"' : ""}>${label}</li>`).join("")}</ol>${SCENES[now](plan())}`;
   if (html === last) return;
   view.innerHTML = last = html;
   if (now !== shown && shown !== -1) {
@@ -117,6 +126,11 @@ const ACTIONS = {
     return answer;
   },
   askAgents: () => { deskSheet(tour, plan().id, (rescue) => needOf(rescue, (id) => network.booking(id), network.clock())); return { ok: true }; },
+  centreBreaks: async () => {
+    const answer = await network.do("centreBreaks");
+    if (answer.ok) tour.checked = false;
+    return answer;
+  },
   skip: () => { tour.checked = true; return { ok: true }; },
   approvePlan: () => network.do("approvePlan"),
   "care.acceptOffer": () => network.do("answerOffer", { yes: true }),
