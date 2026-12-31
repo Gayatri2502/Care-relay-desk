@@ -100,11 +100,13 @@ export function summary(rescue, now) {
   };
 }
 
-/** What a plan costs and changes, to compare two of them. "shift" and "fee" are for one patient on average. */
+/** What a plan costs and changes, to compare two of them. "shift", "drive" and "fee" are for one patient on
+ *  average. "minutes" is what the plan keeps small: the change of time and the drive together. */
 export function totals(items) {
   const placed = items.filter((item) => item.status === "proposed");
   const average = (of) => (placed.length ? Math.round(placed.reduce((sum, item) => sum + of(item), 0) / placed.length) : 0);
-  return { placed: placed.length, call: items.length - placed.length, shift: average((item) => Math.abs(item.slotStart - item.from) / MINUTE), fee: average((item) => item.place.fee) };
+  const shift = (item) => Math.abs(item.slotStart - item.from) / MINUTE;
+  return { placed: placed.length, call: items.length - placed.length, shift: average(shift), drive: average((item) => item.travelMin), minutes: average((item) => shift(item) + item.travelMin), fee: average((item) => item.place.fee) };
 }
 
 /** All times for a centre are on the centres' own clock. */

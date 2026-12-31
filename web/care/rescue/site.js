@@ -30,7 +30,7 @@ function draw() {
   const row = (label, now, then) => `<tr><th scope="row">${label}</th><td class="num">${now}</td><td class="num"><b>${then}</b></td></tr>`;
   result.innerHTML = `<h2 tabindex="-1">${better ? "The offers make the plan better" : "The offers change the plan"}</h2>
     <table><thead><tr><th scope="col"><span class="sr">What</span></th><th scope="col">Plan now</th><th scope="col">With offers</th></tr></thead><tbody>
-    ${row("Patients with a new time", before.placed, after.placed)}${row("Away from the old time, on average", longText(before.shift), longText(after.shift))}${row("Fee for each patient, on average", `₹${before.fee}`, `₹${after.fee}`)}</tbody></table>
+    ${row("Patients with a new time", before.placed, after.placed)}${row("Away from the old time, on average", longText(before.shift), longText(after.shift))}${row("Drive to the scan, on average", longText(before.drive), longText(after.drive))}${row("Fee for each patient, on average", `₹${before.fee}`, `₹${after.fee}`)}</tbody></table>
     <p class="small">Nothing has changed yet. You still approve the plan afterwards, and each patient is asked.</p>
     <p class="notice" role="alert" hidden></p>
     <div class="actions"><button class="button ${better ? "primary" : ""}" type="button" id="use">Use this plan</button></div>`;
