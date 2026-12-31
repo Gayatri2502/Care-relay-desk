@@ -105,5 +105,22 @@ export class ScanCentres {
     return ok ? lost : null;
   }
 
+  /** Leaves a hospital's locked copy with every centre that keeps copies. Gives [{ name, url, until }]. */
+  async store({ id, sealed }) {
+    const answers = await Promise.all(this.urls.map(async (origin) => {
+      try {
+        const response = await this.send(new URL("/api/copies", origin), { method: "POST", redirect: "error", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ do: "store", id, sealed }), signal: AbortSignal.timeout(PATIENCE) });
+        if (!response.ok) return null; // Most centres keep no copies.
+        const { centre, answer } = await response.json();
+        const until = number(answer?.until, this.now, this.now + 8 * DAY);
+        return answer?.ok === true && text(centre, 80) && until ? { name: text(centre, 80), url: origin, until } : null;
+      } catch (error) {
+        console.error(`Scan centre ${new URL(origin).host} did not take the copy: ${error.message}`);
+        return null;
+      }
+    }));
+    return answers.filter(Boolean);
+  }
+
   async release(records, origin, ids) { return (await this.#do(records, origin, { do: "release", ids })).ok; }
 }

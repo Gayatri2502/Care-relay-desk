@@ -204,3 +204,9 @@ div.figure:hover { background: none; }
 .handset .who { text-align: center; }
 .handset .time { display: inline; padding: 0; background: none; font-weight: 700; }
 @media (max-width: 640px) { .tour .steps li { font-size: 12px; } }
+
+/* Lights out: the printed code, and the locked list as its keeper sees it */
+.recovery { margin: 0; padding: 16px; border: 1.5px dashed var(--accent-ink); border-radius: var(--r-card); font-size: clamp(17px, 4.6vw, 26px); font-weight: 700; letter-spacing: .06em; text-align: center; overflow-wrap: anywhere; user-select: all; }
+.sealed { margin: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.dark-day { --glow: light-dark(#8f929b, #101114); --glow-2: light-dark(#8f929b, #101114); }
+@media print { .head-row, .steps, .actions, footer, .pane:has(.sealed) { display: none; } }

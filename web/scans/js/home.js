@@ -12,6 +12,7 @@ async function draw() {
     const { centre } = desk;
     const all = days(desk);
     list.innerHTML = all.map(({ day, times }) => `<section class="day"><h2>${esc(day)}</h2><ul>${times.map(({ text }) => `<li class="num">${text}</li>`).join("")}</ul></section>`).join("") || "<p>No free time in the next two days.</p>";
+    document.querySelector("#copies").hidden = !desk.copies;
     document.querySelector("#area").textContent = centre.area;
     document.querySelector("#rules").innerHTML = [
       ["Open", `<span class="num">${esc(centre.opens)} to ${esc(centre.closes)}</span>`], ["Fee", `₹${esc(centre.fee)}`],

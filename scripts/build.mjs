@@ -92,6 +92,7 @@ for (const site of ["care", "clinic"]) {
   addVersions(to(site)); // Last, because the version depends on what is in the files.
 }
 
+const PLANNER = ["india.js", "reachability.js", "network/matching.js", "network/rescue.js"];
 const { SCAN_CENTRE = "" } = process.env;
 const mine = centreFrom(SCAN_CENTRE);
 if (SCAN_CENTRE && !mine) {
@@ -103,6 +104,8 @@ for (const [id, centre] of Object.entries({ ...CENTRES, ...(mine && { [mine.id]:
   const folder = to(`scans-${id}`);
   copySite("scans", folder);
   cpSync(join(root, "vendor", "agentify-website", "runtime"), join(folder, "runtime"), { recursive: true });
+  // The care network's own planner. The lights-out page works while the care site is down, so it needs its own.
+  for (const name of PLANNER) cpSync(from("care", "js", name), join(folder, "planner", name));
   replaceOnce(join(folder, "shared", "config.js"), NO_SITES, "export const SITES = {};");
   fill(folder, (text) => fillCentre(text, id, centre));
   for (const end of [".hocon", ".network.json"]) renameSync(join(folder, NETWORK + end), join(folder, networkOf(id) + end));

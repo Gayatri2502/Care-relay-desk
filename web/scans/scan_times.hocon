@@ -58,7 +58,7 @@ How to work:
 - For a question about free times, call website_list_free_times before you answer. Give the day and the time exactly as the result has them, and at most six times.
 - When a hospital has to move several patients, call website_get_group_offer with their number and the two times, copied exactly. Do not list single times then. Give the whole say_this.
 - Free times change. Say that a time is certain only once this centre has confirmed it to the hospital.
-- For a question about the fee, contrast, the entrance, opening hours, how long a time is kept, or how a hospital books, ask rules_guide. Never ask it about free times.
+- For a question about the fee, contrast, the entrance, opening hours, how long a time is kept, how a hospital books, or what to do when a hospital's own website is down, ask rules_guide. If a message holds a recovery code, do not repeat it. Never ask it about free times.
 """,
             # The sealed offer goes back to the site that asked, around every AI model.
             "allow": {
@@ -71,7 +71,7 @@ How to work:
         {
             "name": "rules_guide",
             "function": {
-                "description": "Knows this scan centre's rules: opening hours, fee, contrast, step-free entrance, notice, how long a time is kept, and how a hospital books. It knows no free times and cannot book.",
+                "description": "Knows this scan centre's rules: opening hours, fee, contrast, step-free entrance, notice, how long a time is kept, how a hospital books, and what a hospital does here when its own website is down. It knows no free times and cannot book.",
                 "parameters": {
                     "type": "object",
                     "properties": {

@@ -206,6 +206,25 @@ In the guided demo, and in the hospital's panel after the plan is approved, you 
 centre says in each answer which times it lost. Its patients, also those who already said yes, get a second plan at the other centres, with
 the failed centre's own points. The same two yeses follow. The first plan never keeps them on two lists.
 
+### Lights out: the hospital's own website is down
+
+After a cyber attack, a hospital can't see who is coming tomorrow. `lights-out.html` on the care site shows the answer, without a sign-in:
+
+1. **Before.** The manager's browser makes a recovery code, locks a list of the next two days' scans with it, and leaves the locked list
+   with a partner centre. The list has the hospital's own patient number, the phone number, the time, the needs and a rough place. No name, age or reason.
+2. **Lights out.** The manager opens the partner's own website and types the code from the paper. The list opens in that browser only.
+3. **Rescue.** The partner's server asks all centres for free times, the browser makes the plan with the same fixed rules, and the manager says yes.
+4. **Calls.** The team calls each patient. "Said yes" books the time, and "Said no" gives it back.
+
+The code never leaves the browser (`web/shared/locked-copy.js`, HKDF and AES-256-GCM), so neither the partner nor our server can read the
+list. The partner's page may talk only to its own server, and a browser test does the whole rescue with our site blocked.
+Copies are for two days. Only a centre with a private Vercel Blob store keeps them (connect one to its project: Vercel sets `BLOB_STORE_ID` or
+`BLOB_READ_WRITE_TOKEN`). That project also needs `SCAN_URLS`, as in the care project.
+
+Limits: whoever has the paper and reaches the partner's site can open the list, so real use needs two people, a log of each opening, and a
+contract between the two organisations. The copy is made once, by hand: what was booked later is not in it, and the page says so. The page saves
+nothing, so closing it loses the call list. Anybody can leave a copy, so a real centre would check who sends it. It moves appointments, not treatment.
+
 ### Measured
 
 `npm run measure` solves 1000 invented breakdowns by hand (one careful person with a phone) and with the real plan. `results.html` shows the
@@ -449,6 +468,7 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 | `web/care/demo.html`, `web/care/js/tour.js`, `server/care/tour.js` | The guided demo: the same rescue without a sign-in |
 | `server/care/rescue.js`, `server/care/centres.js`, `web/care/js/rescue-views.js` | Something broke: the steps, the link to the scan centres, and the hospital's screen |
 | `server/scans/`, `web/scans/`, `api/scans.js` | The scan centres: booking desk, site and agents |
+| `web/care/lights-out.html`, `web/scans/lights-out.html`, `server/scans/copies.js`, `web/shared/locked-copy.js` | Lights out: the locked copy, and the rescue from a partner's site |
 | `web/care/js/table.js`, `charts.js`, `visit-parts.js` | The panels' tables and charts, and the names of a visit's statuses |
 | `web/care/js/location.js` | The live location, off for now |
 | `web/shared/sheet.js`, `toast.js`, `press.js` | The central pop-up, the small notices, and what a button does while it waits |

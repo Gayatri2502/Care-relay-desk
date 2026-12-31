@@ -90,7 +90,7 @@ const SCENES = [
     return `${scene("The result", title, `<p class="lead">${text}</p>
       <p>${waiting ? `${count(waiting, "other patient")} can still answer. ` : ""}${call ? `The team calls ${call}.` : ""} ${rescue.centre ? (item?.status === "accepted" ? "Two scanners failed, and the patient still has a scan." : "") : `You saw the whole rescue in ${tour.seconds} seconds.`}</p>
       <ul class="rules"><li>${item?.status === "accepted" ? "Two people said yes before one scan moved." : "No scan moves without the patient's yes."}</li><li>The centres got numbers and times, never a name.</li><li>${rescue.deals.length ? "AI agents got better offers from the centres. Fixed rules made the plan." : "Fixed rules made the plan, not AI."}</li><li>The same steps work for a closed room or an absent doctor.</li></ul>`,
-    `${!rescue.centre && item?.status === "accepted" ? button(`What if ${esc(item.place.name)} fails too?`, "centreBreaks", "", "button primary") : ""}${button("Start again", "start", "", rescue.centre || item?.status !== "accepted" ? "button primary" : "button")}<a class="button" href="results.html">See 1000 measured breakdowns</a>`)}
+    `${!rescue.centre && item?.status === "accepted" ? button(`What if ${esc(item.place.name)} fails too?`, "centreBreaks", "", "button primary") : ""}${button("Start again", "start", "", rescue.centre || item?.status !== "accepted" ? "button primary" : "button")}<a class="button" href="lights-out.html">What if the whole website goes dark?</a><a class="button" href="results.html">See 1000 measured breakdowns</a>`)}
       ${figures(rescue, network.clock())}${helpTable()}`;
   },
 ];
