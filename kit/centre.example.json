@@ -1,0 +1,20 @@
+{
+  "id": "river",
+  "name": "River Stone Imaging",
+  "colour": "#7a2e5d",
+  "area": "East of Satara",
+  "lat": 17.6880,
+  "lon": 74.0510,
+  "opens": "07:00",
+  "closes": "19:00",
+  "slotMin": 30,
+  "noticeMin": 45,
+  "fee": 2900,
+  "contrast": true,
+  "stepFree": true,
+  "keepMin": 90,
+  "most": 4,
+  "busy": 0.5,
+  "group": { "from": 3, "fee": 2650, "most": 7, "held": 0.5 },
+  "forHelpers": 0.6
+}

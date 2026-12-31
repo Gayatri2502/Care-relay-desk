@@ -44,6 +44,11 @@ test("each scan centre gets a site with its own name, and no address of another 
       for (const other of Object.values(CENTRES)) if (other.name !== name) assert.ok(!text.includes(other.name), `${id}/${file}`);
     }
   }
+  const river = read("kit/centre.example.json"); // A new centre from the join kit.
+  assert.equal(build({ SCAN_CENTRE: river }).status, 0);
+  assert.equal(json("dist/scans-river/scan_times_river.network.json").tools[0].name, "scan_desk");
+  assert.match(read("dist/scans-river/index.html"), /data-centre="river" style="--accent: #7a2e5d/);
+  assert.match(build({ SCAN_CENTRE: river.replace("#7a2e5d", "#ffee00") }).stderr, /colour must be a dark colour/);
   assert.match(build({ ...ADDRESSES, SCAN_CENTRE: "oak" }).stderr, /SCAN_CENTRE must be one of/);
 });
 
@@ -56,7 +61,7 @@ const headersOf = (rules, address) => {
 
 test("every page names all its scripts, under addresses that change with each release", () => {
   assert.equal(build(ADDRESSES).status, 0);
-  const pages = ["care/index.html", "care/partner.html", "care/hq.html", "care/demo.html", "clinic/index.html", "clinic/find.html", "clinic/book.html", "scans-pine/index.html"];
+  const pages = ["care/index.html", "care/partner.html", "care/hq.html", "care/demo.html", "care/results.html", "clinic/index.html", "clinic/find.html", "clinic/book.html", "scans-pine/index.html"];
   for (const name of pages) {
     const folder = `dist/${name.split("/")[0]}/`;
     const html = read(`dist/${name}`);
@@ -85,7 +90,7 @@ test("a browser keeps versioned files, and asks again for pages, data and the ru
   const cache = (address) => headersOf(rules, address)["Cache-Control"];
   for (const address of ["/js/main.js?v=1", "/shared/glass.css?v=1", "/shared/fonts/inter-latin-wght-normal.woff2"]) assert.match(cache(address), /max-age=31536000, immutable/, address);
   for (const address of ["/js/main.js", "/site-actions.js", "/index.html?v=1", "/data/clinics.json?v=1", "/runtime/index.js"]) assert.equal(cache(address), undefined, address);
-  for (const address of ["/hq.html", "/partner.html?v=1", "/demo.html"]) assert.equal(cache(address), "no-store", address);
+  for (const address of ["/hq.html", "/partner.html?v=1", "/demo.html", "/results.html"]) assert.equal(cache(address), "no-store", address);
 });
 
 test("other sites can read the public files, but not the model address", () => {

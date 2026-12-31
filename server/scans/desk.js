@@ -26,7 +26,8 @@
  * organisations' patients, and has extra places now that its own machine failed. The centre checks
  * the signature itself, and then opens the times that it keeps back for helpers.
  *
- *   SCAN_CENTRE   pine, kettle or harbour: which centre this server is
+ *   SCAN_CENTRE   pine, kettle or harbour: which centre this server is. Or a new centre's own settings as JSON:
+ *                 see kit/README.md
  *   SCAN_KEY      32 random bytes in base64 (secret), a different one for each centre
  *   LEDGER_URL    the site whose help ledger this centre believes. Empty: helpers get no extra times
  */
@@ -36,7 +37,7 @@ import { ALL_DAYS, DAY, dayNumber, minuteOfDay, numbersFrom, openTimes } from ".
 import { readPass } from "../care/ledger.js";
 import { plain } from "../http.js";
 import { Vault } from "../vault.js";
-import { CENTRES } from "./centres.js";
+import { CENTRES, centreFrom } from "./centres.js";
 
 const ZONE = "Asia/Kolkata";
 const AHEAD = 2 * DAY;
@@ -47,8 +48,8 @@ const LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // None that look alike.
 const refuse = (reason) => ({ ok: false, reason });
 
 export class Desk {
-  constructor(id, { record = null, offer = null, pass = null, now = Date.now() } = {}) {
-    Object.assign(this, { id, now, centre: CENTRES[id], offer: offer?.until > now ? offer : null, pass, down: record?.down > now ? record.down : 0 });
+  constructor(id, { record = null, offer = null, pass = null, centre = CENTRES[id], now = Date.now() } = {}) {
+    Object.assign(this, { id, now, centre, offer: offer?.until > now ? offer : null, pass, down: record?.down > now ? record.down : 0 });
     // A time that was over yesterday matters to nobody.
     this.items = (record?.items ?? []).filter((item) => item.at > now - DAY);
     // Nobody confirmed it in time, so it is free again.
@@ -162,20 +163,21 @@ async function passOf(text, env, now) {
 }
 
 export async function scans(request, env = process.env, now = Date.now()) {
-  const id = env.SCAN_CENTRE ?? "";
-  if (!Object.hasOwn(CENTRES, id)) return plain("Not found", 404);
+  const mine = centreFrom(env.SCAN_CENTRE);
+  if (!mine) return plain("Not found", 404);
+  const { id, centre } = mine;
   const reply = (desk, more = {}, headers = {}) => Response.json({ version: 1, now, centre: desk.facts(), free: desk.free(), left: desk.left, ...(desk.down && { down: desk.down }), ...more }, { headers: { "Cache-Control": "no-store", ...headers } });
   const asked = new URL(request.url).searchParams;
   if (request.method === "GET" && asked.has("patients")) {
     if (!env.SCAN_KEY) return plain("This centre cannot make offers yet: SCAN_KEY is missing.", 503);
     const need = { patients: Number(asked.get("patients") || NaN), from: asked.get("from") ?? "", to: asked.get("to") ?? "" };
     if (!isGroup(need)) return plain("This request is not in the expected format.", 400);
-    const desk = new Desk(id, { now });
+    const desk = new Desk(id, { centre, now });
     const made = desk.makeOffer({ patients: need.patients, from: readTime(need.from), to: readTime(need.to) });
     const code = made.ok ? { code: new Vault(env.SCAN_KEY).lock(made, `scan centre ${id} offer`).toString("base64url") } : {};
     return Response.json({ version: 1, now, centre: desk.facts(), group: desk.centre.group.from, answer: { ...made, ...code } }, { headers: { "Cache-Control": "no-store" } });
   }
-  if (request.method === "GET") return reply(new Desk(id, { now }), {}, { "Access-Control-Allow-Origin": "*" });
+  if (request.method === "GET") return reply(new Desk(id, { centre, now }), {}, { "Access-Control-Allow-Origin": "*" });
   if (request.method !== "POST") return plain("Not found", 404);
   if (!env.SCAN_KEY) return plain("This centre cannot take bookings yet: SCAN_KEY is missing.", 503);
 
@@ -189,7 +191,7 @@ export async function scans(request, env = process.env, now = Date.now()) {
   if (!record) return plain("This record is not from this centre.", 409);
   const offer = body.offer ? vault.unlock(Buffer.from(body.offer, "base64url"), `${place} offer`) : null;
   if (body.offer && !offer) return plain("This offer is not from this centre.", 409);
-  const desk = new Desk(id, { record, offer, pass: await passOf(body.pass, env, now), now });
+  const desk = new Desk(id, { centre, record, offer, pass: await passOf(body.pass, env, now), now });
   const answer = {
     look: () => ({ ok: true }),
     keep: () => (isWanted(body.times) ? { ok: true, times: desk.keep(body.times) } : null),

@@ -3,7 +3,10 @@
  *
  *   SCAN_URLS   the addresses of their sites, with commas between them. Empty: no centre is connected.
  *
- * Only addresses from this setting are ever asked, so nobody can point the server somewhere else.
+ *   MORE_CENTRES   centres that joined with the kit (kit/README.md), as JSON:
+ *                  [{ "id": "river", "name": "River Stone Imaging", "url": "https://..." }]
+ *
+ * Only addresses from these settings are ever asked, so nobody can point the server somewhere else.
  * Whatever a centre answers is checked first: it is data from another organisation.
  */
 import { MINUTE } from "../../web/shared/time.js";
@@ -16,10 +19,16 @@ const number = (value, low, high) => (Number.isFinite(value) && value >= low && 
 
 const isIds = (list) => Array.isArray(list) && list.every((id) => typeof id === "string" && id.length <= 40);
 
-export const scanUrls = (env) => (env.SCAN_URLS ?? "").split(",").map((item) => item.trim()).filter((item) => URL.canParse(item)).map((item) => new URL(item).origin);
+/** [{ id, name, url }]. One wrong entry stops the build (scripts/addresses.mjs), so here it is only left out. */
+export function moreCentres(env) {
+  let list;
+  try { list = JSON.parse(env.MORE_CENTRES || "[]"); } catch { return []; }
+  return (Array.isArray(list) ? list : []).filter((item) => /^[a-z][a-z0-9]{1,19}$/.test(item?.id) && /^[\p{L}\p{N}][\p{L}\p{N} .,'&-]{1,59}$/u.test(item.name) && URL.canParse(item.url)).map(({ id, name, url }) => ({ id, name, url: new URL(url).origin }));
+}
+export const scanUrls = (env) => [...new Set([...(env.SCAN_URLS ?? "").split(",").map((item) => item.trim()).filter((item) => URL.canParse(item)).map((item) => new URL(item).origin), ...moreCentres(env).map((item) => item.url)])];
 
 /** The centre as we use it, or null when something in the answer is missing or impossible. */
-function checked(origin, body, now) {
+export function checked(origin, body, now) {
   const { centre } = body ?? {};
   const facts = {
     id: origin, host: new URL(origin).host, name: text(centre?.name, 80), area: text(centre?.area, 80), lat: number(centre?.lat, -85, 85), lon: number(centre?.lon, -180, 180), fee: number(centre?.fee, 0, 1_000_000),

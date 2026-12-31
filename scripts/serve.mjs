@@ -2,6 +2,7 @@
 // the care site, the clinics' site, and the three scan centres.
 //   node scripts/serve.mjs            serves web/
 //   node scripts/serve.mjs --dist     serves the built folders in dist/
+//   node scripts/serve.mjs --centre kit/centre.example.json   adds a new centre to the network
 //
 // The host names differ on purpose. On a local address the official runtime also keeps
 // a visitor's AI key in a cookie, and one host name would send it to the other site too.
@@ -16,14 +17,19 @@ import { ledger } from "../server/care/ledger.js";
 import { tour } from "../server/care/tour.js";
 import { panel } from "../server/care/panels.js";
 import { patients } from "../server/patients.js";
-import { CENTRES } from "../server/scans/centres.js";
+import { CENTRES as OURS, centreFrom, problemsOf } from "../server/scans/centres.js";
 import { scans } from "../server/scans/desk.js";
-import { NETWORK, fillAddresses, fillCentre, holdsAddresses, networkOf } from "./addresses.mjs";
+import { NETWORK, fillAddresses, fillCentre, holdsAddresses, networkOf, readMore } from "./addresses.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const fromDist = process.argv.includes("--dist");
 const PORTS = { care: Number(process.env.CARE_PORT ?? 4173), clinic: Number(process.env.CLINIC_PORT ?? 4174) };
 const HOSTS = { care: `127.0.0.1:${PORTS.care}`, clinic: `localhost:${PORTS.clinic}` };
+/** A new centre's settings from the join kit, to try them before anything is published. */
+const file = process.argv.includes("--centre") ? readFileSync(process.argv[process.argv.indexOf("--centre") + 1], "utf8") : "";
+const joined = file && centreFrom(file);
+if (file && !joined) throw new Error(problemsOf(JSON.parse(file)).join("\n"));
+const CENTRES = { ...OURS, ...(joined && { [joined.id]: joined.centre }) };
 const SCAN_PORT = Number(process.env.SCAN_PORT ?? 4176); // The first of three. The booking service has 4175.
 Object.keys(CENTRES).forEach((id, i) => {
   PORTS[`scans-${id}`] = SCAN_PORT + i;
@@ -75,15 +81,17 @@ care["GET /api/care/ledger"] = ledger;
 // On this computer a new key each time is enough. Every sign-in and demo record ends with it.
 if (!process.env.PATIENT_DATA_KEY && !process.env.DATABASE_URL) process.env.PATIENT_DATA_KEY = randomBytes(32).toString("base64");
 const SCAN_KEY = process.env.SCAN_KEY ?? randomBytes(32).toString("base64");
-process.env.SCAN_URLS ??= Object.keys(CENTRES).map((id) => `http://127.0.0.1:${PORTS[`scans-${id}`]}`).join(",");
+if (joined) process.env.MORE_CENTRES = JSON.stringify([{ id: joined.id, name: joined.centre.name, url: `http://127.0.0.1:${PORTS[`scans-${joined.id}`]}` }]);
+process.env.SCAN_URLS ??= Object.keys(OURS).map((id) => `http://127.0.0.1:${PORTS[`scans-${id}`]}`).join(",");
 addresses.scans = process.env.SCAN_URLS.split(",").map((item) => item.trim()).filter(Boolean);
+addresses.more = readMore(process.env);
 
 /** The addresses of one site. A scan centre has its own booking desk, and nothing of the care site. */
 const MODEL = { "GET /api/models": models, "POST /api/chat/completions": chat };
 const routes = (site) => {
   const id = centreOf(site);
   if (!id) return { ...MODEL, "GET /api/patient": patients, "POST /api/patient": patients, ...care };
-  const desk = (request) => scans(request, { SCAN_CENTRE: id, SCAN_KEY, LEDGER_URL: addresses.care });
+  const desk = (request) => scans(request, { SCAN_CENTRE: id === joined?.id ? file : id, SCAN_KEY, LEDGER_URL: addresses.care });
   return { ...MODEL, "GET /api/scans": desk, "POST /api/scans": desk };
 };
 

@@ -166,6 +166,8 @@ One source makes all three centres. On a server, these settings decide what it i
 | --- | --- | --- |
 | `SCAN_CENTRE` | Each centre's own Vercel project | `pine`, `kettle` or `harbour`. The output folder is `dist/scans-` and that name |
 | `SCAN_KEY` | Each centre's own Vercel project | 32 random bytes in base64, Sensitive, a different one for each centre |
+| `LEDGER_URL` | Each centre's own Vercel project | The care site's address. The centre believes this site's help ledger. Empty: helpers get no extra times |
+| `MORE_CENTRES` | The care project | Centres that joined with the kit, as JSON (`kit/README.md`). Empty: only our three |
 | `SCAN_URLS` | The care project | The centres' addresses, with commas between them, in this order: Tall Pine, Copper Kettle, Second Harbour. Empty: a broken scanner has no other place, and the page says so |
 
 ### The centres' agents can make the plan better
@@ -184,7 +186,37 @@ Before the manager's yes, **Ask the centres' agents** opens the rescue desk (`we
 If a centre or the AI does not answer, the first plan stays. An offer lasts two hours. After that the plan cannot be approved with it, and the page says so.
 One press costs about five model calls. Without `SCAN_URLS` the build leaves the rescue desk out.
 
-Limits: a centre does not check which hospital asks, and it keeps no database: the caller
+### The help ledger: why a centre would say yes
+
+A centre has no reason to take a competitor's patients, unless it gets help back. So the network keeps one shared record
+(`web/care/js/network/help.js`, shown to hospitals under **Disruptions** and to headquarters under **Help ledger**):
+
+- One patient taken is one point, once the patient said yes. One patient given away is one point less. Points last 90 days.
+- When the scanner of an organisation above zero fails, the other centres open extra times that they keep for helpers, and take up to five more patients.
+- At zero or below, nobody loses a normal free time. No money moves. Urgent patients always go to a person first.
+- Passing a patient on takes the point away again, so nobody earns by saying yes and then no.
+- An entry has two organisations and a day, never a patient. A cancelled visit counts no more.
+
+The care server signs what the ledger says (Ed25519, `server/care/ledger.js`). Each centre checks the signature itself with the key at
+`/api/care/ledger`. If it can't check, it opens its normal times only.
+
+### A second centre fails
+
+In the guided demo, and in the hospital's panel after the plan is approved, you can break the centre that took patients. From then on this
+centre says in each answer which times it lost. Its patients, also those who already said yes, get a second plan at the other centres, with
+the failed centre's own points. The same two yeses follow. The first plan never keeps them on two lists.
+
+### Measured
+
+`npm run measure` solves 1000 invented breakdowns by hand (one careful person with a phone) and with the real plan. `results.html` shows the
+numbers, what got no better, and what we assumed. No real hospital was measured.
+
+### Any centre can join
+
+`kit/README.md` is the join kit: one settings file makes a new centre's site and agent, `npm run check-centre -- <address>` checks any
+centre's site from the outside, and one line in `MORE_CENTRES` adds it to the plan and to our agent. A centre can also keep its own website.
+
+Limits: the ledger is kept by the network's care site, so its members have to trust that site to count right. A centre does not check which hospital asks, and it keeps no database: the caller
 holds its bookings in a record that only the centre can open. A real centre would need both.
 The first plan needs no AI: the care site's server asks the centres' servers.
 
@@ -411,6 +443,9 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 | `server/care/` | The care network on the server: accounts, booking rules, demo data and the database |
 | `web/care/js/care-visit.js`, `care-views.js` | The Book and My visits tabs |
 | `web/care/js/partner.js`, `hq.js`, `panel.js` | The provider's and the HQ's panels |
+| `kit/` | The join kit: the guide, an example and the checker for a new centre |
+| `scripts/measure.mjs`, `web/care/results.html` | The measured results |
+| `server/care/ledger.js`, `web/care/js/network/help.js` | The help ledger: its signature and its rules |
 | `web/care/demo.html`, `web/care/js/tour.js`, `server/care/tour.js` | The guided demo: the same rescue without a sign-in |
 | `server/care/rescue.js`, `server/care/centres.js`, `web/care/js/rescue-views.js` | Something broke: the steps, the link to the scan centres, and the hospital's screen |
 | `server/scans/`, `web/scans/`, `api/scans.js` | The scan centres: booking desk, site and agents |

@@ -1,12 +1,13 @@
 // Makes folders that any static host can serve.
 //   dist/care and dist/clinic: the two sites, for two separate addresses
 //   dist/scans-pine, -kettle and -harbour: one site for each scan centre
+//   dist/scans-<id>: a new centre's own site, when SCAN_CENTRE holds its settings (kit/README.md)
 //   dist/preview: both in one folder, for looking at the design without two hosts
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CENTRES } from "../server/scans/centres.js";
-import { NETWORK, SCAN_IDS, fillAddresses, fillCentre, holdsAddresses, networkOf } from "./addresses.mjs";
+import { CENTRES, centreFrom, problemsOf } from "../server/scans/centres.js";
+import { NETWORK, SCAN_IDS, fillAddresses, fillCentre, holdsAddresses, networkOf, readMore } from "./addresses.mjs";
 import { addVersions } from "./versions.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -48,8 +49,10 @@ function readAddresses() {
   const bookingApi = BOOKING_API_URL ? site("BOOKING_API_URL") : "";
   const scans = (SCAN_URLS ?? "").split(",").map((item) => item.trim()).filter(Boolean).map((item) => new URL(item).origin);
   if (scans.length && scans.length !== SCAN_IDS.length) throw new Error(`SCAN_URLS needs one address for each centre, in this order: ${SCAN_IDS.join(", ")}`);
+  const more = readMore(process.env);
+  if (more.length && !scans.length) throw new Error("MORE_CENTRES needs SCAN_URLS too");
   return {
-    scans,
+    scans, more,
     care: site("CARE_URL"),
     clinic: site("CLINIC_URL"),
     bookingApi: bookingApi && `${bookingApi}/`,
@@ -89,8 +92,14 @@ for (const site of ["care", "clinic"]) {
   addVersions(to(site)); // Last, because the version depends on what is in the files.
 }
 
-if (process.env.SCAN_CENTRE && !Object.hasOwn(CENTRES, process.env.SCAN_CENTRE)) throw new Error(`SCAN_CENTRE must be one of: ${Object.keys(CENTRES).join(", ")}`);
-for (const [id, centre] of Object.entries(CENTRES)) {
+const { SCAN_CENTRE = "" } = process.env;
+const mine = centreFrom(SCAN_CENTRE);
+if (SCAN_CENTRE && !mine) {
+  let own = null;
+  try { own = JSON.parse(SCAN_CENTRE); } catch { /* It is no JSON, so it was meant as a name. */ }
+  throw new Error(own ? `SCAN_CENTRE is not right yet: ${problemsOf(own).join("; ")}. See kit/README.md` : `SCAN_CENTRE must be one of: ${Object.keys(CENTRES).join(", ")}. Or a new centre's settings as JSON: see kit/README.md`);
+}
+for (const [id, centre] of Object.entries({ ...CENTRES, ...(mine && { [mine.id]: mine.centre }) })) {
   const folder = to(`scans-${id}`);
   copySite("scans", folder);
   cpSync(join(root, "vendor", "agentify-website", "runtime"), join(folder, "runtime"), { recursive: true });

@@ -86,7 +86,7 @@
       ]
     },
     {
-      "source": "/(partner|hq|demo).html",
+      "source": "/(partner|hq|demo|results).html",
       "headers": [
         {
           "key": "Content-Security-Policy",
