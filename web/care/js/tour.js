@@ -6,6 +6,7 @@
 import { BRAND } from "../../shared/config.js";
 import { startGlass } from "../../shared/glass.js";
 import { esc, fillBrand } from "../../shared/html.js";
+import { arrive, morph } from "../../shared/morph.js";
 import { press } from "../../shared/press.js";
 import { keepOneTab } from "../../shared/sheet.js";
 import { whenIn } from "../../shared/time-zone.js";
@@ -106,9 +107,11 @@ function render() {
   if (now === 4 && shown !== 4) tour.seconds = Math.round((performance.now() - tour.startedAt) / 1000);
   const html = `<ol class="steps" aria-label="Your progress">${(plan()?.centre ? ["It breaks too", ...STEPS.slice(1)] : STEPS).map((label, i) => `<li class="${i < now ? "done" : ""}" ${i === now ? 'aria-current="step"' : ""}>${label}</li>`).join("")}</ol>${SCENES[now](plan())}`;
   if (html === last) return;
-  view.innerHTML = last = html;
+  if (now === shown) morph(view, html); else view.innerHTML = html;
+  last = html;
   if (now !== shown && shown !== -1) {
     scrollTo({ top: 0 });
+    arrive(...[...view.children].slice(1)); // The row of steps stays where it is.
     view.querySelector("h1").focus({ preventScroll: true });
   }
   shown = now;

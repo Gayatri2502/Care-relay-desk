@@ -1,5 +1,5 @@
 import { BRAND } from "../../shared/config.js";
-import { esc } from "../../shared/html.js";
+import { esc, loadingRows } from "../../shared/html.js";
 import { MINUTE, clockText, minutesText } from "../../shared/time.js";
 import { PLACE, careView } from "./care-views.js";
 import { hospitalView } from "./hospital-views.js";
@@ -56,7 +56,7 @@ export const views = {
     if (page.placeState === "ready" && !page.isCovered) return `<div class="stack"><h1 tabindex="-1">No clinic near you yet</h1>${near(page)}${uncovered(page)}</div>`;
     if (page.placeState === "ready" && page.clinicAccess !== "allowed") return directory(page);
     if (page.placeState !== "ready" || page.slotsState === "loading" || page.slotsState === "idle") {
-      return `<div class="stack"><h1 tabindex="-1">Checking the clinics for you</h1><div class="loading"></div></div>`;
+      return `<div class="stack"><h1 tabindex="-1">Checking the clinics for you</h1>${loadingRows()}</div>`;
     }
     if (page.slotsState === "offline") return offline(page);
     const results = page.results();
@@ -132,7 +132,7 @@ export const views = {
   },
 
   /** Nobody is signed in. Both the Clinics and the Hospitals tab need the patient. */
-  signIn: (page) => (page.care.network.fresh ? hospitalView(page.hospitals, true) : '<div class="stack"><h1 tabindex="-1">One moment</h1><div class="loading"></div></div>'),
+  signIn: (page) => (page.care.network.fresh ? hospitalView(page.hospitals, true) : `<div class="stack"><h1 tabindex="-1">One moment</h1>${loadingRows()}</div>`),
   care: (page) => careView(page.care),
   hospitals: (page) => hospitalView(page.hospitals),
 };

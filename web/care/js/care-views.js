@@ -1,6 +1,6 @@
 // The Book and My visits tabs' screens and pop-ups, as text. All rules live in care-visit.js and network/.
 import { DEPARTMENTS, departmentName, isDepartment } from "../../shared/departments.js";
-import { esc } from "../../shared/html.js";
+import { esc, loadingRows } from "../../shared/html.js";
 import { input, select } from "../../shared/sheet.js";
 import { dayIn, longText } from "../../shared/time-zone.js";
 import { MINUTE } from "../../shared/time.js";
@@ -152,7 +152,7 @@ function visit(care, item) {
 /** Before the server's first answer there is nothing to compare, and "nobody can see you" would be false. */
 const notReady = ({ network }) => (network.problem
   ? `<h1 tabindex="-1">We can't show doctors right now</h1><p class="lead">${esc(network.problem)}</p><div>${button("Try again", "tryAgain", { kind: "button primary" })}</div>`
-  : '<h1 tabindex="-1">Book a doctor</h1><div class="loading"></div>');
+  : '<h1 tabindex="-1">Book a doctor</h1>' + loadingRows());
 
 export const careView = (care) => `<div class="stack">${care.network.ready ? (care.step === "visits" && care.patient ? visits : find)(care) : notReady(care)}</div>`;
 

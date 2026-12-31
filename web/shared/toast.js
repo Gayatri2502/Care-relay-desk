@@ -7,6 +7,7 @@ const ICONS = {
   bad: '<svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v6M12 16.8v.2"/><circle cx="12" cy="12" r="9"/></svg>',
   time: '<svg class="line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>',
 };
+const CLOSE = '<svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>';
 const MOST = 3;
 let place = null;
 
@@ -36,7 +37,12 @@ export function toast(text, tone = "good") {
   item.innerHTML = ICONS[tone];
   const words = document.createElement("p");
   words.textContent = text;
-  item.append(words);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "toast-close";
+  close.setAttribute("aria-label", "Close this notice");
+  close.innerHTML = CLOSE;
+  item.append(words, close);
   list.append(item);
   while (list.children.length > MOST) list.firstElementChild.remove();
   let timer;
@@ -44,9 +50,12 @@ export function toast(text, tone = "good") {
     item.classList.add("gone");
     setTimeout(() => { item.remove(); if (!list.children.length && list.matches(":popover-open")) list.hidePopover(); }, 220);
   };
-  const wait = () => { timer = setTimeout(leave, tone === "good" ? 4000 : 8000); };
+  // It waits while somebody reads it or is on its button.
+  const wait = () => { clearTimeout(timer); timer = setTimeout(leave, tone === "good" ? 4000 : 8000); };
   item.addEventListener("pointerenter", () => clearTimeout(timer));
   item.addEventListener("pointerleave", wait);
+  item.addEventListener("focusin", () => clearTimeout(timer));
+  item.addEventListener("focusout", wait);
   item.addEventListener("click", leave);
   wait();
 }

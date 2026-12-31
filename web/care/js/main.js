@@ -1,6 +1,7 @@
 import { BRAND, PREVIEW } from "../../shared/config.js";
 import { startGlass } from "../../shared/glass.js";
 import { esc, fillBrand } from "../../shared/html.js";
+import { arrive, morph } from "../../shared/morph.js";
 import { press } from "../../shared/press.js";
 import { Sheet, keepOneTab } from "../../shared/sheet.js";
 import { toast } from "../../shared/toast.js";
@@ -39,11 +40,12 @@ function render({ moved = false, part = "", only = "" } = {}) {
 }
 
 let last = "";
+let shown = ""; // The tab and the screen on the page.
 function renderView(moved, part) {
   const view = $("#view");
   if (part === "rows" && $(LISTS[page.step]?.[0])) {
     const [place, text] = LISTS[page.step];
-    $(place).innerHTML = text();
+    morph($(place), text());
     last = "";
     return renderMap();
   }
@@ -56,8 +58,14 @@ function renderView(moved, part) {
     const again = active?.id ? `#${CSS.escape(active.id)}`
       : active?.dataset.do ? `[data-do="${active.dataset.do}"]${active.dataset.value ? `[data-value="${CSS.escape(active.dataset.value)}"]` : ""}` : null;
     const caret = active?.type === "search" ? active.selectionStart : null;
-    view.innerHTML = last = html;
-    if (active && !moved) {
+    const title = view.querySelector("h1")?.textContent;
+    const before = tab() + screen;
+    if (moved || !title || !html.includes(`>${esc(title)}</h1>`)) view.innerHTML = html;
+    else morph(view, html);
+    last = html;
+    if (shown && shown !== before) arrive(view);
+    shown = before;
+    if (active && !moved && document.activeElement !== active) {
       const target = again && view.querySelector(again);
       (target ?? view.querySelector("h1"))?.focus({ preventScroll: true });
       if (target && caret !== null) target.setSelectionRange(caret, caret);
