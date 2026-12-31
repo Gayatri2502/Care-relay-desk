@@ -1,5 +1,5 @@
 // The screens of the Hospitals tab, as text. All rules live in hospital-visit.js.
-import { esc } from "../../shared/html.js";
+import { esc, loadingRows } from "../../shared/html.js";
 import { dayText } from "../../shared/time-zone.js";
 import { DEPARTMENTS, departmentName, whyListed } from "./india.js";
 import { OPEN } from "./hospital-visit.js";
@@ -35,7 +35,7 @@ function who(visit) {
 const patientRows = (visit) => `<ul>${visit.demoPatients.map(({ id, name, age, at, pin }) => `<li><button type="button" data-do="hospitals.useDemoPatient" data-value="${esc(id)}"><b>${esc(name)}, ${esc(age)}</b><span class="num">${esc(id)}</span><span class="small num">Now at ${esc(at)}. Home PIN ${esc(pin)}</span></button></li>`).join("")}</ul>`;
 
 const SCREENS = {
-  loading: () => '<h1 tabindex="-1">One moment</h1><div class="loading"></div>',
+  loading: () => `<h1 tabindex="-1">One moment</h1>${loadingRows()}`,
 
   offline: (visit) => `<h1 tabindex="-1">This page didn't load</h1><p class="lead">${esc(visit.problem)} In an emergency, dial 112.</p>
     <div>${button("Try again", "open", { kind: "button primary" })}</div>`,

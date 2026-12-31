@@ -24,9 +24,9 @@ body { padding: 20px; }
 .home > .bar, .columns { width: 100%; max-width: 980px; margin-inline: auto; }
 .columns { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: start; }
 .slots { display: grid; gap: 8px; }
-.slot-link { display: flex; align-items: center; gap: 18px; padding: 14px 18px; border-radius: var(--r-card); background: var(--fill); color: inherit; text-decoration: none; transition: background .2s, transform .35s var(--spring); }
+.slot-link { display: flex; align-items: center; gap: 18px; padding: 14px 18px; border-radius: var(--r-card); background: var(--fill); color: inherit; text-decoration: none; transition: background var(--quick), transform var(--quick) var(--ease); }
 a.slot-link:hover { background: var(--fill-strong); }
-a.slot-link:active { transform: scale(.98); }
+a.slot-link:active { transform: scale(.99); }
 .slot-link .time { font-size: 30px; font-weight: 700; letter-spacing: -.04em; line-height: 1; }
 .slot-link > span { flex: 1; line-height: 1.35; }
 .slot-link .small { display: block; }

@@ -1,6 +1,7 @@
 // One pop-up in the middle of the page, for every question and form. Nothing opens another tab
 // or window. Small news goes to toast.js instead.
 import { esc } from "./html.js";
+import { morph, showChosen } from "./morph.js";
 
 const CLOSE = '<button class="icon-button sheet-close" type="button" data-sheet-close aria-label="Close"><svg class="line" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>';
 /** done: it worked. ask: a question. danger: a question about something that cannot be undone. */
@@ -79,7 +80,7 @@ export class Sheet {
       this.#draw(sheet, tone);
       if (!this.dialog.open) this.dialog.showModal();
       this.dialog.scrollTop = 0;
-      this.#showChosen();
+      showChosen(this.dialog);
       (this.dialog.querySelector("[data-focus]") ?? this.dialog.querySelector("#sheet-title")).focus({ preventScroll: true });
     } else if (sheet.live && sheet.html !== this.html) {
       this.#redraw(sheet);
@@ -91,39 +92,21 @@ export class Sheet {
     markProblems(this.dialog, told ? [{ reason: sheet.problem, field: sheet.field }] : []);
   }
 
-  #draw(sheet, tone = "") {
+  #text(sheet, tone = "") {
     this.html = sheet.html;
-    this.dialog.innerHTML = `<div class="stack"><header class="sheet-top">${badge(tone)}<h2 id="sheet-title" tabindex="-1">${esc(sheet.title)}</h2>${CLOSE}</header>${sheet.html}</div>`;
+    return `<div class="stack"><header class="sheet-top">${badge(tone)}<h2 id="sheet-title" tabindex="-1">${esc(sheet.title)}</h2>${CLOSE}</header>${sheet.html}</div>`;
   }
+  #draw(sheet, tone) { this.dialog.innerHTML = this.#text(sheet, tone); }
 
   /** Changes the text, and leaves what was typed, the focus, the scrolling and the open parts as they were. */
   #redraw(sheet) {
-    const lists = () => [...this.dialog.querySelectorAll(".days, .times-box")];
-    const open = [...this.dialog.querySelectorAll("details")].map((item) => item.open);
-    const scrolled = lists().map((item) => [item.scrollLeft, item.scrollTop]);
-    const top = this.dialog.scrollTop;
     const inside = this.dialog.contains(document.activeElement);
     const way = wayTo(document.activeElement);
-    const typed = [...this.dialog.querySelectorAll("input[id]")].filter((item) => item.value !== item.defaultValue).map((item) => [item.id, item.value]);
     this.told = "";
-    this.#draw(sheet, sheet.tone);
-    for (const [id, value] of typed) { const field = document.getElementById(id); if (field) field.value = value; }
-    for (const [i, item] of lists().entries()) [item.scrollLeft, item.scrollTop] = scrolled[i] ?? [0, 0];
-    for (const [i, item] of [...this.dialog.querySelectorAll("details")].entries()) item.open = open[i] ?? false;
-    this.#showChosen();
-    this.dialog.scrollTop = top;
-    if (inside) ((way && this.dialog.querySelector(way)) ?? this.dialog.querySelector("#sheet-title")).focus({ preventScroll: true });
-  }
-
-  /** Scrolls a long list of days or times to the one that is chosen. */
-  #showChosen() {
-    for (const list of this.dialog.querySelectorAll(".days, .times-box")) {
-      const chosen = list.querySelector('[aria-pressed="true"]');
-      if (!chosen) continue;
-      const [box, item] = [list.getBoundingClientRect(), chosen.getBoundingClientRect()];
-      if (item.left < box.left || item.right > box.right) list.scrollLeft += item.left - box.left - (box.width - item.width) / 2;
-      if (item.top < box.top || item.bottom > box.bottom) list.scrollTop += item.top - box.top - (box.height - item.height) / 2;
-    }
+    unmark(this.dialog);
+    morph(this.dialog, this.#text(sheet, sheet.tone));
+    showChosen(this.dialog);
+    if (inside && !this.dialog.contains(document.activeElement)) ((way && this.dialog.querySelector(way)) ?? this.dialog.querySelector("#sheet-title")).focus({ preventScroll: true });
   }
 
   #goBack() {
@@ -135,14 +118,21 @@ export class Sheet {
 
 /* ---- What is wrong with a form ---- */
 
-/** Says it beside each field, keeps everything that was typed, and goes to the first one. */
-export function markProblems(root, problems) {
+function unmark(root) {
   for (const old of root.querySelectorAll(".form-problem")) old.remove();
   for (const old of root.querySelectorAll("[aria-invalid]")) {
     old.removeAttribute("aria-invalid");
     const hints = (old.getAttribute("aria-describedby") ?? "").split(" ").filter((id) => id && !id.startsWith("form-problem"));
     if (hints.length) old.setAttribute("aria-describedby", hints.join(" ")); else old.removeAttribute("aria-describedby");
   }
+}
+
+/**
+ * Says it beside each field, keeps everything that was typed, and goes to the first one. The words
+ * go away as soon as somebody corrects that field.
+ */
+export function markProblems(root, problems) {
+  unmark(root);
   let first = null;
   for (const [i, { reason, field }] of problems.entries()) {
     const line = document.createElement("p");
@@ -152,7 +142,9 @@ export function markProblems(root, problems) {
     line.textContent = reason;
     const input = field && root.querySelector(`[name="${CSS.escape(field)}"]`);
     if (input) {
-      (input.closest(".field, fieldset") ?? input).append(line);
+      const place = input.closest(".field, fieldset") ?? input.parentElement;
+      place.append(line);
+      place.addEventListener("input", () => unmark(place), { once: true });
       input.setAttribute("aria-invalid", "true");
       input.setAttribute("aria-describedby", `${line.id} ${input.getAttribute("aria-describedby") ?? ""}`.trim());
       first ??= input;

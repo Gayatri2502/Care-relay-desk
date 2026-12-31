@@ -8,6 +8,7 @@
 import { BRAND } from "../../shared/config.js";
 import { startGlass } from "../../shared/glass.js";
 import { esc, fillBrand } from "../../shared/html.js";
+import { arrive, morph, showChosen } from "../../shared/morph.js";
 import { press } from "../../shared/press.js";
 import { Sheet, input, keepOneTab, markProblems, readForm, select, ticks } from "../../shared/sheet.js";
 import { whenIn } from "../../shared/time-zone.js";
@@ -33,6 +34,9 @@ export const ask = ({ title, html, yes, action, value = "", no = "No, keep it", 
 /** Runs "next" only after the server said yes. */
 export const then = async (work, next) => { const answer = await work; return answer.ok ? { ...answer, ...next(answer) } : answer; };
 export const said = (text) => () => ({ said: text });
+
+/** What is new after a change of section. The menu and the title row stay where they are. */
+const screenParts = (view) => [...view.children].filter((item) => !item.matches("nav, .head"));
 
 /** The first screen of each panel: its own accounts, and only those. */
 export const signInScreen = (panel, { title, note, more = "" }) => `
@@ -79,14 +83,18 @@ export function startPanel(name, { draw, signedOut, sheets, actions, state = {} 
       const again = active?.id ? `#${CSS.escape(active.id)}` : active?.dataset.do
         ? `[data-do="${active.dataset.do}"]${active.dataset.value === undefined ? "" : `[data-value="${CSS.escape(active.dataset.value)}"]`}` : null;
       const caret = active?.selectionStart;
-      const typed = [...view.querySelectorAll("form input[id]")].filter((item) => item.value !== item.defaultValue).map((item) => [item.id, item.value]);
-      view.innerHTML = last = html;
-      for (const [id, value] of typed) { const field = document.getElementById(id); if (field) field.value = value; }
+      morph(view, last = html);
       const target = again && view.querySelector(again);
-      if (active) (target ?? view.querySelector("h1"))?.focus({ preventScroll: true });
+      if (active && document.activeElement !== active) (target ?? view.querySelector("h1"))?.focus({ preventScroll: true });
       if (target && caret != null) target.setSelectionRange?.(caret, caret);
     }
-    if (panel.moved) { scrollTo({ top: 0 }); view.querySelector("h1")?.focus({ preventScroll: true }); panel.moved = false; }
+    if (panel.moved) {
+      scrollTo({ top: 0 });
+      showChosen(view, ".segments, .side");
+      arrive(...screenParts(view));
+      view.querySelector("h1")?.focus({ preventScroll: true });
+      panel.moved = false;
+    }
     const { sheet } = panel;
     pop.show(sheet && { key: `${sheet.name} ${sheet.id ?? ""} ${sheet.version ?? 0}`, problem: sheet.problem, field: sheet.field, turn: sheet.turn, ...sheets[sheet.name](panel, sheet) });
   }

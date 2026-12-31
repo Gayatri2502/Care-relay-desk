@@ -28,18 +28,18 @@ footer { max-width: 1600px; margin: 18px auto 6px; }
 .head-name { flex: 1 1 220px; min-width: 0; }
 .head h1 { font-size: 20px; }
 .segments { display: flex; gap: 2px; padding: 4px; border-radius: 99px !important; overflow-x: auto; scrollbar-width: none; }
-.segments button, .side button { min-height: 34px; padding: 5px 14px; border: 0; border-radius: 99px; background: none; font-weight: 600; white-space: nowrap; }
+.segments button, .side button { transition: background var(--quick), color var(--quick); min-height: 34px; padding: 5px 14px; border: 0; border-radius: 99px; background: none; font-weight: 600; white-space: nowrap; }
 .segments button:hover, .side button:hover { background: var(--fill); }
 .segments [aria-current] { background: var(--fill-strong); }
 .switch { display: inline-flex; align-items: center; gap: 9px; min-height: 32px; padding: 2px; border: 0; background: none; font-weight: 600; }
-.switch i { position: relative; flex: none; width: 38px; height: 23px; border-radius: 99px; background: light-dark(#777a82, #5d6068); transition: background .2s; }
-.switch i::after { content: ""; position: absolute; top: 2.5px; left: 2.5px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform .25s var(--spring); }
+.switch i { position: relative; flex: none; width: 38px; height: 23px; border-radius: 99px; background: light-dark(#777a82, #5d6068); transition: background var(--calm); }
+.switch i::after { content: ""; position: absolute; top: 2.5px; left: 2.5px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: transform var(--calm) var(--ease); }
 .switch[aria-checked="true"] i { background: var(--accent); }
 .switch[aria-checked="true"] i::after { transform: translateX(15px); }
 
 /* Figures that open the table they count */
 .figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); padding: 5px; gap: 2px; }
-.figure { display: flex; align-items: center; gap: 11px; min-height: 48px; padding: 6px 12px; border: 0; border-radius: 19px; background: none; text-align: left; line-height: 1.25; }
+.figure { transition: background var(--quick); display: flex; align-items: center; gap: 11px; min-height: 48px; padding: 6px 12px; border: 0; border-radius: 19px; background: none; text-align: left; line-height: 1.25; }
 .figure:hover { background: var(--fill); }
 .figure b { display: block; font-size: 13px; font-weight: 600; }
 .figure .small { display: block; font-size: 12px; }
@@ -51,7 +51,7 @@ footer { max-width: 1600px; margin: 18px auto 6px; }
 .table-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px 9px var(--pad); }
 .table-top h2 { flex: 1 1 160px; }
 .total { margin-left: 4px; color: var(--ink-2); font-size: 13px; font-weight: 500; }
-.table-top :is(.search, select) { min-height: 32px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 99px; background-color: var(--fill-strong); font-size: 13px; }
+.table-top :is(.search, select) { min-height: 32px; padding: 4px 12px; border: 1px solid var(--edge); border-radius: 99px; background-color: var(--fill-strong); font-size: 13px; }
 .table-top .search { flex: 0 1 190px; min-width: 120px; }
 .table-top select { max-width: 190px; }
 .table-top .button { min-height: 32px; }
@@ -65,8 +65,10 @@ tbody th { font-weight: 600; }
 .table-box :is(th, td):first-child { padding-left: var(--pad); }
 .table-box :is(th, td):last-child { padding-right: 12px; }
 tbody tr { height: 38px; }
-tr[data-do] { cursor: pointer; }
-tr[data-do]:hover { background: var(--fill); }
+tr[data-do] { cursor: pointer; transition: background var(--quick); }
+tr[data-do]:is(:hover, :focus-within) { background: var(--fill); }
+tr[data-do]:active { background: var(--fill-strong); }
+th button:hover svg { opacity: 1; }
 .right { text-align: right; }
 .row-actions { white-space: nowrap; text-align: right; }
 td.row-actions { width: 1%; }
@@ -81,7 +83,7 @@ th[aria-sort="descending"] svg { clip-path: inset(50% 0 0); }
 .pages span { flex: 1; }
 
 /* A doctor's times */
-.time { display: grid; place-items: center; min-height: 40px; padding: 3px 6px; border: 0; border-radius: 10px; background: var(--fill-strong); font-weight: 650; line-height: 1.2; overflow: hidden; }
+.time { transition: background var(--quick), color var(--quick); display: grid; place-items: center; min-height: 40px; padding: 3px 6px; border: 0; border-radius: 10px; background: var(--fill-strong); font-weight: 650; line-height: 1.2; overflow: hidden; }
 .time .small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 400; }
 .time[aria-pressed="false"] { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-2); }
 .time.taken { background: var(--accent); color: #fff; }
@@ -163,7 +165,7 @@ th[aria-sort="descending"] svg { clip-path: inset(50% 0 0); }
 .broke { box-shadow: inset 0 0 0 1.5px var(--late); }
 .decide { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; padding: 14px 16px; border-radius: var(--r-card); background: var(--fill-strong); }
 .decide p { flex: 1 1 280px; margin: 0; }
-.decide .button:not(.primary) { border: 1px solid var(--line); background: var(--fill); }
+.decide .button:not(.primary) { --bg: var(--fill); }
 .decide + .decide { margin-top: 0; }
 .priority { padding: 14px 16px; border-radius: var(--r-card); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .priority p { margin: 0; }
@@ -200,7 +202,6 @@ div.figure:hover { background: none; }
 .tour .plan { max-height: 340px; overflow-y: auto; }
 .tour .plan thead th { position: sticky; z-index: 1; top: 0; background: var(--solid); }
 .handset { width: min(390px, 100%); margin: 0 auto; padding: 18px 12px 22px; border: 7px solid light-dark(#1d1f24, #3a3d45); border-radius: 38px; background: var(--solid); }
-.handset .button:not(.primary) { border: 1px solid var(--line); }
 .handset .who { text-align: center; }
 .handset .time { display: inline; padding: 0; background: none; font-weight: 700; }
 @media (max-width: 640px) { .tour .steps li { font-size: 12px; } }

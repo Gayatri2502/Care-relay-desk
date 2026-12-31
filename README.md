@@ -452,6 +452,7 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 | `web/care/js/table.js`, `charts.js`, `visit-parts.js` | The panels' tables and charts, and the names of a visit's statuses |
 | `web/care/js/location.js` | The live location, off for now |
 | `web/shared/sheet.js`, `toast.js`, `press.js` | The central pop-up, the small notices, and what a button does while it waits |
+| `web/shared/morph.js` | Draws a screen again by changing only what is different, so the focus, the scrolling and what somebody typed stay |
 | `scripts/versions.mjs` | The versions in the built files' addresses |
 | `web/shared/spec-rules.js`, `results.js`, `steps.js` | What the agentic web spec asks for and the runtime leaves to the site |
 | `web/care/js/reachability.js` | Decides which slots the patient can reach |

@@ -80,6 +80,7 @@ function showHold(booking) {
     if (empty) return input.focus();
     if (busy) return;
     busy = true;
+    event.target.querySelector('[type="submit"]').setAttribute("aria-busy", "true");
     // From here until the answer, the care site must treat the result as unknown.
     tell("sending", { slotId });
     let result;
