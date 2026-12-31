@@ -1,5 +1,5 @@
 /* The provider's and the HQ's pages. Each has its own accent and layout, on the shared glass. */
-.partner { --accent: #0f766e; --accent-ink: light-dark(#0b5f59, #5eead4); --glow: light-dark(#9fd8cf, #0c4a45); --glow-2: light-dark(#f3dfb8, #3a2c0c); }
+.partner, .tour { --accent: #0f766e; --accent-ink: light-dark(#0b5f59, #5eead4); --glow: light-dark(#9fd8cf, #0c4a45); --glow-2: light-dark(#f3dfb8, #3a2c0c); }
 .hq { --accent: #6a3fc9; --accent-ink: light-dark(#5630ab, #bda4ff); --glow: light-dark(#cdbcf2, #33206b); --glow-2: light-dark(#bcd6f0, #0d2f4d); }
 body { --glass-shadow: 0 1px 2px light-dark(rgb(30 28 20 / .06), rgb(0 0 0 / .3)), 0 6px 20px light-dark(rgb(30 28 20 / .07), rgb(0 0 0 / .22)); }
 body { padding: var(--gap); font-size: 14px; background: radial-gradient(60vw 50vh at 8% 0, var(--glow), transparent 70%) fixed, radial-gradient(50vw 60vh at 100% 90%, var(--glow-2), transparent 70%) fixed, var(--ground); }
@@ -185,3 +185,15 @@ div.figure:hover { background: none; }
 .desk #agent-app [data-ns-slot="chat"] { flex: none; height: 400px; }
 #agent-app label.ns-consent-sub { display: flex; align-items: baseline; gap: 8px; }
 #agent-app label.ns-consent-sub b { color: var(--ink); }
+
+/* The guided demo: one scene at a time, and the patient's phone */
+.tour main { max-width: 860px; }
+.tour .steps { margin: 0; padding: 0 4px; }
+.tour .lead { max-width: 62ch; font-size: 15px; }
+.tour .plan { max-height: 340px; overflow-y: auto; }
+.tour .plan thead th { position: sticky; z-index: 1; top: 0; background: var(--solid); }
+.handset { width: min(390px, 100%); margin: 0 auto; padding: 18px 12px 22px; border: 7px solid light-dark(#1d1f24, #3a3d45); border-radius: 38px; background: var(--solid); }
+.handset .button:not(.primary) { border: 1px solid var(--line); }
+.handset .who { text-align: center; }
+.handset .time { display: inline; padding: 0; background: none; font-weight: 700; }
+@media (max-width: 640px) { .tour .steps li { font-size: 12px; } }

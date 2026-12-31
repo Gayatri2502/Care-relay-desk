@@ -528,7 +528,7 @@ def test_one_panel_never_opens_another(visitor):
     title(page, "Hospitals, clinics and doctors")
     page.goto(CARE)
     expect(page.locator("#sign")).to_have_text("Sign in")
-    assert page.locator("a[href*='.html']").count() == 0
+    assert page.locator("a[href*='.html']").evaluate_all("(all) => all.map((one) => one.getAttribute('href'))") == ["demo.html"]  # The guided demo is no panel. No other page is linked.
     asked = visitor.to(f"{CARE}/api/care/")
     assert all(("care_hq" in r.all_headers().get("cookie", "")) <= r.url.endswith("/hq") for r in asked), "HQ's cookie stays with HQ"
     page.goto(f"{CARE}/hq.html")

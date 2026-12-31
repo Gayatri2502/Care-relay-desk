@@ -34,7 +34,7 @@ function nextVisit(care) {
 
 /** Something broke at the hospital. A new time waits for this patient's own yes, or somebody will call. */
 const BROKE = { machine: (name) => `the ${name} is out of use`, room: (name) => `${name} is closed`, doctor: (name) => `${name} is away` };
-const offers = (care) => care.offers.map((item) => {
+export const offers = (care) => care.offers.map((item) => {
   const what = departmentName(item.service);
   const why = `At ${esc(item.by)}, ${esc(BROKE[item.broke.kind](item.broke.name))}.`;
   if (item.status === "called") {

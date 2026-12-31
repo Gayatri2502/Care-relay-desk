@@ -315,3 +315,18 @@ details[open] > summary { margin-bottom: 10px; }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after, ::backdrop { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
 }
+
+/* Where somebody is in a row of steps */
+.steps { display: flex; gap: 6px; margin-bottom: 14px; }
+.steps li { flex: 1; padding-top: 8px; font-size: 13px; color: var(--ink-2); position: relative; }
+.steps li::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; border-radius: 3px; background: var(--line); }
+.steps li.done::before, .steps li[aria-current]::before { background: var(--accent); }
+.steps li[aria-current] { color: var(--ink); font-weight: 650; }
+.steps button { min-height: 28px; margin: -4px 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+.steps button:hover { color: var(--accent-ink); }
+
+/* A visit that can't happen where it was booked: the question to the patient */
+.broken { box-shadow: inset 0 0 0 1.5px var(--late); }
+.broken h2 { color: var(--late); }
+.broken .time { font-size: 22px; letter-spacing: -.02em; }
+.broken s { color: var(--ink-2); }

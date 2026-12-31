@@ -12,6 +12,7 @@ import { Readable } from "node:stream";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chat, models } from "../server/model.js";
+import { tour } from "../server/care/tour.js";
 import { panel } from "../server/care/panels.js";
 import { patients } from "../server/patients.js";
 import { CENTRES } from "../server/scans/centres.js";
@@ -68,6 +69,7 @@ function fileFor(site, path) {
 
 /** The functions in api/, as Vercel runs them. Set MODEL_KEY to switch the assistant on. */
 const care = Object.fromEntries(["patient", "partner", "hq"].map((role) => [`POST /api/care/${role}`, panel(role)]));
+care["POST /api/care/tour"] = tour;
 // On this computer a new key each time is enough. Every sign-in and demo record ends with it.
 if (!process.env.PATIENT_DATA_KEY && !process.env.DATABASE_URL) process.env.PATIENT_DATA_KEY = randomBytes(32).toString("base64");
 const SCAN_KEY = process.env.SCAN_KEY ?? randomBytes(32).toString("base64");

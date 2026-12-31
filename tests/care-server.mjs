@@ -1,6 +1,7 @@
 // A stand-in for one visitor's browser, in front of the real server code: it keeps the encrypted
 // records and the cookies, and sends each cookie only to the address that the cookie names.
 import { panel } from "../server/care/panels.js";
+import { tour } from "../server/care/tour.js";
 import { patients } from "../server/patients.js";
 import { PanelNetwork } from "../web/care/js/network/panel-network.js";
 
@@ -10,6 +11,7 @@ export const DATABASE_URL = process.env.TEST_DATABASE_URL ?? "";
 export const inDatabase = process.env.CARE_STORE === "database" && Boolean(DATABASE_URL);
 export const ENV = { PATIENT_DATA_KEY: Buffer.alloc(32, "a key for tests only").toString("base64"), ...(inDatabase && { DATABASE_URL }) };
 const PANELS = Object.fromEntries(["patient", "partner", "hq"].map((role) => [`/api/care/${role}`, panel(role)]));
+PANELS["/api/care/tour"] = tour;
 
 export function browser({ now = Date.now(), env = ENV } = {}) {
   const time = { now };
