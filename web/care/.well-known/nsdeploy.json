@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "care20",
+      "front_man": "care_guide",
+      "aliases": [
+        "care20",
+        "care_guide"
+      ],
+      "url": "care20"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

@@ -30,18 +30,27 @@ export function explain(result) {
   const { reason, readyBy, slotStart, clinic } = result;
   if (result.ok) {
     const spare = minutesBetween(readyBy, slotStart);
-    return spare === 0 ? "You would be ready exactly on time." : `You would be ready with ${minutesText(spare)} to spare.`;
+    return spare === 0 ? "You would be ready exactly on time." : `You would be ready ${minutesText(spare)} before the visit starts.`;
   }
   switch (reason) {
     case "too_late":
-      return `You would be ready at ${clockText(readyBy)}, ${minutesText(minutesBetween(slotStart, readyBy))} after the slot starts.`;
+      return `You would be ready at ${clockText(readyBy)}, ${minutesText(minutesBetween(slotStart, readyBy))} after the visit starts.`;
     case "outside_area":
-      return `It is ${kmText(clinic.distanceM)} away. This network covers 20 km.`;
+      return `It is ${kmText(clinic.distanceM)} away, and we only cover 20 km.`;
     case "after_deadline":
-      return "This slot starts after the doctor's deadline.";
+      return "This is later than your doctor asked for.";
     case "travel_unknown":
-      return "The travel time is unknown, so we cannot promise you would arrive in time.";
+      return "We don't know the drive time, so we can't promise you would get there.";
     default:
-      return "This slot cannot be offered.";
+      return "This time is not open.";
   }
+}
+
+/** What to say about the nearest clinic, given the ranked results. The page and the agents both use it. */
+export function nearestNote(results) {
+  const [best] = results;
+  const nearest = results.reduce((a, b) => (b.clinic.distanceM < a.clinic.distanceM ? b : a));
+  if (nearest === best) return "It is also the nearest clinic to you.";
+  if (nearest.ok) return `${nearest.clinic.name} is nearer, but it can only see you at ${clockText(nearest.slotStart)}.`;
+  return `${nearest.clinic.name} is nearer, but you would not get there in time. ${explain(nearest)}`;
 }

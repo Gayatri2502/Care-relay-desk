@@ -2,18 +2,22 @@
 export const BRAND = {
   care: "Clinic Journey",
   clinic: "Demo Clinic Network",
+  scans: "Demo Scan Centre", // The build puts each centre's own name here: server/scans/centres.js.
 };
 
-const local = ["localhost", "127.0.0.1"].includes(location.hostname);
-
+// scripts/serve.mjs and scripts/build.mjs replace the .example addresses, here and in the
+// agent files, so each environment links to its own pair of sites.
 export const SITES = {
-  // On Vercel, scripts/build.mjs replaces the two .example addresses with CARE_URL and
-  // CLINIC_URL, so Development and Production each link to their own pair of sites.
-  care: local ? `http://${location.hostname}:4173/` : "https://care.example/",
-  clinic: local ? `http://${location.hostname}:4174/` : "https://clinic.example/",
+  care: "https://care.example/",
+  clinic: "https://clinic.example/",
 };
 
-// "window": the clinic's pages open in their own window, on the clinic's own site.
-// "frame": they open inside the page. scripts/build.mjs uses it for the one-address
-// preview only, where pop-up windows are blocked.
-export const CLINIC_OPENS_IN = "window";
+// Off for now: no page asks for the visitor's location, and nothing needs it. location.js and its
+// buttons are still there, so true brings them back.
+export const LIVE_LOCATION = false;
+
+// The booking service (service/). Empty: bookings stay in this browser.
+export const BOOKING_API = "";
+
+// True only in the one-address preview that scripts/build.mjs makes. It has no assistant.
+export const PREVIEW = false;

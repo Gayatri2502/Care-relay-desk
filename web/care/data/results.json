@@ -1,0 +1,99 @@
+{
+  "runs": 1000,
+  "patients": 10937,
+  "urgent": 880,
+  "hand": {
+    "patients": 10057,
+    "no_centre_has_it": 0,
+    "placed": 99.1,
+    "everyone": 92.6,
+    "away": 12,
+    "away_median": 0,
+    "drive": 24,
+    "fee": 3236
+  },
+  "listed": {
+    "patients": 10057,
+    "no_centre_has_it": 0,
+    "placed": 99.8,
+    "everyone": 98.1,
+    "away": 11,
+    "away_median": 0,
+    "drive": 23,
+    "fee": 3232
+  },
+  "agents": {
+    "patients": 10057,
+    "no_centre_has_it": 0,
+    "placed": 100,
+    "everyone": 100,
+    "away": 5,
+    "away_median": 0,
+    "drive": 22,
+    "fee": 2996
+  },
+  "worse": 0,
+  "calls": {
+    "list": 4,
+    "keep": 3,
+    "patient": 3
+  },
+  "phone": {
+    "short": {
+      "minutes": 36,
+      "too_late": 0
+    },
+    "usual": {
+      "minutes": 72,
+      "too_late": 0
+    },
+    "long": {
+      "minutes": 144,
+      "too_late": 0
+    }
+  },
+  "second": {
+    "runs": 1000,
+    "places": 3,
+    "listed": {
+      "patients": 5137,
+      "no_centre_has_it": 7.8,
+      "placed": 65.5,
+      "everyone": 38.2,
+      "away": 55,
+      "away_median": 20,
+      "drive": 33,
+      "fee": 3112
+    },
+    "ledger": {
+      "patients": 5137,
+      "no_centre_has_it": 7.8,
+      "placed": 91.5,
+      "everyone": 69.7,
+      "away": 54,
+      "away_median": 10,
+      "drive": 32,
+      "fee": 3125
+    },
+    "agents": {
+      "patients": 5137,
+      "no_centre_has_it": 7.7,
+      "placed": 91.5,
+      "everyone": 69.7,
+      "away": 51,
+      "away_median": 10,
+      "drive": 32,
+      "fee": 2854
+    },
+    "both": {
+      "patients": 5137,
+      "no_centre_has_it": 7.8,
+      "placed": 92.2,
+      "everyone": 71.1,
+      "away": 43,
+      "away_median": 10,
+      "drive": 32,
+      "fee": 2879
+    }
+  }
+}

@@ -1,7 +1,8 @@
 /**
- * The clinic's bookings. This UI version keeps them in this browser, on the clinic's own
- * site. Module 4 replaces the inside of this class with calls to the booking service. The
- * methods match its four endpoints, so the screens stay the same.
+ * The clinic's bookings, in two versions with the same methods.
+ *
+ * ServiceStore, at the end of this file, asks the booking service (service/). BookingStore
+ * keeps bookings in this browser, for a copy of the site that has no service.
  *
  * Allowed changes: held to confirmed, held to expired, held to cancelled.
  */
@@ -90,5 +91,68 @@ export class BookingStore {
     if (!code || !(reference || slotId)) return null;
     return this.#read().find((b) => b.status === "confirmed" && b.code === code
       && (reference ? b.reference === reference : b.slotId === slotId)) ?? null;
+  }
+}
+
+/** Asks the booking service. A method throws when no clear answer came back. */
+export class ServiceStore {
+  constructor({ base, slots, ask = (...args) => fetch(...args), clock = Date.now }) {
+    this.base = base;
+    this.slots = slots;
+    this.ask = ask;
+    this.clock = clock;
+  }
+
+  async #call(path, { body, ...options } = {}) {
+    const response = await this.ask(new URL(path, this.base), {
+      credentials: "omit",
+      signal: options.keepalive ? undefined : AbortSignal.timeout(10_000),
+      ...options,
+      ...(body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    const answer = await response.json();
+    // 404 and 409 are clear refusals with a reason. Anything else is no answer.
+    if (!response.ok && !answer.reason) throw new Error(`The booking service answered ${response.status}`);
+    return answer;
+  }
+
+  /** The service sends the time left, so a wrong clock on this device does not matter. */
+  #booking(answer) {
+    return {
+      code: answer.code, slotId: answer.slot_id, status: answer.status, reference: answer.reference,
+      expiresAt: this.clock() + answer.seconds_left * 1000,
+    };
+  }
+
+  async openSlots(code) {
+    const { taken } = await this.#call(`slots?${new URLSearchParams({ code })}`);
+    return this.slots.filter((slot) => !taken.includes(slot.slotId));
+  }
+
+  async hold({ code, slotId, requestKey }) {
+    const answer = await this.#call("holds", { body: { code, slot_id: slotId, request_key: requestKey } });
+    return answer.reason ? refuse(answer.reason) : { ok: true, booking: this.#booking(answer) };
+  }
+
+  async confirm(requestKey) {
+    const answer = await this.#call("bookings", { body: { request_key: requestKey } });
+    return answer.reason ? refuse(answer.reason) : { ok: true, booking: this.#booking(answer) };
+  }
+
+  /** Works while the window closes. If it fails, the hold ends by itself. */
+  async cancel(requestKey) {
+    try {
+      const answer = await this.#call(`holds/${encodeURIComponent(requestKey)}/cancel`, { method: "POST", keepalive: true });
+      return answer.reason ? refuse(answer.reason) : { ok: true };
+    } catch {
+      return refuse("no_answer");
+    }
+  }
+
+  async find({ code, reference, slotId }) {
+    if (!code || !(reference || slotId)) return null;
+    const params = new URLSearchParams({ code, ...(reference ? { reference } : { slot_id: slotId }) });
+    const answer = await this.#call(`bookings?${params}`);
+    return answer.reason ? null : this.#booking(answer);
   }
 }

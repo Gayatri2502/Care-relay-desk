@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:care-relay:clinic-availability:1",
+  "title": "Clinic availability, version 1",
+  "description": "Open slots that a clinic publishes for any site to read. One entry for each clinic and service. It holds no patient data and has no field for free text, so a file cannot carry instructions to an AI agent.",
+  "type": "array",
+  "minItems": 1,
+  "maxItems": 200,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["version", "generated_at", "clinic_id", "service_code", "slots"],
+    "properties": {
+      "version": { "const": 1, "description": "The version of this format." },
+      "generated_at": { "type": "string", "format": "date-time", "description": "When the clinic wrote this entry, with its offset." },
+      "clinic_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,20}$", "description": "The clinic's own ID." },
+      "service_code": { "type": "string", "pattern": "^[a-z][a-z_]{0,39}$", "description": "The service, such as urgent_exam." },
+      "slots": {
+        "type": "array",
+        "maxItems": 100,
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["slot_id", "start", "state"],
+          "properties": {
+            "slot_id": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$", "description": "Unique in the whole file." },
+            "start": { "type": "string", "format": "date-time", "description": "When the examination starts, with its offset." },
+            "state": { "enum": ["open", "held", "booked"], "description": "Only open slots can be offered." }
+          }
+        }
+      }
+    }
+  }
+}

@@ -16,15 +16,17 @@ body { padding: 20px; }
 
 .bar { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 24px; }
 .brand { flex: 1; font-weight: 700; font-size: 18px; letter-spacing: -.02em; }
+.time-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 6px 14px 6px 11px; font-weight: 650; }
+.time-chip svg { width: 20px; height: 20px; }
 .panel { padding: var(--pad); }
 
 .home { display: grid; align-content: center; }
 .home > .bar, .columns { width: 100%; max-width: 980px; margin-inline: auto; }
 .columns { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: start; }
 .slots { display: grid; gap: 8px; }
-.slot-link { display: flex; align-items: center; gap: 18px; padding: 14px 18px; border-radius: var(--r-card); background: var(--fill); color: inherit; text-decoration: none; transition: background .2s, transform .35s var(--spring); }
+.slot-link { display: flex; align-items: center; gap: 18px; padding: 14px 18px; border-radius: var(--r-card); background: var(--fill); color: inherit; text-decoration: none; transition: background var(--quick), transform var(--quick) var(--ease); }
 a.slot-link:hover { background: var(--fill-strong); }
-a.slot-link:active { transform: scale(.98); }
+a.slot-link:active { transform: scale(.99); }
 .slot-link .time { font-size: 30px; font-weight: 700; letter-spacing: -.04em; line-height: 1; }
 .slot-link > span { flex: 1; line-height: 1.35; }
 .slot-link .small { display: block; }
@@ -46,6 +48,11 @@ a.slot-link:active { transform: scale(.98); }
 .ring.low #arc { stroke: var(--late-bar); }
 .reference { font-size: 27px; font-weight: 700; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .tick { width: 64px; height: 64px; color: var(--good); }
+
+.home .assistant { display: none; grid-column: 1 / -1; }
+.home:is(.can-ask, .inspect) .assistant { display: flex; }
+.home #agent-app [data-ns-slot="chat"] { flex: none; height: 380px; }
+.home .under { margin: 14px auto 0; text-align: center; }
 
 @media (max-width: 760px) {
   :root { --pad: 18px; --r-panel: 30px; }

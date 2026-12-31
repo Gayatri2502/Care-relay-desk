@@ -1,0 +1,38 @@
+/* One scan centre: the same glass, and an accent of its own, so nobody takes it for another site. */
+:root { --accent: #8a3f0b; --accent-ink: light-dark(#7a3405, #f3b27a); --ground: light-dark(#ece6df, #000); --ring: light-dark(#d2b596, #3f2411); --ring-2: light-dark(#bf9a74, #6b3a17); }
+:root[data-centre="pine"] { --accent: #2f6b1f; --accent-ink: light-dark(#28590f, #a4dd84); --ground: light-dark(#e4eadd, #000); --ring: light-dark(#b3cba2, #1c3a12); --ring-2: light-dark(#91b37b, #2f5c20); }
+:root[data-centre="harbour"] { --accent: #1c5a8c; --accent-ink: light-dark(#124d7c, #8cc7f3); --ground: light-dark(#dfe7ee, #000); --ring: light-dark(#a9c4da, #11304a); --ring-2: light-dark(#82a9c8, #1d4c74); }
+body { padding: 20px; }
+
+/* The open ring of a scanner as the ground. */
+.scanner { position: fixed; inset: 0; z-index: -1; overflow: hidden; }
+.scanner::before, .scanner::after { content: ""; position: absolute; left: 50%; top: 50%; border-radius: 50%; translate: -50% -50%; }
+.scanner::before { width: 118vmax; height: 118vmax; border: 17vmax solid var(--ring); }
+.scanner::after { width: 74vmax; height: 74vmax; border: 5vmax solid var(--ring-2); }
+
+.bar, .columns { width: 100%; max-width: 980px; margin-inline: auto; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 24px; }
+.brand { flex: 1; font-weight: 700; font-size: 18px; letter-spacing: -.02em; }
+.panel { padding: var(--pad); }
+.columns { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; margin-top: 16px; align-items: start; }
+
+.day + .day { margin-top: 20px; }
+.day h2 { font-size: 17px; }
+.day ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 8px; margin-top: 10px; }
+.day li { padding: 11px 0; border-radius: 14px; background: var(--fill); text-align: center; font-weight: 650; }
+.rules { display: grid; gap: 2px; }
+.rules div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.rules div:last-child { border: 0; }
+.rules dt { color: var(--ink-2); }
+.rules dd { font-weight: 650; text-align: right; }
+
+.assistant { display: none; grid-column: 1 / -1; }
+body:is(.can-ask, .inspect) .assistant { display: flex; }
+#agent-app [data-ns-slot="chat"] { flex: none; height: 380px; }
+.under { max-width: 980px; margin: 14px auto 0; text-align: center; }
+
+@media (max-width: 760px) {
+  :root { --pad: 18px; --r-panel: 30px; }
+  body { padding: 10px; }
+  .columns { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 10px; }
+}

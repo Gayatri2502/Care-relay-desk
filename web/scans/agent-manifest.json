@@ -1,0 +1,83 @@
+{
+  "brand": "Demo Scan Centre",
+  "networks": [
+    {
+      "name": "scan_times",
+      "front_man": "scan_desk",
+      "hocon": "./scan_times.network.json",
+      "description": "I list this scan centre's free CT scan times and its rules.",
+      "tags": [
+        "agentified-website",
+        "health",
+        "india",
+        "demo"
+      ],
+      "sample_queries": [
+        "When is your next free scan time?",
+        "Do you do scans with contrast?",
+        "Is there a step-free entrance?",
+        "How can a hospital move its patients to you?",
+        "Our scanner failed. What can you do for 8 patients today and tomorrow?",
+        "Can you read my scan?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "/api",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls no other site."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "scan_times",
+    "front_man": "scan_desk",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#8a3f0b"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "scan_times",
+        "front_man": "scan_desk",
+        "aliases": [
+          "scan_times",
+          "scan_desk"
+        ],
+        "url": "scan_times"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "list_free_times",
+      "get_centre_rules",
+      "get_group_offer"
+    ]
+  }
+}

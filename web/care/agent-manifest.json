@@ -1,0 +1,104 @@
+{
+  "brand": "Clinic Journey",
+  "networks": [
+    {
+      "name": "care20",
+      "front_man": "care_guide",
+      "hocon": "./care20.network.json",
+      "description": "I find who can see you soonest and ask them for a visit, list hospitals near you, and find a clinic you can reach before the doctor's deadline.",
+      "tags": [
+        "agentified-website",
+        "health",
+        "india",
+        "demo"
+      ],
+      "sample_queries": [
+        "Who can see my child soonest?",
+        "Ask the soonest one for a visit.",
+        "Move my visit to tomorrow morning.",
+        "Which clinic can see me before the doctor's deadline?",
+        "My knee has hurt for a week. Who can see me first?",
+        "Which hospitals near me have an eye doctor?",
+        "Ask that hospital for a visit tomorrow morning.",
+        "Why can't I go to the nearest clinic?",
+        "What if I leave 10 minutes later?",
+        "I am in Koregaon now. Which clinic can I reach?",
+        "What do the clinics charge for an urgent examination?",
+        "Which hospitals are near Koregaon?",
+        "Book the earliest slot I can reach.",
+        "Can you order my medicine and send it home?"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "/api",
+    "publisher_funded": true,
+    "mock": false,
+    "byok_router": "https://api.otari.ai/api/v1"
+  },
+  "allowed_peers": [
+    "https://clinic.example"
+  ],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Calls only the clinics' site in allowed_peers, after the visitor agrees."
+  },
+  "agent_mcp": {
+    "protocol": "nsdeploy-agent-mcp/v1",
+    "network": "care20",
+    "front_man": "care_guide",
+    "available": false,
+    "reason": "This is a static bundle; a public MCP facade requires an application host."
+  },
+  "theme": {
+    "primary": "#0068d6"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "care20",
+        "front_man": "care_guide",
+        "aliases": [
+          "care20",
+          "care_guide"
+        ],
+        "url": "care20"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": true,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "get_visit_state",
+      "find_care",
+      "book_care",
+      "find_times",
+      "move_care",
+      "show_emergency_help",
+      "use_demo_patient",
+      "set_place",
+      "find_slots",
+      "find_hospitals",
+      "find_doctor",
+      "request_visit",
+      "book_slot",
+      "request_callback"
+    ]
+  }
+}

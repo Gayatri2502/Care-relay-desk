@@ -1,0 +1,18 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "scan_times",
+      "front_man": "scan_desk",
+      "aliases": [
+        "scan_times",
+        "scan_desk"
+      ],
+      "url": "scan_times"
+    }
+  ],
+  "imports": [],
+  "link_updates": {
+    "mode": "browser-local"
+  }
+}

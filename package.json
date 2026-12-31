@@ -1,13 +1,22 @@
 {
   "name": "care-relay-desk",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "Two linked demo sites that find the clinic able to see a patient before the doctor's deadline. Fictional data only.",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node scripts/serve.mjs",
+    "agents": "node scripts/agents.mjs",
     "build": "node scripts/build.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test --test-timeout=60000 tests/*.test.mjs",
+    "measure": "node scripts/measure.mjs",
+    "check-centre": "node kit/check-centre.mjs",
+    "check-ai": "node scripts/check-ai.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.23.1"
   }
 }

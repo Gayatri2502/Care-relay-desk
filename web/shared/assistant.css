@@ -1,0 +1,107 @@
+/* The assistant on glass. The official runtime brings its own light styles and technical
+   controls. This file gives it the site's look and keeps those controls for ?inspect=1. */
+.assistant { display: flex; flex-direction: column; overflow: hidden; }
+.assistant-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 12px 0 16px; }
+.assistant-top h2:focus { outline: none; }
+.assistant > .small { padding: 0 16px 8px; }
+#agent-app {
+  --ns-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter Variable", "Segoe UI", sans-serif; --ns-bg: transparent; --ns-fg: var(--ink); --ns-primary: var(--accent); --ns-accent: var(--accent);
+  --ns-border: var(--line); --ns-panelbg: var(--fill); --ns-msgbg: var(--fill-strong); --ns-muted: var(--ink-2);
+  display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0;
+}
+#agent-app button { margin: 0; min-height: 40px; font: inherit; font-weight: 600; }
+#agent-app a { color: var(--accent-ink) !important; }
+#agent-app :is(input, textarea, select) { background: var(--fill-strong); color: var(--ink); border-color: var(--line); font: inherit; }
+#agent-app :is(input[type="checkbox"], input[type="radio"]) { width: auto; }
+#agent-app [data-ns-slot="chat"] { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#agent-app .ns-chat { flex: 1; min-height: 0; border: 0; border-radius: 0; background: none; }
+#agent-app .ns-msgs { padding: 12px 16px; gap: 10px; }
+#agent-app .ns-msg { max-width: 88%; padding: 8px 13px; border-radius: 16px; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+#agent-app .ns-msg.user { background: var(--accent); color: #fff; }
+#agent-app .ns-msg :is(p, ul, ol, table) + * { margin-top: 8px; }
+#agent-app .ns-msg :is(table, pre) { display: block; max-width: 100%; overflow-x: auto; }
+#agent-app .ns-msg :is(img, video, iframe) { max-width: 100%; height: auto; }
+#agent-app .ns-msg :is(ul, ol) { list-style: disc; padding-left: 20px; }
+#agent-app .ns-inputbar { padding: 10px 12px; gap: 8px; border-color: var(--line); flex-wrap: wrap; }
+#agent-app .ns-inputbar input { flex: 1 1 140px; min-height: 42px; padding: 6px 14px; border-radius: 99px; font-size: 14px; }
+#agent-app .ns-inputbar button { border-radius: 99px; padding-inline: 16px; font-size: 14px; }
+#agent-app #ns-newchat { flex: 1 0 100%; min-height: 28px; padding: 0; border: 0 !important; font-weight: 400; font-size: 13px; color: var(--ink-2) !important; }
+
+/* The card that asks before another site is contacted */
+#agent-app .ns-consent { max-width: 100%; padding: 14px; background: light-dark(#fff3d6, #33270a); border: 0; color: var(--ink); }
+#agent-app .ns-consent-title { font-size: 15px; font-weight: 700; line-height: 1.25; margin: 0; }
+#agent-app .ns-consent-title:focus { outline: none; }
+#agent-app :is(.ns-consent-sub, .ns-consent-req) { font: inherit; font-size: 13px; color: var(--ink-2); margin: 4px 0 0; }
+#agent-app .ns-consent-note { margin: 8px 0 12px; font-size: 14px; }
+#agent-app .ns-consent-actions { flex-wrap: wrap; }
+#agent-app .ns-consent-actions button { padding: 6px 16px; border-radius: 99px; font-size: 14px; }
+#agent-app .ns-consent-actions button.ghost { background: var(--fill-strong); color: var(--ink); border: 1px solid var(--line); }
+#agent-app .ns-consent-done { color: var(--accent-ink); }
+#agent-app .ns-msgs:has(.ns-consent-actions) > .ns-turn-status { display: none; }
+
+#agent-app .ns-widget { background: var(--fill); color: var(--ink); border-top-width: 1px; }
+#agent-app .ns-w-choice { background: var(--fill-strong); color: var(--ink); border-width: 2px; }
+/* The next steps under an answer: a place and its time on one line, and several times side by side. */
+#agent-app .ns-w-choices { flex-flow: row wrap; gap: 6px; }
+#agent-app .ns-w-choice .ns-w-ctitle::first-letter { text-transform: uppercase; }
+#agent-app .ns-w-choice { flex: 0 1 auto; min-height: 40px; padding: 7px 12px; }
+#agent-app .ns-w-choice:has(.ns-w-csub) { flex: 1 0 100%; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+#agent-app :is(.ns-w-ctitle, .ns-w-head) { font-size: 15px; }
+#agent-app :is(.ns-w-csub, .ns-w-cmeta, .ns-w-desc) { font-size: 13px; }
+
+/* For patients: no settings, no agent names, no technical progress lines. */
+body:not(.inspect) :is([data-ns-slot="header"], [data-ns-slot="settings"], .ns-action-status, .assistant-agents) { display: none !important; }
+body:not(.inspect) .ns-turn-status { font-size: 0 !important; }
+body:not(.inspect) .ns-turn-status::after { content: "One moment…"; font-size: 14px; }
+
+/* For developers and judges: ?inspect=1 */
+.inspect .assistant { overflow-y: auto; }
+.inspect.home .assistant { height: auto; }
+.assistant-steps ol { display: grid; gap: 4px; margin: 0; padding-left: 26px; overflow-wrap: anywhere; }
+/* The chat takes the height that is left. When the settings or the steps are open, the panel scrolls. */
+.inspect #agent-app { flex: 1 0 auto; padding: 0 12px 12px; font-size: 13px; }
+.inspect #agent-app [data-ns-slot="chat"] { flex: 1 0 250px; }
+.inspect #agent-app .ns-header { flex-wrap: wrap; gap: 6px; padding-bottom: 6px; }
+.inspect #agent-app .ns-title { font-size: 13px; }
+.inspect #agent-app .ns-llmbadge { font-size: 11px; padding: 2px 7px; }
+.inspect #agent-app .ns-devtoggle { min-height: 28px; padding: 2px 7px; font-size: 12px; }
+.inspect #agent-app .ns-chat { border: 1px solid var(--line); border-radius: 14px; }
+.inspect #agent-app :is(.ns-anode, .ns-tbox, .ns-row, .ns-row pre, .ns-mact, .ns-modal-card) { background: var(--fill-strong); color: var(--ink); }
+.inspect #agent-app .ns-modal-card { background: var(--solid) !important; }
+.inspect #agent-app .ns-modal-card pre { background: var(--fill); }
+.inspect #agent-app .ns-devtoggle:not(.on) { color: var(--ink-2); }
+.assistant-agents > summary, .review summary { min-height: 40px; cursor: pointer; font-size: 14px; color: var(--ink-2); }
+.review pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+
+/* The assistant's own pointer (agent-hand.js), above every pop-up. Only its bar can be pressed. */
+.agent-hand { position: fixed; inset: 0; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: none; color: var(--ink); pointer-events: none; }
+.agent-hand::backdrop { display: none; }
+.agent-pointer { position: absolute; left: -5px; top: -3px; width: 34px; height: 34px; will-change: transform; }
+.agent-pointer svg { display: block; width: 34px; height: 34px; overflow: visible; filter: drop-shadow(0 3px 7px rgb(0 0 0 / .4)); }
+.agent-pointer path { stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; paint-order: stroke; }
+.agent-pointer .arrow { fill: #7a2be0; }
+.agent-pointer .spark { fill: #ffb300; stroke-width: 1.2; }
+.agent-label { position: absolute; left: 30px; top: 26px; width: max-content; max-width: 210px; padding: 4px 11px; border-radius: 4px 14px 14px; background: #7a2be0; color: #fff; font-size: 13.5px; font-weight: 600; line-height: 1.3; box-shadow: 0 3px 10px rgb(0 0 0 / .3); }
+.agent-pointer.left .agent-label { left: auto; right: 24px; border-radius: 14px 4px 14px 14px; }
+.agent-pointer.down::before { content: ""; position: absolute; left: -17px; top: -19px; width: 44px; height: 44px; border-radius: 50%; border: 3px solid #7a2be0; opacity: 0; animation: agent-press .36s ease-out; }
+@keyframes agent-press { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.1); opacity: 0; } }
+.agent-bar { position: absolute; left: 50%; bottom: calc(var(--gap) + 4px); translate: -50% 0; display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 7px 7px 7px 18px; border-radius: 99px; font-weight: 600; pointer-events: auto; --glass-tint-thick: var(--solid); box-shadow: 0 0 0 2px #7a2be0, var(--glass-shadow); }
+.asking .agent-bar button, .asking:not(.offering) .agent-pointer, .offering .agent-bar { display: none; }
+.asking .agent-bar { padding: 11px 20px; }
+
+/* The visitor's mouse gets another icon while the assistant works. */
+.agent-on, .agent-on * { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 28 28'%3E%3Cpath d='M5 3.2v17.1c0 .8 1 1.200 1.500.6l4.300-4.900 6.600-.4c.8 0 1.100-1 .5-1.500L6.300 2.500C5.800 2.100 5 2.500 5 3.200Z' fill='%23fff' stroke='%237a2be0' stroke-width='1.600'/%3E%3Cpath d='m22.500 15.500 1.200 3.300 3.300 1.200-3.300 1.200-1.200 3.300-1.200-3.300-3.300-1.200 3.300-1.200Z' fill='%23ffb300'/%3E%3C/svg%3E") 6 3, progress !important; }
+@media (max-width: 960px) {
+  /* The chat covers the page here, so it makes room while the pointer works. */
+  .agent-driving #assistant { visibility: hidden; }
+}
+/* A finger needs more room than a mouse. */
+@media (pointer: coarse) { #agent-app :is(.ns-inputbar, .ns-consent-actions, .ns-w-choices) button:not(#ns-newchat) { min-height: 44px; } }
+/* A phone on its side: everything under the messages goes on one line. */
+@media (max-height: 480px) {
+  .assistant-top { padding-top: 4px; }
+  .assistant > .small { padding-bottom: 4px; }
+  #agent-app .ns-inputbar { padding-block: 6px; }
+  #agent-app #ns-newchat { flex: none; padding-inline: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .agent-pointer.down::before { animation: none; } }
