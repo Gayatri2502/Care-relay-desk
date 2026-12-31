@@ -27,7 +27,7 @@ const PROFILE = ["kind", "name", "area", "about", "fee", "opens", "closes", "slo
 const profileOf = (body) => ({ ...Object.fromEntries(PROFILE.map((name) => [name, text(body[name])])), services: list(body.services) });
 const doctorFrom = (body) => ({ id: text(body.id), name: text(body.name), opens: text(body.opens), closes: text(body.closes), services: list(body.services), days: list(body.days) });
 /** Sealed offers by the centre's address. Only the centre can read them, so here they only have to be small. */
-const offersOf = (value) => Object.fromEntries(Object.entries(value && typeof value === "object" ? value : {}).filter(([, code]) => typeof code === "string" && code && code.length < 4000).slice(0, 10));
+export const offersOf = (value) => Object.fromEntries(Object.entries(value && typeof value === "object" ? value : {}).filter(([, code]) => typeof code === "string" && code && code.length < 4000).slice(0, 10));
 const personOf = (body) => Object.fromEntries(["name", "age", "language", "phone", "prefer"].map((name) => [name, text(body[name])]));
 
 /* ---- What a panel may do. "open" works without a sign-in. ---- */
@@ -132,7 +132,7 @@ const PUBLIC = ["id", "kind", "name", "area", "about", "east", "north", "service
 const busy = ({ providerId, doctorId, slotStart, status }, i) => ({ id: `busy-${i}`, providerId, doctorId, slotStart, status });
 const VISIT = ["id", "patientId", "providerId", "providerName", "doctorId", "doctorName", "service", "slotStart", "status", "askedAt", "answerBy", "reason", "changes", "contrast", "stepFree", "before", "urgent", "reference"];
 const PERSON = ["id", "name", "age", "language", "phone", "since"];
-const VIEWS = {
+export const VIEWS = {
   /** Live providers, which of their times are taken, and only this patient's own visits. */
   patient(state, who) {
     const mine = state.bookings.filter((item) => who && item.patientId === who);

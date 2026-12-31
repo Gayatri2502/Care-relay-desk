@@ -8,6 +8,10 @@ Two linked open agentic websites. The care site has three separate panels, each 
 | Provider | `partner.html` | What needs an answer, appointments, patients, doctors and their times, follow-ups |
 | Headquarters | `hq.html` | Providers and their accounts, patient records, every appointment, call-back requests, reports and activity |
 
+**The quickest way in:** the start page's button **60-second demo** (`demo.html`) walks through one whole rescue without a
+sign-in: a scanner breaks, the plan, the centres' agents, the hospital's yes and one patient's yes. It uses the real rules and
+the real scan centres. Its records are new each time and separate from the panels' demo (`server/care/tour.js`).
+
 The panels don't link to each other. One press on a sign-in page opens a demo account:
 
 | Panel | Name | Password |
@@ -407,6 +411,7 @@ map entry, and says so. Distances are in a straight line from the middle of the 
 | `server/care/` | The care network on the server: accounts, booking rules, demo data and the database |
 | `web/care/js/care-visit.js`, `care-views.js` | The Book and My visits tabs |
 | `web/care/js/partner.js`, `hq.js`, `panel.js` | The provider's and the HQ's panels |
+| `web/care/demo.html`, `web/care/js/tour.js`, `server/care/tour.js` | The guided demo: the same rescue without a sign-in |
 | `server/care/rescue.js`, `server/care/centres.js`, `web/care/js/rescue-views.js` | Something broke: the steps, the link to the scan centres, and the hospital's screen |
 | `server/scans/`, `web/scans/`, `api/scans.js` | The scan centres: booking desk, site and agents |
 | `web/care/js/table.js`, `charts.js`, `visit-parts.js` | The panels' tables and charts, and the names of a visit's statuses |

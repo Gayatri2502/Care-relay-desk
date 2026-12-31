@@ -138,6 +138,50 @@ def test_our_agent_gets_a_better_plan_from_the_centres_agents(context):
     assert len(context.pages) == 1 and not problems, problems
 
 
+@pytest.mark.parametrize("site", [CARE, PLAIN], ids=["key", "no key"])
+def test_the_guided_demo_needs_one_button_and_no_sign_in(context, site):
+    page, problems = context.new_page(), []
+    page.on("pageerror", lambda error: problems.append(str(error)))
+    context.route("**/api/chat/completions", ScriptedModel(rescue=[need_of, ("website_compare_offers", {})], centre=[offer_of] * 3).answer)
+    page.goto(site)
+    page.get_by_role("link", name="60-second demo").click()
+    page.get_by_role("button", name="Report the broken scanner").click()
+    expect(page.locator("h1")).to_contain_text("of 11 patients have a new time")
+    if site == CARE:
+        page.get_by_role("button", name="Ask the centres' agents").click()
+        desk = page.locator("dialog.desk-frame[open] iframe").content_frame
+        desk.locator("#ask").click(timeout=20_000)
+        desk.locator(".ns-consent").get_by_role("button", name="Yes, ask them").click()
+        desk.locator("#use").click(timeout=40_000)
+        expect(page.locator("main")).to_contain_text("Group offers are in this plan")
+    else:
+        page.get_by_role("button", name="Skip the agents").click()
+    page.get_by_role("button", name="Approve, and ask").click()
+    expect(page.locator("h1")).to_have_text("Rohan Deshmukh's phone")
+    page.get_by_role("button", name="Yes, move my visit").click()
+    expect(page.locator("h1")).to_have_text("Rohan Deshmukh's scan has moved")
+    assert (page.get_by_text("AI agents got better offers").count() == 1) == (site == CARE), "the result never claims a step that was skipped"
+    page.get_by_role("button", name="Start again").click()
+    expect(page.locator("h1")).to_contain_text("scanner has just broken")
+    page.get_by_role("link", name="Start page").click()
+    expect(page.locator("#sign")).to_have_text("Sign in")
+    demo_in(page, "partner", "lantern-hill-hospital", site=site)
+    expect(page.locator(".head [data-do=somethingBroke]")).to_be_visible()  # The demo changed nothing in the visitor's own records.
+    assert len(context.pages) == 1 and not problems, problems
+
+
+def test_the_guided_demo_never_shows_a_step_that_the_server_did_not_take(context):
+    page = context.new_page()
+    page.goto(f"{PLAIN}/demo.html")
+    page.route("**/api/care/tour", lambda route: route.abort())
+    page.get_by_role("button", name="Report the broken scanner").click()
+    expect(page.locator("[role=alert]")).to_contain_text("could not reach")
+    expect(page.locator("h1")).to_contain_text("has just broken")
+    page.unroute("**/api/care/tour")
+    page.get_by_role("button", name="Report the broken scanner").click()
+    expect(page.locator("h1")).to_contain_text("have a new time")
+
+
 def test_after_no_no_centre_is_asked_and_the_first_plan_stays(context):
     page, sent = context.new_page(), []
     context.on("request", lambda request: sent.append(request.url))

@@ -21,15 +21,16 @@ const pack = (state) => gzipSync(JSON.stringify(state)).toString("base64");
 const unpack = (packed) => (packed ? JSON.parse(gunzipSync(Buffer.from(packed, "base64"))) : null);
 
 export class DemoInBrowser {
-  constructor({ vault, records }) { Object.assign(this, { vault, records }); }
+  /** "purpose" keeps different kinds of records apart: one kind never opens as another. */
+  constructor({ vault, records, purpose = "care records" }) { Object.assign(this, { vault, records, purpose }); }
 
   async read() {
-    const packed = this.vault.unlock(Buffer.from(typeof this.records === "string" ? this.records : "", "base64"), "care records");
+    const packed = this.vault.unlock(Buffer.from(typeof this.records === "string" ? this.records : "", "base64"), this.purpose);
     return { state: unpack(packed), version: 0 };
   }
 
   async write(state) {
-    this.changed = this.vault.lock(pack(state), "care records").toString("base64");
+    this.changed = this.vault.lock(pack(state), this.purpose).toString("base64");
     return true;
   }
 

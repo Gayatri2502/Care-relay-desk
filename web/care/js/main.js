@@ -34,6 +34,7 @@ const LISTS = {
 function render({ moved = false, part = "", only = "" } = {}) {
   if (!only || page.step === only || (only === "hospitals" && screenOf(page) === "signIn")) renderView(moved, part); // Otherwise it changed behind another tab.
   $("#sign").textContent = page.care.network.session ? "Sign out" : "Sign in";
+  $("#tour-link").hidden = page.step !== "care" || Boolean(page.care.network.session ?? (!page.care.network.fresh && page.care.network.expected));
   sheet.show(careSheet(page.care)); // Last, so the focus goes back to a button that still exists.
 }
 

@@ -25,14 +25,14 @@ const STATE = {
   proposed: ["wait", "In the plan"], offered: ["wait", "Asked"], accepted: ["good", "Said yes, moved"], person: ["late", "Call"], refused: ["late", "Call"], late: ["late", "Call"],
   called: ["off", "Called"], kept: ["off", "Keeps the old time"], over: ["off", "Cancelled before"],
 };
-const shiftOf = ({ slotStart, from }) => (slotStart === from ? "Same time" : `${longText(Math.abs(slotStart - from) / MINUTE)} ${slotStart > from ? "later" : "earlier"}`);
+export const shiftOf = ({ slotStart, from }) => (slotStart === from ? "Same time" : `${longText(Math.abs(slotStart - from) / MINUTE)} ${slotStart > from ? "later" : "earlier"}`);
 const placeOf = ({ place, doctorName }) => `${esc(place.name)}${place.own ? ' <span class="small">(here)</span>' : ""}${doctorName && doctorName !== place.name ? `<br><span class="small">${esc(doctorName)}</span>` : ""}`;
 
 const hasPlace = (item) => item.place && ["proposed", "offered", "accepted"].includes(item.state);
 /** The new place, or why there is none. */
-const whereTo = (item) => (hasPlace(item) ? placeOf(item) : `<span class="small">${esc(WHY_PERSON[item.why] ?? "")}</span>`);
+export const whereTo = (item) => (hasPlace(item) ? placeOf(item) : `<span class="small">${esc(WHY_PERSON[item.why] ?? "")}</span>`);
 
-function figures(rescue, now) {
+export function figures(rescue, now) {
   const { all, planned, waiting, moved, call, shift } = summary(rescue, now);
   const figure = (value, label, note, tone = "") => `<div class="figure ${tone}"><span class="value num">${value}</span><span><b>${label}</b><span class="small">${note}</span></span></div>`;
   return `<div class="figures glass thick">

@@ -5,6 +5,7 @@ import test from "node:test";
 import { DEMO_PASSWORD } from "../server/care/accounts.js";
 import { scans } from "../server/scans/desk.js";
 import { ANSWER_FIRST_MIN, needOf, needsCall, plan, summary, totals } from "../web/care/js/network/rescue.js";
+import { KEY, PanelNetwork } from "../web/care/js/network/panel-network.js";
 import { compared } from "../web/care/js/rescue-desk.js";
 import { MINUTE } from "../web/shared/time.js";
 import { ENV, browser } from "./care-server.mjs";
@@ -210,6 +211,51 @@ test("one hospital cannot touch another hospital's plan, and a patient only answ
   const kite = await one.signedIn("partner", "blue-kite-clinic", DEMO_PASSWORD.partner);
   assert.equal(kite.state.rescues.length, 0);
   for (const [name, body] of [["reportBroken", { id: "p03-ct", until: "soon" }], ["approvePlan", { id }], ["worksAgain", { id }], ["settleCall", { id, bookingId: other.bookingId }]]) assert.equal((await kite.do(name, body)).ok, false, name);
+});
+
+/* ---- The guided demo ---- */
+test("the guided demo takes the real steps without a sign-in, and leaves the visitor's own demo alone", async () => {
+  const { one, lantern } = await start();
+  const cookies = one.jar.size;
+  const memory = browser({ now: NOW }).storage;
+  const tour = new PanelNetwork("tour", { storage: memory, send: one.call, now: () => one.time.now, locks: null });
+  assert.match((await tour.do("reportBroken")).reason, /start it again/, "no step without a start");
+  assert.ok((await tour.do("start")).ok);
+  assert.equal(tour.state.rescues.length, 0);
+  assert.equal((await tour.do("answerOffer", { yes: true })).ok, false, "nobody was asked yet");
+  // Whatever a visitor sends, it is this hospital's scanner.
+  assert.ok((await tour.do("reportBroken", { id: "p02-r1", until: "soon" })).ok);
+  assert.deepEqual([tour.state.rescues[0].thingId, tour.state.rescues[0].items.length, tour.state.guest], ["p03-ct", 11, null]);
+  assert.ok(centre.sent.every((body) => JSON.parse(body).do === "look"), "a plan keeps no time at a centre");
+  assert.ok((await tour.do("approvePlan")).ok);
+  const { guest } = tour.state;
+  assert.equal(guest.name, "Rohan Deshmukh");
+  assert.deepEqual(tour.state.offers.map((item) => item.bookingId), [guest.bookingId], "one patient's question only");
+  assert.ok((await tour.do("answerOffer", { yes: true })).moved);
+  assert.equal(tour.state.guest.status, "accepted");
+  const items = tour.state.rescues[0].items;
+  assert.match(items.find((item) => item.bookingId === guest.bookingId).reference, /^(PINE|KETTLE|HARBOUR)-/);
+  assert.equal(items.filter((item) => item.status === "accepted").length, 1, "nobody else moved");
+  assert.equal((await tour.do("answerOffer", { yes: false })).ok, false, "one answer only");
+
+  // The visitor's own demo and sign-ins: nothing changed, and neither kind of record opens as the other.
+  assert.equal(one.jar.size, cookies);
+  assert.ok(!one.replies.some(({ path, text }) => path.endsWith("/tour") && /password|account/i.test(text)));
+  await lantern.look();
+  assert.deepEqual([lantern.session.who, lantern.state.rescues.length], ["p03", 0]);
+  const mixed = await (await one.call("/api/care/tour", { do: "approvePlan", records: one.kept.get(KEY) ?? "" })).json();
+  assert.match(mixed.answer.reason, /start it again/);
+  for (const name of ["signIn", "saveProfile", "constructor"]) assert.equal((await one.call("/api/care/tour", { do: name })).status, 404, name);
+  assert.equal((await one.call("/api/care/tour", { do: "start" }, { origin: "https://other.test" })).status, 403);
+});
+
+test("in the guided demo, no is a real answer too", async () => {
+  const { one } = await start();
+  const tour = new PanelNetwork("tour", { storage: browser({ now: NOW }).storage, send: one.call, now: () => one.time.now, locks: null });
+  for (const step of ["start", "reportBroken", "approvePlan"]) assert.ok((await tour.do(step)).ok, step);
+  assert.equal((await tour.do("answerOffer", { yes: false })).moved, false);
+  assert.equal(tour.state.guest.status, "refused");
+  assert.equal(tour.booking(tour.state.guest.bookingId).status, "accepted", "the old visit is still in the list");
 });
 
 /* ---- The centres' group offers ---- */

@@ -79,6 +79,8 @@ with one name never run, and a partner's redirect to another address is not foll
 
 For the Hospitals page, follow the steps in `docs/test-patients.md`.
 
+For the hospital rescue, press **60-second demo** on the care site's start page. It needs no sign-in.
+
 For the three panels:
 
 The panels don't link to each other, so open each address yourself. Each sign-in page shows its demo accounts, each with a
